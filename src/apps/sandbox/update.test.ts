@@ -126,7 +126,7 @@ describe("sandbox update", () => {
     );
   });
 
-  test("uses the stored policy when comparing installed templates", async () => {
+  test("launches config update when the user policy comment is removed", async () => {
     await using app = await setupSandboxAppTest();
     const init = app.cli.run("init");
     await app.tui.waitForText("Select AI agents first");
@@ -137,28 +137,31 @@ describe("sandbox update", () => {
     await app.tui.waitForText("Review capabilities");
     await app.tui.user.enter();
     await app.tui.waitForText("Choose a network default:");
-    await app.tui.user.down();
+    // Keep Balanced so a fallback to the default cannot change the template hash.
     await app.tui.user.enter();
     expect((await init).exitCode).toBe(0);
+
+    const config = app.workspace.readConfigFile("config.toml");
+    const policyComment = "# Base network policy: balanced\n";
+    expect(config).toContain(policyComment);
+    app.global.writeConfig(config.replace(policyComment, ""));
     app.updates.givenPackageVersion(packageName, "2.0.0");
+
     const update = app.cli.run("update");
     await app.tui.waitForText("Update to 2.0.0?");
     await app.tui.user.enter();
-    const result = await update;
-    expect(result.stderr).toContain("Configuration already up to date");
-    expect(
-      app.updates
-        .operations()
-        .filter((operation) => operation.type === "binary.run"),
-    ).toHaveLength(0);
+    expect((await update).exitCode).toBe(0);
+    expect(app.updates.operations()).toEqual([
+      { type: "version.lookup", packageName },
+      { type: "package.update", packageName },
+      { type: "binary.run", binaryName: "sandbox", args: ["config", "update"] },
+    ]);
   });
 
   test("does not repeat a completed configuration migration", async () => {
     await using app = await setupSandboxAppTest();
     app.global.writeConfig('allow_network = ["old.example"]\n');
-    app.global.writeDockerfile(
-      "# Tools: node\n# Base network policy: balanced\nFROM old\n",
-    );
+    app.global.writeDockerfile("# Tools: node\nFROM old\n");
     app.updates.givenPackageVersion(packageName, "2.0.0");
 
     const first = app.cli.run("update");
@@ -174,6 +177,8 @@ describe("sandbox update", () => {
     ]);
 
     const migration = app.cli.run("config", "update");
+    await app.tui.waitForText("Choose a network default:");
+    await app.tui.user.enter();
     await app.tui.waitForText("Do you want to update config.toml?");
     await app.tui.user.enter();
     await app.tui.waitForText("Do you want to update docker/Dockerfile?");

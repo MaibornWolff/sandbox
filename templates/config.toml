@@ -145,10 +145,11 @@ settings = [
 
 # Network - allowed outbound connections (firewall enabled by default)
 # Use *.domain to match domain itself and all subdomains
+# {{network_policy}}
 allow_network = [
   # {{network_rules}}
 
-  # Add only the hosts needed for your workflows. Some possible examples: 
+  # Add only the hosts needed for your workflows. Examples:
   # "service.internal.example.com:*"
   # GitHub source access:
   # "github.com:{22,80,443}",

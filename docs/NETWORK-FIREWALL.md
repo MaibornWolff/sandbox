@@ -2,15 +2,18 @@
 
 Sandbox restricts outbound traffic to allowed domains.
 
-# Base network policies
+## Base network policies
 
-During interactive user or project initialization, sandbox provides three base network default:
+During interactive user or project initialization, Sandbox offers three network defaults:
 
 - **Restricted** adds hosts for selected tools and their dependencies. Other workflows can need more hosts.
 - **Balanced** also allows common GitHub, GitLab, and Bitbucket hosts. These services can receive data and serve user-controlled content.
 - **Broad** also allows shared cloud and hosting wildcards, including `*.amazonaws.com` and `*.googleapis.com`. These can include user-controlled services and buckets. Broad is the weakest network boundary.
 
-# Tool specific allows
+The choice generates the `allow_network` list in the user or project `config.toml`. Edit this list to change access later.
+Project entries add to user entries. Choosing Restricted for a project does not remove hosts allowed by the user configuration.
+
+## Tool-specific hosts
 
 For each tool configured to be available in the sandbox, some tool specific domains are allowed. These can be reviewed in the generated `allow_network` list in the user or project `config.toml`.
 

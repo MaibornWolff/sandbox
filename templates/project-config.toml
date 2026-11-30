@@ -32,11 +32,11 @@
 # test_no_match = [["git", "push"]]
 
 # Network
+# {{network_policy}}
 allow_network = [
   # {{network_rules}}
-  # Add additional hosts allowed by this project here: 
+  # Add additional hosts needed by this project here:
   # "api.internal.example.com"
-  
 ]
 
 # Ports

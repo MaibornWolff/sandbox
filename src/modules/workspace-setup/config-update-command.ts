@@ -52,6 +52,15 @@ async function resolveToolIds(
   return [];
 }
 
+async function resolveNetworkPolicy(definitions: FileDefinition[]) {
+  const policy = detectNetworkPolicy(definitions);
+  if (policy) return policy;
+  writeStandardOutput(
+    "The config.toml has no valid network policy. Select a default to review the generated config.",
+  );
+  return selectNetworkPolicy();
+}
+
 export async function configUpdateCommand(
   options: ConfigUpdateOptions = {},
 ): Promise<void> {
@@ -71,13 +80,7 @@ export async function configUpdateCommand(
 
     writeStandardOutput("Checking for configuration updates...\n");
     const toolIds = await resolveToolIds(definitions, options);
-    let policy = detectNetworkPolicy(definitions);
-    if (!policy) {
-      writeStandardOutput(
-        "The Dockerfile has no valid network policy. Select a default to review the generated config.",
-      );
-      policy = await selectNetworkPolicy();
-    }
+    const policy = await resolveNetworkPolicy(definitions);
     const selectedDefinitions = options.project
       ? getProjectFileDefinitions(policy)
       : getUserFileDefinitions(policy);

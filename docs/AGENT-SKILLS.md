@@ -11,8 +11,8 @@ Add a skill on the host, then start a new container to make it available.
 Keep the corresponding `mounts` entries if you edit the generated configuration.
 
 These mounts are read-only by default.
-To allow changes to host skills, change the relevant mount to `:rw` in your user config. Ask the user explicitly before this change.
-If the user wants to keep the mounted skills read only, use a separate directory inside the sandbox to handle skill changes.
+Use a separate directory inside the sandbox to edit skills without changing the host copies.
+If you need to edit host skills from the sandbox, change the relevant mount to `:rw` in your user config. As the user explicitly before this change and inform them that this will change the skills on the host system.
 
 Skills contain instructions, not a security boundary.
 Review shared skills before using them across projects.

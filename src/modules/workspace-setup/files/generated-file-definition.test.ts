@@ -349,7 +349,7 @@ describe("file-definitions", () => {
             runWithTestLogger(() => loadTomlConfig(configPath)),
           ).not.toBeNull();
           expect(
-            detectNetworkPolicy([{ ...dockerfile, getPath: () => dockerPath }]),
+            detectNetworkPolicy([{ ...config, getPath: () => configPath }]),
           ).toBe(policy);
         }
       } finally {

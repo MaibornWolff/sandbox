@@ -197,6 +197,24 @@ describe("sandbox init", () => {
     expect(app.workspace.configFileExists("docker/Dockerfile")).toBe(false);
   });
 
+  test("preselects the stored user network policy", async () => {
+    await using app = await setupSandboxAppTest();
+    app.global.writeConfig(
+      '# Base network policy: restricted\nallow_network = ["private.example"]\n',
+    );
+    app.global.writeDockerfile("# Tools: node\nFROM old\n");
+    const execution = app.cli.run("init");
+    await confirmInitialAgents(app);
+    await app.tui.waitForText("Configure capabilities");
+    await app.tui.user.type("G");
+    await app.tui.user.enter();
+    await app.tui.waitForText("Review capabilities");
+    await app.tui.user.enter();
+    await app.tui.waitForText("┃ Restricted: selected tools only");
+    await app.tui.user.chord("c", { ctrl: true });
+    expect((await execution).stdout).toContain("Cancelled.");
+  });
+
   test("writes the chosen broad policy and its wildcard rules", async () => {
     await using app = await setupSandboxAppTest();
     const execution = app.cli.run("init");
@@ -210,8 +228,8 @@ describe("sandbox init", () => {
     await app.tui.user.down();
     await app.tui.user.enter();
     expect((await execution).exitCode).toBe(0);
-    expect(app.workspace.readConfigFile("docker/Dockerfile")).toContain(
-      "# Base network policy: broad",
+    expect(app.workspace.readConfigFile("config.toml")).toContain(
+      "# Base network policy: broad\nallow_network = [",
     );
     expect(app.workspace.readConfigFile("config.toml")).toContain(
       '"*.amazonaws.com"',
@@ -262,8 +280,10 @@ describe("sandbox init", () => {
     expect(app.workspace.projectFileExists(".sandbox/docker/.mise.toml")).toBe(
       false,
     );
-    expect(app.workspace.readProjectFile(".sandbox/config.toml")).toContain(
-      "Project-specific sandbox config",
+    const config = app.workspace.readProjectFile(".sandbox/config.toml");
+    expect(config).toContain("Project-specific sandbox config");
+    expect(config).toContain(
+      "# Base network policy: restricted\nallow_network = [",
     );
     expect(app.workspace.git.operations()).not.toHaveLength(0);
   });
@@ -278,6 +298,31 @@ describe("sandbox init", () => {
 
     expect(await execution).toMatchObject({ exitCode: 0, stderr: "" });
     expect(app.workspace.projectFileExists(".sandbox/config.toml")).toBe(true);
+    expect(app.workspace.projectFileExists(".sandbox/docker/Dockerfile")).toBe(
+      false,
+    );
+  });
+
+  test("preselects the stored project policy without a Dockerfile", async () => {
+    await using app = await setupSandboxAppTest();
+    app.project.writeConfig(
+      '# Base network policy: restricted\nallow_network = ["private.example"]\n',
+    );
+
+    const execution = app.cli.run("init", "--project");
+    await app.tui.waitForText("Customize the project image?");
+    await app.tui.user.enter();
+    await app.tui.waitForText("┃ Restricted: selected tools only");
+    await app.tui.user.enter();
+    await openDiffActions(app, "config.toml");
+    await app.tui.user.enter();
+
+    expect(await execution).toMatchObject({ exitCode: 0, stderr: "" });
+    const config = app.workspace.readProjectFile(".sandbox/config.toml");
+    expect(config).toContain(
+      "# Base network policy: restricted\nallow_network = [",
+    );
+    expect(config).not.toContain('"*.amazonaws.com"');
     expect(app.workspace.projectFileExists(".sandbox/docker/Dockerfile")).toBe(
       false,
     );
@@ -300,9 +345,7 @@ describe("sandbox init", () => {
 
   test("includes registry hosts for the tools in a retained project image", async () => {
     await using app = await setupSandboxAppTest();
-    app.project.writeDockerfile(
-      "# Tools: rust\n# Base network policy: restricted\nFROM custom-image\n",
-    );
+    app.project.writeDockerfile("# Tools: rust\nFROM custom-image\n");
 
     const execution = app.cli.run("init", "--project");
     await app.tui.waitForText("Customize the project image?");

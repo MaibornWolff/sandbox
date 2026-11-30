@@ -39,17 +39,21 @@ function networkTemplate(
   toolIds: string[],
 ): string {
   const rules = formatNetworkRules(policy, toolIds);
-  return template.replace(/^ {2}# \{\{network_rules\}\}\r?\n/m, () =>
-    rules ? `\n${rules}\n` : "",
-  );
+  return template
+    .replace("# {{network_policy}}", `# Base network policy: ${policy}`)
+    .replace(/^ {2}# \{\{network_rules\}\}\r?\n/m, () =>
+      rules ? `\n${rules}\n` : "",
+    );
 }
 
 export function detectNetworkPolicy(
   definitions: FileDefinition[],
 ): NetworkPolicy | null {
-  const dockerfile = getDockerfilePath(definitions);
-  return dockerfile && pathExists(dockerfile)
-    ? parseNetworkPolicy(readTextFile(dockerfile))
+  const config = definitions
+    .find((definition) => definition.id === "config")
+    ?.getPath();
+  return config && pathExists(config)
+    ? parseNetworkPolicy(readTextFile(config))
     : null;
 }
 
@@ -102,7 +106,6 @@ export function getUserFileDefinitions(
           tools: resolved.dependencyClosure,
           baseImage: BASE_IMAGE,
           toolIds: resolved.directSelections.map((tool) => tool.id),
-          networkPolicy: policy,
         });
       },
     },
@@ -203,7 +206,6 @@ export function getProjectFileDefinitions(
           tools: resolved.dependencyClosure,
           baseImage: getProjectBaseImage(),
           toolIds: resolved.directSelections.map((tool) => tool.id),
-          networkPolicy: policy,
         });
       },
     },

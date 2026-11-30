@@ -54,7 +54,7 @@ describe("template hashing", () => {
     const restricted = computeTemplateHashes(["node"], "restricted");
     const balanced = computeTemplateHashes(["node"], "balanced");
     expect(restricted.config).not.toBe(balanced.config);
-    expect(restricted.dockerfile).not.toBe(balanced.dockerfile);
+    expect(restricted.dockerfile).toBe(balanced.dockerfile);
     expect(computeTemplateHashes(["node"], "restricted")).toEqual(restricted);
   });
 

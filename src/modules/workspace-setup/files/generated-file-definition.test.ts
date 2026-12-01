@@ -52,7 +52,7 @@ describe("file-definitions", () => {
       ];
 
       for (const testCase of cases) {
-        const content = configDef?.getTemplate([testCase.toolId]);
+        const content = configDef?.getTemplate({ toolIds: [testCase.toolId] });
         const config = parseToml(content ?? "") as { allow_network: string[] };
         expect(config.allow_network).toEqual(
           expect.arrayContaining(testCase.included),
@@ -75,7 +75,7 @@ describe("file-definitions", () => {
     it.each(agentSelections)("keeps markers only for $name", ({ selected }) => {
       const configDef = getUserFileDefinitions()[0];
       if (!configDef) throw new Error("Missing user config definition");
-      const generated = configDef.getTemplate(selected);
+      const generated = configDef.getTemplate({ toolIds: selected });
       const agents = ["claude", "codex", "opencode", "pi", "copilot"];
       const unselected = agents.filter((agent) => !selected.includes(agent));
 
@@ -102,7 +102,9 @@ describe("file-definitions", () => {
         pi: { path: "~/.pi", setting: "~/.pi/agent/*" },
         copilot: { path: "~/.copilot", setting: "~/.copilot/config.json" },
       };
-      const config = parseToml(configDef.getTemplate(selected)) as {
+      const config = parseToml(
+        configDef.getTemplate({ toolIds: selected }),
+      ) as {
         settings: (string | { path: string })[];
         persist_paths: { path: string }[];
       };
@@ -130,7 +132,9 @@ describe("file-definitions", () => {
       ({ selected }) => {
         const configDef = getUserFileDefinitions()[0];
         if (!configDef) throw new Error("Missing user config definition");
-        const config = parseToml(configDef.getTemplate(selected)) as {
+        const config = parseToml(
+          configDef.getTemplate({ toolIds: selected }),
+        ) as {
           mounts: string[];
         };
         expect(config.mounts).toContain("~/.agents/skills:ro");
@@ -162,7 +166,9 @@ describe("file-definitions", () => {
         function generateConfig(agents: string[]) {
           const configDef = getUserFileDefinitions()[0];
           if (!configDef) throw new Error("Missing user config definition");
-          const config = parseToml(configDef.getTemplate(agents)) as {
+          const config = parseToml(
+            configDef.getTemplate({ toolIds: agents }),
+          ) as {
             mounts: string[];
             settings: (string | { path: string })[];
             persist_paths: { path: string }[];
@@ -215,7 +221,9 @@ describe("file-definitions", () => {
       const definition = getUserFileDefinitions(policy)[0];
       if (!definition) throw new Error("Missing config definition");
       return (
-        parseToml(definition.getTemplate(tools)) as { allow_network: string[] }
+        parseToml(definition.getTemplate({ toolIds: tools })) as {
+          allow_network: string[];
+        }
       ).allow_network;
     }
 
@@ -249,12 +257,9 @@ describe("file-definitions", () => {
       (_, definitions) => {
         const [definition] = definitions("broad");
         if (!definition) throw new Error("Missing config definition");
-        const content = definition.getTemplate([
-          "claude",
-          "node",
-          "bun",
-          "copilot",
-        ]);
+        const content = definition.getTemplate({
+          toolIds: ["claude", "node", "bun", "copilot"],
+        });
         expect(content).toContain('  # Claude Code\n  "api.anthropic.com",');
         expect(content).toContain(
           '  # Node.js + npm, Bun\n  "registry.npmjs.org",',
@@ -339,11 +344,11 @@ describe("file-definitions", () => {
           const dockerPath = path.join(root, "Dockerfile");
           fs.writeFileSync(
             configPath,
-            config.getTemplate(["claude", "gradle"]),
+            config.getTemplate({ toolIds: ["claude", "gradle"] }),
           );
           fs.writeFileSync(
             dockerPath,
-            dockerfile.getTemplate(["claude", "gradle"]),
+            dockerfile.getTemplate({ toolIds: ["claude", "gradle"] }),
           );
           expect(
             runWithTestLogger(() => loadTomlConfig(configPath)),
@@ -533,7 +538,9 @@ describe("file-definitions", () => {
       ({ tools, hosts }) => {
         const definition = getProjectFileDefinitions()[0];
         if (!definition) throw new Error("Missing project config definition");
-        const config = parseToml(definition.getTemplate(tools)) as {
+        const config = parseToml(
+          definition.getTemplate({ toolIds: tools }),
+        ) as {
           allow_network: string[];
         };
         expect(config.allow_network).toEqual(expect.arrayContaining(hosts));
@@ -546,7 +553,9 @@ describe("file-definitions", () => {
     it("does not add unrelated package hosts to a project", () => {
       const definition = getProjectFileDefinitions()[0];
       if (!definition) throw new Error("Missing project config definition");
-      const config = parseToml(definition.getTemplate(["node"])) as {
+      const config = parseToml(
+        definition.getTemplate({ toolIds: ["node"] }),
+      ) as {
         allow_network: string[];
       };
       expect(config.allow_network).toContain("registry.npmjs.org");
@@ -574,7 +583,8 @@ describe("file-definitions", () => {
 
     it("extends the base image without a user Dockerfile", () => {
       const content = scoped(
-        () => getProjectFileDefinitions()[1]?.getTemplate([]) ?? "",
+        () =>
+          getProjectFileDefinitions()[1]?.getTemplate({ toolIds: [] }) ?? "",
       );
       expect(content).toContain("FROM sandbox-base:latest");
     });
@@ -587,7 +597,8 @@ describe("file-definitions", () => {
         "FROM sandbox-base:latest\n",
       );
       const content = scoped(
-        () => getProjectFileDefinitions()[1]?.getTemplate([]) ?? "",
+        () =>
+          getProjectFileDefinitions()[1]?.getTemplate({ toolIds: [] }) ?? "",
       );
       expect(content).toContain("FROM sandbox-user:latest");
     });

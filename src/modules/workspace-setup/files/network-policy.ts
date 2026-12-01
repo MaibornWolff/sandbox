@@ -47,7 +47,7 @@ interface NetworkRuleGroup {
   hosts: string[];
 }
 
-function getToolRuleGroups(toolIds: string[]): NetworkRuleGroup[] {
+function getToolRuleGroups(toolIds: readonly string[]): NetworkRuleGroup[] {
   const toolNamesByHost = new Map<string, string[]>();
   for (const tool of resolveTools(toolIds).dependencyClosure) {
     for (const host of tool.allowNetwork ?? []) {
@@ -95,7 +95,7 @@ function getPolicyRuleGroups(
 
 export function formatNetworkRules(
   policy: NetworkPolicy,
-  toolIds: string[],
+  toolIds: readonly string[],
 ): string {
   const toolGroups = getToolRuleGroups(toolIds);
   const groups = [...toolGroups, ...getPolicyRuleGroups(policy, toolGroups)];

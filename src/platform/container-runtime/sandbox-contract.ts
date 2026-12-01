@@ -1,5 +1,8 @@
 import type { ProcessResult } from "#platform/process/index.js";
-import type { SandboxExecProcess } from "./container-contract.js";
+import type {
+  ContainerExecOptions,
+  SandboxExecProcess,
+} from "./container-contract.js";
 
 export type { SandboxExecProcess } from "./container-contract.js";
 
@@ -113,7 +116,11 @@ export interface SandboxInstanceOperations {
   stopAndRemove(id: string): Promise<void>;
   remove(id: string, options?: SandboxInstanceRemoveOptions): Promise<void>;
   exec(id: string, spec: SandboxExecSpec): Promise<CommandResult>;
-  openExec(id: string, spec: SandboxExecSpec): Promise<SandboxExecProcess>;
+  openExec(
+    id: string,
+    spec: SandboxExecSpec,
+    options?: ContainerExecOptions,
+  ): Promise<SandboxExecProcess>;
   execAttached(
     id: string,
     spec: SandboxExecSpec,
@@ -138,10 +145,10 @@ export interface SandboxInstanceSummary {
   readonly image: SandboxImage;
   readonly labels: Readonly<Record<string, string>>;
   readonly state: SandboxInstanceState;
+  readonly startedAt: Date | null;
 }
 
 export interface SandboxInstanceDetails extends SandboxInstanceSummary {
-  readonly startedAt: Date | null;
   readonly mounts: readonly SandboxMount[];
 }
 

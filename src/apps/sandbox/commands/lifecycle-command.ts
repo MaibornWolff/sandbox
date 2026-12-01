@@ -41,10 +41,19 @@ export function registerLifecycleCommands(program: Command): void {
   program
     .command("status")
     .description("Show sandbox container status")
-    .action(async (_options, cmd) => {
+    .option(
+      "-a, --all",
+      "Show the containers of all projects (not just current project)",
+    )
+    .option(
+      "--session <id>",
+      "Show only the session with this ID or unique ID prefix (searches all projects)",
+    )
+    .option("--json", "Print the status as versioned JSON for tools")
+    .action(async (options, cmd) => {
       requireHost("status");
       const globalOpts = cmd.parent.opts();
-      await statusCommand(globalOpts);
+      await statusCommand({ ...globalOpts, ...options });
     });
 
   program
@@ -72,6 +81,10 @@ export function registerLifecycleCommands(program: Command): void {
       "--tools <ids>",
       "Non-interactive tool selection (comma-separated IDs, e.g. node,mise-env)",
       (value: string) => value.split(",").map((s) => s.trim()),
+    )
+    .option(
+      "--runtime <id>",
+      "Container runtime for user-level config (docker, podman, apple-container, or auto)",
     )
     .action(async (options) => {
       requireHost("init");

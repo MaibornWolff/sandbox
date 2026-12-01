@@ -12,7 +12,7 @@ Keep the corresponding `mounts` entries if you edit the generated configuration.
 
 These mounts are read-only by default.
 Use a separate directory inside the sandbox to edit skills without changing the host copies.
-If you need to edit host skills from the sandbox, change the relevant mount to `:rw` in your user config. As the user explicitly before this change and inform them that this will change the skills on the host system.
+To let the sandbox change skills on the host, change the applicable mount to `:rw` in your user configuration.
 
 Skills contain instructions, not a security boundary.
 Review shared skills before using them across projects.

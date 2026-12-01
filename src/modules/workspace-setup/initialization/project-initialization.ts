@@ -109,7 +109,7 @@ export async function initializeProject(toolIds?: string[]): Promise<void> {
       );
       writeStandardOutput();
       const { toolIds: existingToolIds } = detectExistingTools(definitions);
-      await processFileUpdates(configDefinitions, existingToolIds);
+      await processFileUpdates(configDefinitions, { toolIds: existingToolIds });
       writeStandardOutput();
       displayProjectNextSteps();
       return;
@@ -125,6 +125,7 @@ export async function initializeProject(toolIds?: string[]): Promise<void> {
     ? "restricted"
     : await selectNetworkPolicy(detectNetworkPolicy(definitions) ?? undefined);
   const selectedDefinitions = getProjectFileDefinitions(policy);
+  const choices = { toolIds: selectedToolIds };
   writeStandardOutput();
   if (nonInteractive) {
     const missing = selectedDefinitions.filter((definition) => {
@@ -136,16 +137,16 @@ export async function initializeProject(toolIds?: string[]): Promise<void> {
       } catch {
         throw new Error(`Failed to read ${filePath}`);
       }
-      if (existing !== definition.getTemplate(selectedToolIds)) {
+      if (existing !== definition.getTemplate(choices)) {
         throw new Error(
           "Project configuration already exists. Run sandbox config update --project to review changes.",
         );
       }
       return false;
     });
-    createFilesSilently(missing, selectedToolIds);
+    createFilesSilently(missing, choices);
   } else {
-    await processFileUpdates(selectedDefinitions, selectedToolIds);
+    await processFileUpdates(selectedDefinitions, choices);
     writeStandardOutput();
   }
 

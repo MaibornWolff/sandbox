@@ -13,7 +13,7 @@ import type {
   ImageOperations,
 } from "../image-contract.js";
 import type { SandboxRuntimeProvider } from "../index.js";
-import type { Runtime } from "../runtime-types.js";
+import { RUNTIMES, type Runtime, type RuntimeProbe } from "../runtime-types.js";
 import {
   createSandboxImageBuilder,
   createSandboxInstanceOperations,
@@ -52,6 +52,7 @@ interface ContainerExecOptions {
 
 import {
   createManagedContainer,
+  isReadinessCommand,
   type ManagedContainer,
   type ManagedContainerSnapshot,
   type ManagedContainerState,
@@ -115,6 +116,10 @@ export type ContainerRuntimeEvent =
       readonly type: "container.logs";
       readonly containerId: string;
       readonly tail: number;
+    }
+  | {
+      readonly type: "container.inspect";
+      readonly containerId: string;
     }
   | {
       readonly type: "container.uptime";
@@ -187,6 +192,8 @@ export interface StatefulContainerRuntimeHarness {
   };
   readonly system: {
     givenVersion(version: string): void;
+    /** Replaces the default probe: this runtime running, others not installed. */
+    givenProbes(probes: readonly RuntimeProbe[]): void;
     givenMemoryBytes(memory: number | null): void;
     givenCompatibilityIdentity(identity: string): void;
     fail(point: RuntimeFailurePoint, error: Error): void;
@@ -309,6 +316,7 @@ class StatefulRuntimeWorld {
   private readonly buildResults: ManagedBuildResult[] = [];
   private readonly buildRecords: ManagedBuildRecord[] = [];
   private version: string;
+  private probes: readonly RuntimeProbe[] | undefined;
   private compatibilityIdentity: string;
   private memoryBytes: number | null = 8 * 1024 * 1024 * 1024;
   private nextContainerId = 1;
@@ -621,7 +629,13 @@ class StatefulRuntimeWorld {
             ),
           );
       },
-      inspect,
+      inspect: async (identifier) => {
+        this.recordedEvents.push({
+          type: "container.inspect",
+          containerId: identifier,
+        });
+        return inspect(identifier);
+      },
       startDetached: create,
       async runAttached(spec) {
         await create(spec);
@@ -655,9 +669,9 @@ class StatefulRuntimeWorld {
           throw error;
         }
       },
-      openExec: async (id, spec) => {
+      openExec: async (id, spec, options) => {
         const container = this.findContainer(id);
-        if (spec.command.some((part) => part.includes("/tmp/.sandbox-ready"))) {
+        if (isReadinessCommand(spec.command)) {
           const stdout = await legacy.execInContainer(id, [...spec.command], {
             user: spec.user,
           });
@@ -683,12 +697,11 @@ class StatefulRuntimeWorld {
           containerId: container.id,
           spec,
         });
-        return openContainerExec("stateful-container-runtime", [
-          "exec",
-          "-i",
-          id,
-          ...spec.command,
-        ]);
+        return openContainerExec(
+          "stateful-container-runtime",
+          ["exec", "-i", id, ...spec.command],
+          options,
+        );
       },
       execAttached: async (id, spec, session) => {
         const container = this.findContainer(id);
@@ -940,6 +953,17 @@ class StatefulRuntimeWorld {
           }
           return runtime;
         },
+        probe: async () =>
+          this.probes ??
+          RUNTIMES.map((candidate) =>
+            candidate === this.runtimeName
+              ? {
+                  runtime: candidate,
+                  status: "running" as const,
+                  version: this.version,
+                }
+              : { runtime: candidate, status: "not-installed" as const },
+          ),
       },
       instances: {
         create: (values) => this.addContainer(values),
@@ -977,6 +1001,9 @@ class StatefulRuntimeWorld {
       system: {
         givenVersion: (value) => {
           this.version = value;
+        },
+        givenProbes: (probes) => {
+          this.probes = probes;
         },
         givenMemoryBytes: (value) => {
           this.memoryBytes = value;

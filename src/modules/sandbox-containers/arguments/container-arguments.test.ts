@@ -69,6 +69,7 @@ describe("buildSandboxInstanceSpec", () => {
     expect(spec.name).toBe("");
     expect(spec.labels).toMatchObject({
       "sandbox.project": "test-project-a1b2",
+      "sandbox.project-dir": "/test/project",
       "sandbox.runtime": runtimePackage.id,
     });
     expect(spec.environment).toMatchObject({
@@ -127,6 +128,12 @@ describe("buildSandboxInstanceSpec", () => {
       targetPath: "/mnt/c/project",
       readOnly: false,
     });
+  });
+
+  test("prevents custom mounts from replacing protected lifecycle markers", async () => {
+    await expect(
+      buildSpec({ ...createTestConfig(), mounts: ["/data:/run:rw"] }),
+    ).rejects.toThrow("overlaps the managed Sandbox runtime state");
   });
 
   test("preserves mount order and nested writable mounts", async () => {

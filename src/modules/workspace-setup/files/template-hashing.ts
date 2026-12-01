@@ -3,6 +3,7 @@ import { readState, writeState } from "#platform/state/index.js";
 import {
   type FileDefinition,
   getUserFileDefinitions,
+  type TemplateChoices,
 } from "./generated-file-definition.js";
 import type { NetworkPolicy } from "./network-policy.js";
 
@@ -13,11 +14,11 @@ interface TemplateHashes {
 /** @testonly */
 export function computeTemplateHashesForDefinitions(
   definitions: readonly FileDefinition[],
-  toolIds: readonly string[],
+  choices: TemplateChoices,
 ): TemplateHashes {
   const hashes: TemplateHashes = {};
   for (const definition of definitions) {
-    const content = definition.getTemplate([...toolIds]);
+    const content = definition.getTemplate(choices);
     hashes[definition.id] = crypto
       .createHash("sha256")
       .update(content)
@@ -27,12 +28,12 @@ export function computeTemplateHashesForDefinitions(
 }
 
 export function computeTemplateHashes(
-  toolIds: string[],
-  policy: NetworkPolicy = "balanced",
+  choices: TemplateChoices,
+  policy: NetworkPolicy,
 ): TemplateHashes {
   return computeTemplateHashesForDefinitions(
     getUserFileDefinitions(policy),
-    toolIds,
+    choices,
   );
 }
 
@@ -65,11 +66,11 @@ export function templateHashesDiffer(
 }
 
 export function haveTemplatesChanged(
-  toolIds: string[],
-  policy: NetworkPolicy = "balanced",
+  choices: TemplateChoices,
+  policy: NetworkPolicy,
 ): boolean {
   return templateHashesDiffer(
     loadStoredTemplateHashes(),
-    computeTemplateHashes(toolIds, policy),
+    computeTemplateHashes(choices, policy),
   );
 }

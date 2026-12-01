@@ -43,7 +43,7 @@ describe("template hashing", () => {
   it("computes SHA-256 hashes from explicit definitions", () => {
     const hashes = computeTemplateHashesForDefinitions(
       definitions({ config: "hello", dockerfile: "world" }),
-      [],
+      { toolIds: [] },
     );
     expect(Object.keys(hashes)).toEqual(["config", "dockerfile"]);
     expect(hashes.config).toHaveLength(64);
@@ -51,11 +51,12 @@ describe("template hashing", () => {
   });
 
   it("includes the chosen policy in template comparisons", () => {
-    const restricted = computeTemplateHashes(["node"], "restricted");
-    const balanced = computeTemplateHashes(["node"], "balanced");
+    const choices = { toolIds: ["node"] };
+    const restricted = computeTemplateHashes(choices, "restricted");
+    const balanced = computeTemplateHashes(choices, "balanced");
     expect(restricted.config).not.toBe(balanced.config);
     expect(restricted.dockerfile).toBe(balanced.dockerfile);
-    expect(computeTemplateHashes(["node"], "restricted")).toEqual(restricted);
+    expect(computeTemplateHashes(choices, "restricted")).toEqual(restricted);
   });
 
   it("round-trips hashes through the scoped data root", () => {

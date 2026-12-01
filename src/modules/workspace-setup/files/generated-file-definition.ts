@@ -4,6 +4,7 @@ import {
   getProjectConfigPath,
   getProjectDockerfilePath,
   type PersistPathInput,
+  type RuntimeId,
 } from "#modules/configuration/index.js";
 import { BASE_IMAGE, USER_IMAGE } from "#modules/sandbox-resources/index.js";
 import { getHostEnvironment } from "#platform/environment/index.js";
@@ -14,7 +15,11 @@ import {
 } from "../initialization/build-context-detection.js";
 import { generateDockerfile } from "../tools/dockerfile-generation.js";
 import { resolveTools } from "../tools/tool-resolution.js";
-import { injectNamedVolumePersistPaths } from "./config-template-writing.js";
+import {
+  injectNamedVolumePersistPaths,
+  injectRuntime,
+  readActiveRuntime,
+} from "./config-template-writing.js";
 import {
   formatNetworkRules,
   type NetworkPolicy,
@@ -25,18 +30,25 @@ import {
   PROJECT_CONFIG_TOML_TEMPLATE,
 } from "./template-loading.js";
 
+/** User choices that shape generated templates. */
+export interface TemplateChoices {
+  readonly toolIds: readonly string[];
+  /** Active runtime for the user config. Unset leaves the runtime line commented out. */
+  readonly runtime?: RuntimeId;
+}
+
 export interface FileDefinition {
   id: string;
   name: string;
   description?: string;
   getPath: () => string;
-  getTemplate: (toolIds: string[]) => string;
+  getTemplate: (choices: TemplateChoices) => string;
 }
 
 function networkTemplate(
   template: string,
   policy: NetworkPolicy,
-  toolIds: string[],
+  toolIds: readonly string[],
 ): string {
   const rules = formatNetworkRules(policy, toolIds);
   return template
@@ -65,14 +77,19 @@ const AGENT_BLOCK = new RegExp(
   "gm",
 );
 
-function selectAgentConfig(template: string, toolIds: string[]): string {
+function selectAgentConfig(
+  template: string,
+  toolIds: readonly string[],
+): string {
   const selected = new Set(toolIds);
   return template.replace(AGENT_BLOCK, (match, agent: string) => {
     return selected.has(agent) ? match : "";
   });
 }
 
-function collectToolPersistPaths(toolIds: string[]): PersistPathInput[] {
+function collectToolPersistPaths(
+  toolIds: readonly string[],
+): PersistPathInput[] {
   return resolveTools(toolIds).dependencyClosure.flatMap(
     (tool) => tool.persistPaths ?? [],
   );
@@ -90,9 +107,12 @@ export function getUserFileDefinitions(
       name: "config.toml",
       description: "Global configuration",
       getPath: getGlobalConfigPath,
-      getTemplate: (toolIds) => {
+      getTemplate: ({ toolIds, runtime }) => {
         const template = selectAgentConfig(CONFIG_TOML_TEMPLATE, toolIds);
-        return networkTemplate(template, policy, toolIds);
+        return injectRuntime(
+          networkTemplate(template, policy, toolIds),
+          runtime,
+        );
       },
     },
     {
@@ -100,7 +120,7 @@ export function getUserFileDefinitions(
       name: "docker/Dockerfile",
       description: "User-level image template",
       getPath: getGlobalDockerfilePath,
-      getTemplate: (toolIds) => {
+      getTemplate: ({ toolIds }) => {
         const resolved = resolveTools(toolIds);
         return generateDockerfile({
           tools: resolved.dependencyClosure,
@@ -167,6 +187,18 @@ export function detectExistingTools(definitions: FileDefinition[]): {
 }
 
 /**
+ * Read the active runtime from the config file in the definitions.
+ * Callers that do not ask the user keep this runtime in regenerated templates.
+ */
+export function detectExistingRuntime(
+  definitions: FileDefinition[],
+): RuntimeId | undefined {
+  const configPath = definitions.find((d) => d.id === "config")?.getPath();
+  if (!configPath || !pathExists(configPath)) return undefined;
+  return readActiveRuntime(readTextFile(configPath));
+}
+
+/**
  * Project-level file definitions (used by init --project).
  */
 function getProjectBaseImage(): string {
@@ -184,7 +216,7 @@ export function getProjectFileDefinitions(
       description: "Project configuration",
       getPath: () =>
         getProjectConfigPath(getHostEnvironment().currentWorkingDirectory),
-      getTemplate: (toolIds) => {
+      getTemplate: ({ toolIds }) => {
         const toolPaths = collectToolPersistPaths(toolIds);
         const content = networkTemplate(
           PROJECT_CONFIG_TOML_TEMPLATE,
@@ -200,7 +232,7 @@ export function getProjectFileDefinitions(
       description: "Project-specific image",
       getPath: () =>
         getProjectDockerfilePath(getHostEnvironment().currentWorkingDirectory),
-      getTemplate: (toolIds) => {
+      getTemplate: ({ toolIds }) => {
         const resolved = resolveTools(toolIds);
         return generateDockerfile({
           tools: resolved.dependencyClosure,

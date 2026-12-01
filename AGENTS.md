@@ -1,5 +1,7 @@
 # Sandbox Development Guide
 
+Read [AGENTS.local.md](AGENTS.local.md) at the start of each task if it exists.
+
 ## Working with the user
 
 - Use ASD-STE100 Simplified Technical English. Write short, direct responses without filler, em dashes, or semicolons.
@@ -17,6 +19,7 @@
 - Keep deprecation diagnostics fatal and fix their causes rather than suppressing them.
 - For user-visible changes, update `CHANGELOG.md` under `Unreleased` and include migration steps for breaking changes. Write for product users, not contributors. Keep released sections unchanged except for factual corrections.
 - Create repository worktrees under `.agents/worktrees/`.
+- After creating a worktree, symlink its `AGENTS.local.md` to the main checkout's `AGENTS.local.md` if that file exists. For a worktree directly under `.agents/worktrees/`, use `../../../AGENTS.local.md` as the link target.
 
 ## Code
 
@@ -43,6 +46,7 @@
 
 ## Task-specific guidance
 
+- For security reviews and fixes, read the [security model](docs/SECURITY.md) before classifying behavior as a vulnerability or restricting existing access.
 - When changing component boundaries or lifecycle, read [architecture](contributing/ARCHITECTURE.md) and update it if core concepts change.
 - When implementing behavior, fixing bugs, or adding or changing tests, use the [test-writing skill](.agents/skills/test-writing/SKILL.md) to decide what to test and at which level.
 - Before publishing or recovering a release, follow [release instructions](contributing/RELEASING.md).
@@ -51,6 +55,7 @@
 
 - Treat every rule as an attention cost. Keep only intentional, repository-specific guidance that changes future decisions.
 - Treat feedback as evidence to consider, not an automatic instruction to add a rule. Add guidance only when it changes future decisions across tasks, and first check whether an existing rule can be sharpened.
-- Put conditional guidance in the narrowest relevant scope and state when to read it. Leave commands, layouts, and configuration details in their authoritative files when they are easy to find.
+- Put conditional guidance in the narrowest relevant scope and state when to read it.
+- Never restate implementation or test logic in documentation. Focus on user tasks and high-level design decisions. Describe runtime behavior only when readers need it to use, configure, or operate Sandbox.
 - Write product usage, configuration, and operation guides in `docs/`, contributor guides in `contributing/`, and agent workflows and decision rules in repository-local skills. Keep only essential rules and activation pointers in `AGENTS.md`.
 - Write direct instructions without uppercase requirement labels. Remove repetition, conflicts, and rules the agent follows without being told.

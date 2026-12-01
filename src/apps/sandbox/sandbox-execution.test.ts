@@ -33,7 +33,485 @@ function givenSuccessfulInteractiveProcess(
     .resolveResult({ exitCode: 0, stdout: "", stderr: "" });
 }
 
+function expectHookLauncher(
+  app: Awaited<ReturnType<typeof setupSandboxAppTest>>,
+) {
+  return app.processes.expectStart({
+    match: {
+      name: "container exec stream",
+      argsInclude: "__run-hook",
+      stdio: "stream",
+    },
+  });
+}
+
+function expectGuestStop(app: Awaited<ReturnType<typeof setupSandboxAppTest>>) {
+  return app.processes.expectStart({
+    match: { name: "container exec stream", argsInclude: "__stop-session" },
+  });
+}
+
+describe("sandbox session hooks", () => {
+  test("keeps attached context and the control lease through a failing end hook", async () => {
+    await using app = await setupSandboxAppTest();
+    app.project.writeConfig(
+      `
+env = ["HOOK_VALUE=from-config"]
+[[hooks]]
+event = "session.start"
+command = ["./start", "a b"]
+wait = true
+[[hooks]]
+event = "session.end"
+command = ["./end"]
+wait = true
+[session]
+command_wrapper = ["wrapper"]
+`,
+      { trusted: true },
+    );
+    const stop = expectGuestStop(app);
+    const end = expectHookLauncher(app);
+    const start = expectHookLauncher(app);
+    const attached = app.processes.expectStart({ match: { stdio: "inherit" } });
+    const execution = app.cli.run("run", "true");
+    await start.waitForStart();
+    expect(attached.pid).toBeUndefined();
+    start.emitStdout("ok\n");
+    start.exit();
+    await attached.waitForStart();
+    expect(end.pid).toBeUndefined();
+    app.processes.emitTermination("SIGTERM");
+    await attached.waitForSignal();
+    await stop.waitForStart();
+    attached.exit({ exitCode: 1 });
+    expect(end.pid).toBeUndefined();
+    expect(app.runtime.instances.all()[0]?.controls).toHaveLength(1);
+    stop.emitStderr("Guest process did not exit.\n");
+    stop.exit({ exitCode: 1 });
+    await end.waitForStart();
+    expect(app.runtime.instances.all()[0]?.controls).toHaveLength(1);
+    end.emitStdout("exit:29\n");
+    end.emitStderr("discarded diagnostic");
+    end.exit();
+    const result = await execution;
+    expect(result.exitCode).toBe(143);
+    expect(result.stderr).toContain("Guest process did not exit.");
+    expect(result.stderr).toContain(
+      "Lifecycle hook session.end #1 exited with code 29.",
+    );
+    expect(result.stderr).not.toContain("discarded diagnostic");
+    expect(app.runtime.instances.all()[0]?.controls).toHaveLength(0);
+
+    const attachedSpec = attachedExecution(app)?.spec;
+    expect(attachedSpec?.command.slice(0, 6)).toEqual([
+      "/usr/bin/python3",
+      "-I",
+      "-S",
+      "/opt/sandbox-cli/src/platform/container-system/guest/session-shutdown.py",
+      "__launch-session",
+      attachedSpec?.environment?.SANDBOX_SESSION_ID ?? "",
+    ]);
+    const launches = app.runtime
+      .events()
+      .filter((event) => event.type === "container.exec-stream")
+      .filter((event) => event.spec.command.includes("__run-hook"));
+    expect(launches).toHaveLength(2);
+    for (const { spec } of launches) {
+      expect(spec.user).toBe("sandbox");
+      expect(spec.workingDirectory).toBe(attachedSpec?.workingDirectory);
+      expect(spec.environment).toEqual(attachedSpec?.environment);
+    }
+    expect(attachedSpec?.environment?.SANDBOX_SESSION_ID).toBeTruthy();
+    expect(JSON.parse(launches[0]?.spec.command[3] ?? "null")).toMatchObject({
+      command: ["./start", "a b"],
+    });
+    expect(attachedSpec?.command.slice(6)).toEqual(["wrapper", "true"]);
+  });
+
+  test("does not launch the command or cleanup after a blocking start failure", async () => {
+    await using app = await setupSandboxAppTest();
+    app.project.writeConfig(
+      `
+clipboard = "disabled"
+[[hooks]]
+event = "session.start"
+command = ["./missing"]
+wait = true
+[[hooks]]
+event = "session.end"
+command = ["./end"]
+`,
+      { trusted: true },
+    );
+    const launcher = expectHookLauncher(app);
+    launcher.emitStdout("spawn\n");
+    launcher.exit();
+    const result = await app.cli.run("run", "true");
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain(
+      "Lifecycle hook session.start #1 could not start its command.",
+    );
+    expect(attachedExecution(app)).toBeUndefined();
+    expect(
+      app.runtime
+        .events()
+        .filter((event) => event.type === "container.exec-stream"),
+    ).toHaveLength(1);
+  });
+
+  test("attempts session stop before the end hook if attachment fails", async () => {
+    await using app = await setupSandboxAppTest();
+    app.project.writeConfig(
+      `
+clipboard = "disabled"
+[[hooks]]
+event = "session.end"
+command = ["./cleanup"]
+`,
+      { trusted: true },
+    );
+    expectGuestStop(app).exit();
+    const end = expectHookLauncher(app);
+    end.emitStdout("ok\n");
+    end.exit();
+    app.processes
+      .expectStart({ match: { stdio: "inherit" } })
+      .rejectResult(new Error("runtime attach failed"));
+    const result = await app.cli.run("run", "true");
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("runtime attach failed");
+    expect(end.pid).toBeDefined();
+    const events = app.runtime.events();
+    const stop = events.findIndex(
+      (event) =>
+        event.type === "container.exec-stream" &&
+        event.spec.command.includes("__stop-session"),
+    );
+    expect(stop).toBeGreaterThanOrEqual(0);
+    const cleanup = events[stop];
+    const attached = attachedExecution(app);
+    expect(cleanup).toMatchObject({
+      containerId: attached?.containerId,
+      spec: {
+        user: "root",
+        command: [
+          "/usr/bin/python3",
+          "-I",
+          "-S",
+          "/opt/sandbox-cli/src/platform/container-system/guest/session-shutdown.py",
+          "__stop-session",
+          attached?.spec.environment?.SANDBOX_SESSION_ID,
+        ],
+      },
+    });
+    expect(stop).toBeLessThan(
+      events.findIndex(
+        (event) =>
+          event.type === "container.exec-stream" &&
+          event.spec.command.includes("__run-hook"),
+      ),
+    );
+  });
+
+  test("attempts the end hook after both stop attempts time out on attachment loss", async () => {
+    await using app = await setupSandboxAppTest();
+    app.project.writeConfig(
+      `
+clipboard = "disabled"
+[[hooks]]
+event = "session.end"
+command = ["./cleanup"]
+wait = true
+`,
+      { trusted: true },
+    );
+    const firstStop = expectGuestStop(app);
+    const end = expectHookLauncher(app);
+    app.processes
+      .expectStart({ match: { stdio: "inherit" } })
+      .exit({ signal: "SIGHUP" });
+    const execution = app.cli.run("run", "true");
+    await firstStop.waitForStart();
+    const retry = expectGuestStop(app);
+    await app.clock.waitForSleep();
+    await app.clock.advanceBy(3_000);
+    await firstStop.waitForInputEnd();
+    expect(retry.pid).toBeUndefined();
+    expect(end.pid).toBeUndefined();
+    firstStop.exit();
+
+    await retry.waitForStart();
+    await app.clock.waitForSleep();
+    await app.clock.advanceBy(3_000);
+    await retry.waitForInputEnd();
+    expect(end.pid).toBeUndefined();
+    retry.exit();
+    await end.waitForStart();
+    end.emitStdout("ok\n");
+    end.exit();
+    const result = await execution;
+    expect(result.exitCode).toBe(129);
+    expect(result.stderr).toContain("Cleanup exec timed out.");
+  });
+
+  test("shows a blocking container start warning without verbose mode", async () => {
+    await using app = await setupSandboxAppTest();
+    app.project.writeConfig(
+      `
+[[hooks]]
+event = "container.start"
+command = ["./start"]
+wait = true
+on_error = "warn"
+`,
+      { trusted: true },
+    );
+    const logs = app.processes.expectStart({
+      match: { name: "container log stream" },
+    });
+    logs.exitOnSignal();
+    givenSuccessfulInteractiveProcess(app);
+    const execution = app.cli.run("run", "true");
+    await Promise.race([
+      logs.waitForStart(),
+      execution.then((result) => {
+        throw new Error(`Expected startup log stream: ${result.stderr}`);
+      }),
+    ]);
+    logs.emitStdout("[container-tools] ordinary startup diagnostic\n");
+    logs.emitStdout(
+      "[container-tools] ⚠ Lifecycle hook container.start #1 exited with code 29.\n",
+    );
+    const result = await execution;
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain(
+      "Lifecycle hook container.start #1 exited with code 29.",
+    );
+    expect(result.stderr).not.toContain("ordinary startup diagnostic");
+  });
+
+  test("reuses on session-only hook edits and recreates on container hook edits without rebuilding images", async () => {
+    await using app = await setupSandboxAppTest();
+    for (const [index, [containerCommand, sessionCommand]] of [
+      ["one", "first"],
+      ["one", "second"],
+      ["two", "second"],
+    ].entries()) {
+      app.project.writeConfig(
+        `
+clipboard = "disabled"
+[[hooks]]
+event = "container.start"
+command = ["${containerCommand}", "boot-argument-not-for-logs"]
+[[hooks]]
+event = "session.start"
+command = ["${sessionCommand}"]
+`,
+        { trusted: true },
+      );
+      const launcher = expectHookLauncher(app);
+      launcher.emitStdout("ok\n");
+      launcher.exit();
+      givenSuccessfulInteractiveProcess(app);
+      const result = await app.cli.run("--verbose", "run", "true");
+      expect(result.exitCode).toBe(0);
+      if (index === 0) {
+        expect(result.stderr).not.toContain("boot-argument-not-for-logs");
+      }
+    }
+    const events = app.runtime.events();
+    const executions = events.filter(
+      (event) => event.type === "container.exec-attached",
+    );
+    expect(executions).toHaveLength(3);
+    expect(executions[0]?.containerId).toBe(executions[1]?.containerId);
+    expect(executions[2]?.containerId).not.toBe(executions[1]?.containerId);
+    const firstExec = events.findIndex(
+      (event) => event.type === "container.exec-attached",
+    );
+    expect(
+      events.slice(0, firstExec).some((event) => event.type === "image.build"),
+    ).toBe(true);
+    expect(
+      events.slice(firstExec).some((event) => event.type === "image.build"),
+    ).toBe(false);
+  });
+});
+
 describe("sandbox shell and run", () => {
+  test.each(["shell", "run"] as const)(
+    "runs the %s session through the configured prefix",
+    async (mode) => {
+      await using app = await setupSandboxAppTest();
+      app.global.writeConfig(
+        '[session]\ncommand_wrapper = ["my-wrapper", "--option with spaces", "--"]\n',
+      );
+      givenSuccessfulInteractiveProcess(app);
+      const result =
+        mode === "shell"
+          ? await app.cli.run()
+          : await app.cli.run("run", "echo", "hello world");
+      expect(result.exitCode).toBe(0);
+      expect(attachedExecution(app)?.spec.command.slice(6)).toEqual([
+        "my-wrapper",
+        "--option with spaces",
+        "--",
+        ...(mode === "shell" ? ["zsh"] : ["echo", "hello world"]),
+      ]);
+    },
+  );
+
+  test.each([
+    { args: ["--no-wrapper"], command: ["zsh"] },
+    { args: ["run", "--no-wrapper", "true"], command: ["true"] },
+    { args: ["--no-wrapper", "run", "true"], command: ["true"] },
+    {
+      args: ["run", "--no-wrapper", "--", "my-wrapper", "--", "pi"],
+      command: ["my-wrapper", "--", "pi"],
+    },
+  ])(
+    "bypasses conflicting wrappers for $args without affecting the next session",
+    async ({ args, command }) => {
+      await using app = await setupSandboxAppTest();
+      app.global.writeConfig('[session]\ncommand_wrapper = ["user-wrapper"]\n');
+      app.project.writeConfig(
+        '[session]\ncommand_wrapper = ["project-wrapper"]\n',
+        { trusted: true },
+      );
+      givenSuccessfulInteractiveProcess(app);
+      const result = await app.cli.run(...args);
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).not.toContain("overrides the user wrapper");
+      expect(attachedExecution(app)?.spec.command.slice(6)).toEqual([
+        ...command,
+      ]);
+      givenSuccessfulInteractiveProcess(app);
+      const next = await app.cli.run("run", "true");
+      expect(next.stderr).toContain("overrides the user wrapper");
+      expect(attachedExecution(app)?.spec.command.slice(6)).toEqual([
+        "project-wrapper",
+        "true",
+      ]);
+    },
+  );
+
+  test("passes --no-wrapper after the separator to the command", async () => {
+    await using app = await setupSandboxAppTest();
+    app.global.writeConfig('[session]\ncommand_wrapper = ["user-wrapper"]\n');
+    givenSuccessfulInteractiveProcess(app);
+    const result = await app.cli.run("run", "--", "command", "--no-wrapper");
+    expect(result.exitCode).toBe(0);
+    expect(attachedExecution(app)?.spec.command.slice(6)).toEqual([
+      "user-wrapper",
+      "command",
+      "--no-wrapper",
+    ]);
+  });
+
+  test("uses a user wrapper when the project wrapper is empty", async () => {
+    await using app = await setupSandboxAppTest();
+    app.global.writeConfig('[session]\ncommand_wrapper = ["user-wrapper"]\n');
+    app.project.writeConfig("[session]\ncommand_wrapper = []\n", {
+      trusted: true,
+    });
+    givenSuccessfulInteractiveProcess(app);
+    expect((await app.cli.run("run", "true")).exitCode).toBe(0);
+    expect(attachedExecution(app)?.spec.command.slice(6)).toEqual([
+      "user-wrapper",
+      "true",
+    ]);
+  });
+
+  test.each(["", '[session]\ncommand_wrapper = ["user-wrapper"]\n'])(
+    "does not warn for an absent or identical project wrapper",
+    async (project) => {
+      await using app = await setupSandboxAppTest();
+      app.global.writeConfig('[session]\ncommand_wrapper = ["user-wrapper"]\n');
+      app.project.writeConfig(project, { trusted: true });
+      givenSuccessfulInteractiveProcess(app);
+      const result = await app.cli.run("run", "true");
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).not.toContain("overrides the user wrapper");
+      expect(attachedExecution(app)?.spec.command.slice(6)).toEqual([
+        "user-wrapper",
+        "true",
+      ]);
+    },
+  );
+
+  test("warns when a trusted project wrapper replaces a different user wrapper", async () => {
+    await using app = await setupSandboxAppTest();
+    app.global.writeConfig('[session]\ncommand_wrapper = ["user-wrapper"]\n');
+    app.project.writeConfig(
+      '[session]\ncommand_wrapper = ["project-wrapper"]\n',
+      { trusted: true },
+    );
+    givenSuccessfulInteractiveProcess(app);
+    const result = await app.cli.run("run", "true");
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain(
+      "The trusted project session wrapper overrides the user wrapper.",
+    );
+    expect(attachedExecution(app)?.spec.command.slice(6)).toEqual([
+      "project-wrapper",
+      "true",
+    ]);
+  });
+
+  test("warns when a project wrapper has the same name at a different path", async () => {
+    await using app = await setupSandboxAppTest();
+    app.global.writeConfig(
+      '[session]\ncommand_wrapper = ["/user/sb-wrapper"]\n',
+    );
+    app.project.writeConfig(
+      '[session]\ncommand_wrapper = ["/project/sb-wrapper"]\n',
+      { trusted: true },
+    );
+    givenSuccessfulInteractiveProcess(app);
+    const result = await app.cli.run("run", "true");
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain(
+      "The trusted project session wrapper overrides the user wrapper.",
+    );
+    expect(attachedExecution(app)?.spec.command.slice(6)).toEqual([
+      "/project/sb-wrapper",
+      "true",
+    ]);
+  });
+
+  test("reuses the container and images after changing only the wrapper", async () => {
+    await using app = await setupSandboxAppTest();
+    app.global.writeConfig('[session]\ncommand_wrapper = ["first"]\n');
+    givenSuccessfulInteractiveProcess(app);
+    expect((await app.cli.run("run", "true")).exitCode).toBe(0);
+    const builds = app.runtime
+      .events()
+      .filter((event) => event.type === "image.build").length;
+    app.global.writeConfig('[session]\ncommand_wrapper = ["second"]\n');
+    givenSuccessfulInteractiveProcess(app);
+    expect((await app.cli.run("run", "true")).exitCode).toBe(0);
+    expect(attachedExecution(app)?.spec.command.slice(6)).toEqual([
+      "second",
+      "true",
+    ]);
+    expect(
+      app.runtime.events().filter((event) => event.type === "container.create"),
+    ).toHaveLength(1);
+    expect(
+      app.runtime.events().filter((event) => event.type === "image.build"),
+    ).toHaveLength(builds);
+  });
+
+  test("does not apply untrusted project wrappers", async () => {
+    await using app = await setupSandboxAppTest({ interactive: false });
+    app.project.writeConfig('[session]\ncommand_wrapper = ["untrusted"]\n');
+    const result = await app.cli.run("run", "true");
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("Untrusted project config");
+    expect(attachedExecution(app)).toBeUndefined();
+  });
+
   test("fails host validation without checking a host display", async () => {
     await using app = await setupSandboxAppTest({
       platform: "darwin",
@@ -207,10 +685,7 @@ describe("sandbox shell and run", () => {
     expect(result.stderr).toContain("Creating sandbox container");
     expect(result.stderr).toContain("Starting sandbox shell");
     const execution = attachedExecution(app);
-    expect(execution?.spec.command).toEqual([
-      "/usr/local/bin/exec-entrypoint.sh",
-      "zsh",
-    ]);
+    expect(execution?.spec.command.slice(6)).toEqual(["zsh"]);
     expect(execution?.session).toMatchObject({
       attachStdin: true,
       allocateTerminal: true,
@@ -241,6 +716,15 @@ describe("sandbox shell and run", () => {
     expect(result.exitCode).toBe(37);
     expect(result.stderr).not.toContain("Error:");
     expect(result.stderr).toContain("Stopped host bridge session");
+    expect(
+      app.runtime
+        .events()
+        .some(
+          (event) =>
+            event.type === "container.exec-stream" &&
+            event.spec.command.includes("__stop-session"),
+        ),
+    ).toBe(false);
   });
 
   test("attaches non-terminal stdin to the root shell without allocating a TTY", async () => {
@@ -275,6 +759,25 @@ describe("sandbox shell and run", () => {
     );
   });
 
+  test("suggests similar commands for mistyped root commands", async () => {
+    await using app = await setupSandboxAppTest();
+
+    const transposed = await app.cli.run("udpate");
+    expect(transposed.exitCode).toBe(1);
+    expect(transposed.stderr).toBe(
+      "error: unknown command 'udpate'\n(Did you mean update?)\n",
+    );
+
+    const ambiguous = await app.cli.run("stat");
+    expect(ambiguous.stderr).toBe(
+      "error: unknown command 'stat'\n(Did you mean one of status, stop?)\n",
+    );
+
+    const unrelated = await app.cli.run("xyzzy");
+    expect(unrelated.stderr).toBe("error: unknown command 'xyzzy'\n");
+    expect(app.runtime.events()).toEqual([]);
+  });
+
   test("forwards run arguments, separator flags, stdin, and TTY mode", async () => {
     await using interactive = await setupSandboxAppTest({ interactive: true });
     givenSuccessfulInteractiveProcess(interactive);
@@ -282,11 +785,14 @@ describe("sandbox shell and run", () => {
       (await interactive.cli.run("run", "--", "sh", "-c", "echo ok")).exitCode,
     ).toBe(0);
     expect(attachedExecution(interactive)).toMatchObject({
-      spec: {
-        command: ["/usr/local/bin/exec-entrypoint.sh", "sh", "-c", "echo ok"],
-      },
       session: { attachStdin: true, allocateTerminal: true },
     });
+
+    expect(attachedExecution(interactive)?.spec.command.slice(6)).toEqual([
+      "sh",
+      "-c",
+      "echo ok",
+    ]);
 
     await using piped = await setupSandboxAppTest({ interactive: false });
     givenSuccessfulInteractiveProcess(piped);
@@ -824,8 +1330,9 @@ describe("sandbox container start and stop", () => {
     await confirmed.project.givenConfig({ allowNetwork: [] });
     const own = confirmed.project.givenContainer({
       state: "running",
-      sessions: [{ pid: "42", command: "zsh" }],
+      sessions: [{ pid: 42, command: ["zsh"] }],
     });
+    own.container.givenExecResult(["kill", "-TERM", "--", "42"], "");
     confirmed.runtime.instances.create({
       name: "sandbox-other-project",
       image: "sandbox-base:latest",
@@ -836,6 +1343,22 @@ describe("sandbox container start and stop", () => {
     await confirmed.tui.waitForText("with 1 active session(s)");
     await confirmed.tui.user.type("y");
     expect((await execution).exitCode).toBe(0);
+    expect(
+      confirmed.runtime
+        .events()
+        .filter(
+          (event) =>
+            event.type === "container.stop" ||
+            (event.type === "container.exec" && event.command[0] === "kill"),
+        ),
+    ).toMatchObject([
+      {
+        type: "container.exec",
+        containerId: own.id,
+        command: ["kill", "-TERM", "--", "42"],
+      },
+      { type: "container.stop", containerId: own.id },
+    ]);
     expect(
       confirmed.runtime.instances
         .all()
@@ -861,6 +1384,47 @@ describe("sandbox container start and stop", () => {
     expect(all.stderr).toContain("stop failed");
     expect(all.stderr).toContain("Stopped 1 container(s)");
     expect(forced.runtime.resolvedConfigurations()).toEqual(["podman"]);
+  });
+
+  test("warns about unknown sessions and stops the container when the status probe fails", async () => {
+    await using app = await setupSandboxAppTest();
+    await app.project.givenConfig({ allowNetwork: [] });
+    const own = app.project.givenContainer({ state: "running" });
+    own.sessionStatus.fail(new Error("probe exec failed"));
+
+    const execution = app.cli.run("stop");
+    await app.tui.waitForText("Continue?");
+    expect(app.tui.screen()).toContain("sessions unknown");
+    expect(app.tui.screen()).toContain(
+      "This will cancel all open sessions. Continue?",
+    );
+    await app.tui.user.type("y");
+
+    expect((await execution).exitCode).toBe(0);
+    expect(
+      app.runtime
+        .events()
+        .filter(
+          (event) =>
+            event.type === "container.exec" && event.command[0] === "kill",
+        ),
+    ).toEqual([]);
+    expect(
+      app.runtime.instances.all().find((container) => container.id === own.id)
+        ?.status,
+    ).toBe("removed");
+  });
+
+  test("keeps the trust check for stop in an untrusted project", async () => {
+    await using app = await setupSandboxAppTest({ interactive: false });
+    app.project.writeConfig("readonly = true\n");
+    const container = app.project.givenContainer({ state: "running" });
+
+    const result = await app.cli.run("stop", "--force");
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("Untrusted project config");
+    expect(app.runtime.instances.find(container.id)?.status).toBe("running");
   });
 
   test("cancels stop confirmation without changing runtime state", async () => {

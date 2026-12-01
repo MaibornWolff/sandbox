@@ -4,8 +4,8 @@ export interface SandboxOptions extends ConfigOverrides {
   verbose?: boolean;
   silent?: boolean;
   containerReuse?: boolean;
-  noBuild?: boolean;
   build?: boolean;
+  wrapper?: boolean;
 }
 
 export interface CleanOptions extends SandboxOptions {
@@ -17,4 +17,10 @@ export interface CleanOptions extends SandboxOptions {
 export interface StopOptions extends SandboxOptions {
   all?: boolean;
   force?: boolean;
+}
+
+export interface StatusOptions extends SandboxOptions {
+  all?: boolean;
+  session?: string;
+  json?: boolean;
 }

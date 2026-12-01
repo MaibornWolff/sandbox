@@ -1,5 +1,6 @@
 import chalk from "chalk";
 import {
+  detectExistingRuntime,
   detectExistingTools,
   detectNetworkPolicy,
   getUserFileDefinitions,
@@ -79,9 +80,10 @@ async function handleTemplateUpdates(): Promise<boolean> {
   const definitions = getUserFileDefinitions();
   const { toolIds } = detectExistingTools(definitions);
   const policy = detectNetworkPolicy(definitions);
+  const choices = { toolIds, runtime: detectExistingRuntime(definitions) };
   const changed =
     hasExistingConfig(definitions) &&
-    (!policy || haveTemplatesChanged(toolIds, policy));
+    (!policy || haveTemplatesChanged(choices, policy));
   if (changed) {
     writeStandardOutput("\nChecking for configuration updates...");
     await updateInstalledTemplates();

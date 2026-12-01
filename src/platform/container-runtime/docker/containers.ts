@@ -40,7 +40,7 @@ interface DockerInspection {
 function isMissingContainer(error: unknown): boolean {
   return (
     error instanceof ExecError &&
-    /no such container|no container with name or id|container not found/iu.test(
+    /no such container|no such object:|no container with name or id|container not found/iu.test(
       `${error.stderr}\n${error.stdout}\n${error.message}`,
     )
   );
@@ -224,13 +224,14 @@ export function createDockerContainerOperations(options: {
         buildContainerExecArgs(id, spec),
       );
     },
-    async openExec(id, spec) {
+    async openExec(id, spec, options) {
       return openContainerExec(
         binaryName,
         buildContainerExecArgs(id, spec, {
           attachStdin: true,
           allocateTerminal: false,
         }),
+        options,
       );
     },
     execAttached(id, spec, session) {

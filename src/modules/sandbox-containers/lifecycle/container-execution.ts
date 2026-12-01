@@ -13,15 +13,27 @@ import {
   cleanupSandboxRuntimeAfterSession,
   prepareSandboxRuntime,
 } from "#modules/sandbox-runtime/index.js";
+import { getClock, waitWithTimeout } from "#platform/clock/index.js";
 import type {
+  SandboxInstanceOperations,
   SandboxInstanceSpec,
   SandboxRuntime,
+  TerminalSessionOptions,
 } from "#platform/container-runtime/index.js";
 import { getRuntimeProvider } from "#platform/container-runtime/index.js";
+import {
+  buildSessionLaunchCommand,
+  buildSessionStopCommand,
+} from "#platform/container-system/index.js";
 import { getHostEnvironment } from "#platform/environment/index.js";
 import { readPackageVersion } from "#platform/filesystem/index.js";
 import { getLogger } from "#platform/logging/index.js";
+import {
+  getExitCodeForSignal,
+  getProcessManager,
+} from "#platform/process/index.js";
 import { confirmDestruction, getTerminal } from "#platform/terminal/index.js";
+import { getErrorMessage } from "#shared/errors/index.js";
 import {
   generateProjectSlug,
   normalizePath,
@@ -43,8 +55,10 @@ import {
   ContainerReadinessError,
   prepareContainerSession,
 } from "./container-session.js";
+import { readControlLines } from "./control-watchdog.js";
 import { resolveHostAgentTitle } from "./host-agent-title.js";
 import { prepareSandboxEnvironment } from "./sandbox-preparation.js";
+import { runSessionHooks } from "./session-hooks.js";
 import { captureStartupLogs } from "./startup-logs.js";
 
 interface ExecutorOptions {
@@ -54,12 +68,16 @@ interface ExecutorOptions {
   readonly timingLabel?: string;
   readonly beforeSpawn?: (config: Config) => void;
   readonly foreground?: boolean;
+  readonly wrapper?: boolean;
 }
 
 class SandboxExecutionExitError extends Error {
   readonly reported = true;
 
-  constructor(readonly exitCode: number) {
+  constructor(
+    readonly exitCode: number,
+    readonly signal?: NodeJS.Signals,
+  ) {
     super(`Sandbox child exited with code ${exitCode}`);
   }
 }
@@ -121,6 +139,7 @@ async function prepareResolvedSession(
     readonly containerName: string;
     readonly created: boolean;
     readonly endpoint?: string;
+    readonly signal: AbortSignal;
   },
 ): Promise<{
   readonly containerName: string;
@@ -137,8 +156,9 @@ async function prepareResolvedSession(
     containerId: options.containerName,
     endpoint: options.endpoint,
     timeoutMs: options.created ? 30_000 : 5_000,
+    signal: options.signal,
   }).catch(async (error) => {
-    if (logCapture) {
+    if (logCapture && !options.signal.aborted) {
       await logCapture.stop();
       logCapture.reportFailure();
     }
@@ -158,6 +178,7 @@ async function resolveExecutionContainer(
     readonly projectSlug: string;
     readonly skipReuse: boolean;
     readonly endpoint?: string;
+    readonly signal: AbortSignal;
   },
 ): Promise<{
   readonly containerName: string;
@@ -173,6 +194,7 @@ async function resolveExecutionContainer(
       ),
       created: true,
       endpoint: options.endpoint,
+      signal: options.signal,
     });
   }
 
@@ -206,6 +228,7 @@ async function resolveExecutionContainer(
     return await prepareResolvedSession(service, {
       ...result,
       endpoint: options.endpoint,
+      signal: options.signal,
     });
   } catch (error) {
     if (result.created || !(error instanceof ContainerReadinessError))
@@ -230,7 +253,116 @@ async function resolveExecutionContainer(
     return prepareResolvedSession(service, {
       ...result,
       endpoint: options.endpoint,
+      signal: options.signal,
     });
+  }
+}
+
+function warnForWrapperConflict(enabled: boolean, conflict: boolean): void {
+  if (enabled && conflict) {
+    getLogger().warn(
+      "The trusted project session wrapper overrides the user wrapper. To use the user wrapper, invoke it manually with sandbox run --no-wrapper -- <user-wrapper> <command>.",
+    );
+  }
+}
+
+async function stopGuestSession(
+  containers: SandboxInstanceOperations,
+  containerName: string,
+  runtimeDirectory: string,
+  sessionId: string,
+): Promise<void> {
+  const logger = getLogger();
+  logger.debug(`Stopping guest session ${chalk.cyan(sessionId)}.`);
+  try {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt > 0) {
+        logger.debug(
+          `Retrying guest stop for ${chalk.cyan(sessionId)} after timeout.`,
+        );
+      }
+      await using cleanup = await containers.openExec(
+        containerName,
+        {
+          user: "root",
+          command: buildSessionStopCommand(runtimeDirectory, sessionId),
+        },
+        { finalization: true },
+      );
+      let diagnostic = "";
+      const result = await waitWithTimeout(
+        Promise.all([
+          cleanup.completion,
+          readControlLines(cleanup.stdout, () => undefined),
+          readControlLines(cleanup.stderr, (line) => {
+            diagnostic ||= line;
+          }),
+        ]),
+        { clock: getClock(), milliseconds: 3_000 },
+      );
+      if (!result.completed) continue;
+      const [{ exitCode }] = result.value;
+      if (exitCode !== 0) {
+        throw new Error(
+          diagnostic || `Cleanup exec exited with code ${exitCode}.`,
+        );
+      }
+      return;
+    }
+    throw new Error("Cleanup exec timed out.");
+  } catch (error) {
+    logger.warn(
+      `Could not stop guest session ${sessionId}: ${getErrorMessage(error)}`,
+    );
+  }
+}
+
+async function runAttachedSession(
+  hookSession: Omit<Parameters<typeof runSessionHooks>[0], "event" | "signal">,
+  options: {
+    readonly session: TerminalSessionOptions;
+    readonly signal: AbortSignal;
+    readonly runtimeDirectory: string;
+    readonly sessionId: string;
+  },
+) {
+  const { containers, containerId, spec } = hookSession;
+  const { session, signal, runtimeDirectory, sessionId } = options;
+  await runSessionHooks({ ...hookSession, event: "session.start", signal });
+  signal.throwIfAborted();
+  let guestStop: Promise<void> | undefined;
+  const stopGuest = () =>
+    (guestStop ??= stopGuestSession(
+      containers,
+      containerId,
+      runtimeDirectory,
+      sessionId,
+    ));
+  const getTermination = () => {
+    const reason: unknown = signal.reason;
+    return reason instanceof SandboxExecutionExitError &&
+      (reason.signal === "SIGHUP" || reason.signal === "SIGTERM")
+      ? reason
+      : undefined;
+  };
+  const onTermination = () => {
+    if (getTermination()) void stopGuest();
+  };
+  signal.addEventListener("abort", onTermination, { once: true });
+  let attachmentLost = true;
+  try {
+    const result = await containers.execAttached(containerId, spec, session);
+    attachmentLost = result.signal !== undefined;
+    const termination = getTermination();
+    if (termination) throw termination;
+    return result;
+  } finally {
+    signal.removeEventListener("abort", onTermination);
+    if (attachmentLost || signal.aborted) await stopGuest();
+    await runSessionHooks({ ...hookSession, event: "session.end" }).catch(
+      (error: unknown) =>
+        getLogger().warn(`Session end hook failed: ${getErrorMessage(error)}`),
+    );
   }
 }
 
@@ -245,7 +377,6 @@ async function execute(
   const logger = getLogger();
   const environment = getHostEnvironment();
   const { command, stdin, tty, foreground } = executorOptions;
-  const sessionId = foreground ? undefined : randomUUID();
   const { config, projectRoot, repositoryRoots } = ctx;
   const currentDir = environment.currentWorkingDirectory;
   const projectSlug = generateProjectSlug(projectRoot);
@@ -286,7 +417,7 @@ async function execute(
     return;
   }
 
-  if (!sessionId) throw new Error("Session ID is missing.");
+  const sessionId = randomUUID();
   await using commandCapability = await createHostCommandCapability({
     sessionId,
     runtime: service.runtime,
@@ -306,6 +437,12 @@ async function execute(
     ],
   });
   await using sessionResources = new AsyncDisposableStack();
+  const beforeCommand = new AbortController();
+  void getProcessManager().termination.then((signal) =>
+    beforeCommand.abort(
+      new SandboxExecutionExitError(getExitCodeForSignal(signal), signal),
+    ),
+  );
   const containerName = await service.withInstanceStartup(async () => {
     const resolved = await resolveExecutionContainer(service, {
       containerSpec,
@@ -313,6 +450,7 @@ async function execute(
       projectSlug,
       skipReuse,
       endpoint: config.noProxy ? undefined : bridgeSession.endpoint,
+      signal: beforeCommand.signal,
     });
     sessionResources.use(resolved.access);
     return resolved.containerName;
@@ -338,9 +476,19 @@ async function execute(
   if (executorOptions.timingLabel && verbose) {
     logger.endTiming(executorOptions.timingLabel);
   }
+  warnForWrapperConflict(
+    executorOptions.wrapper !== false,
+    config.session.wrapperConflict,
+  );
+  const runtimeDirectory = runtimePackage.mount.containerPath;
   const execution = buildSandboxExecSpec({
     currentDir,
-    command,
+    command: buildSessionLaunchCommand(runtimeDirectory, sessionId, [
+      ...(executorOptions.wrapper === false
+        ? []
+        : config.session.commandWrapper),
+      ...command,
+    ]),
     stdin,
     tty,
     environment: config.env,
@@ -349,18 +497,33 @@ async function execute(
     verbose,
   });
 
+  const hookSession = {
+    containers: service.instances,
+    containerId: containerName,
+    spec: execution.spec,
+    hooks: config.hooks,
+  };
   const title = resolveHostAgentTitle(command);
   if (title) logger.debug(`Host agent title: ${chalk.cyan(title)}`);
-  const result = await service.instances.execAttached(
-    containerName,
-    execution.spec,
-    {
-      ...execution.session,
-      ...(title ? { title } : {}),
-      forwardSignal: (signal) => commandCapability.forwardSignal(signal),
-    },
-  );
-  throwForChildExit(result.exitCode);
+  try {
+    const result = await runAttachedSession(hookSession, {
+      session: {
+        ...execution.session,
+        ...(title ? { title } : {}),
+        forwardSignal: (signal) => commandCapability.forwardSignal(signal),
+      },
+      signal: beforeCommand.signal,
+      runtimeDirectory,
+      sessionId,
+    });
+    throwForChildExit(result.exitCode);
+  } finally {
+    await sessionResources
+      .disposeAsync()
+      .catch((error: unknown) =>
+        logger.warn(`Session cleanup failed: ${getErrorMessage(error)}`),
+      );
+  }
 }
 
 export async function executeInSandbox(

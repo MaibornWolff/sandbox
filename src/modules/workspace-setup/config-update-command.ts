@@ -3,6 +3,7 @@ import { writeStandardOutput } from "#platform/terminal/index.js";
 import { isPromptCancellation } from "#shared/errors/index.js";
 import { processFileUpdates } from "./files/file-updating.js";
 import {
+  detectExistingRuntime,
   detectExistingTools,
   detectNetworkPolicy,
   type FileDefinition,
@@ -81,6 +82,10 @@ export async function configUpdateCommand(
     writeStandardOutput("Checking for configuration updates...\n");
     const toolIds = await resolveToolIds(definitions, options);
     const policy = await resolveNetworkPolicy(definitions);
+    const choices = {
+      toolIds,
+      runtime: options.project ? undefined : detectExistingRuntime(definitions),
+    };
     const selectedDefinitions = options.project
       ? getProjectFileDefinitions(policy)
       : getUserFileDefinitions(policy);
@@ -90,7 +95,7 @@ export async function configUpdateCommand(
             (definition) => definition.id !== "dockerfile",
           )
         : selectedDefinitions;
-    await processFileUpdates(filesToUpdate, toolIds);
+    await processFileUpdates(filesToUpdate, choices);
 
     const storedTools = detectExistingTools(selectedDefinitions);
     if (
@@ -100,7 +105,7 @@ export async function configUpdateCommand(
       storedTools.toolIds.length === toolIds.length &&
       toolIds.every((id) => storedTools.toolIds.includes(id))
     ) {
-      saveTemplateHashes(computeTemplateHashes(toolIds, policy));
+      saveTemplateHashes(computeTemplateHashes(choices, policy));
     }
 
     writeStandardOutput(

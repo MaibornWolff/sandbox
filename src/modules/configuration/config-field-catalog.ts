@@ -10,6 +10,7 @@ import {
   RUNTIME_IDS,
   type RuntimeId,
 } from "./config.js";
+import { hookConfigSchema } from "./hook-config-schema.js";
 
 export type MergeStrategy = "accumulate" | "override";
 type DefaultDecision = "runtime" | "value" | "optional";
@@ -25,6 +26,8 @@ interface ConfigFieldDefinition<
   readonly mergeStrategy: MergeStrategy;
   readonly defaultDecision: DefaultDecision;
   readonly defaultValue?: Config[ConfigKey];
+  // Needed as the the TOML-facing default can differ from the internal configuration value.
+  readonly defaultDisplay?: string;
   readonly examples: readonly string[];
 }
 
@@ -41,6 +44,11 @@ const persistPathInputSchema = z.strictObject({
   only_if_exists: z.boolean().optional(),
   use_named_volume: z.string().optional(),
 });
+
+const sessionDefault: Config["session"] = {
+  commandWrapper: [],
+  wrapperConflict: false,
+};
 
 const settingsEntryInputSchema = z.union([
   z.string(),
@@ -140,6 +148,41 @@ export const CONFIG_FIELD_CATALOG = {
     defaultDecision: "optional",
     examples: ['"2g"'],
   }),
+  session: defineField({
+    configKey: "session",
+    schema: z
+      .strictObject({
+        command_wrapper: z
+          .array(z.string())
+          .refine(
+            (items) => items.length === 0 || items[0] !== "",
+            "Wrapper executable must not be empty.",
+          )
+          .optional(),
+      })
+      .optional(),
+    type: "table with command_wrapper: string[]",
+    description:
+      "Command prefix for shell and run sessions. A non-empty project prefix overrides the user prefix. An empty prefix does not override it. Install or mount the executable and its interpreter in the container.",
+    mergeStrategy: "override",
+    defaultDecision: "value",
+    defaultValue: sessionDefault,
+    defaultDisplay: "{ command_wrapper = [] }",
+    examples: ['session = { command_wrapper = ["my-wrapper", "--"] }'],
+  }),
+  hooks: defineField({
+    configKey: "hooks",
+    schema: z.array(hookConfigSchema).optional(),
+    type: "array of tables with event, command, optional wait, timeout, and on_error",
+    description:
+      'In-container commands for container.start, container.stop, session.start, and session.end. Each hook needs a nonempty command array. User hooks run before trusted project hooks. wait defaults to false. timeout is optional and accepts positive durations in ms, s, m, or h. on_error is start-only and defaults to "fail".',
+    mergeStrategy: "accumulate",
+    defaultDecision: "value",
+    defaultValue: [],
+    examples: [
+      '[[hooks]]\nevent = "session.start"\ncommand = ["./scripts/session-helper", "start"]\nwait = true\ntimeout = "10s"',
+    ],
+  }),
   env: defineField({
     configKey: "env",
     schema: z.array(z.string()).optional(),
@@ -237,6 +280,11 @@ export function createCatalogDefaults(runtime: RuntimeId): Config {
     },
     mounts: [...(CONFIG_FIELD_CATALOG.mounts.defaultValue ?? [])],
     env: [...(CONFIG_FIELD_CATALOG.env.defaultValue ?? [])],
+    session: {
+      ...sessionDefault,
+      commandWrapper: [...sessionDefault.commandWrapper],
+    },
+    hooks: [...(CONFIG_FIELD_CATALOG.hooks.defaultValue ?? [])],
     readonly: CONFIG_FIELD_CATALOG.readonly.defaultValue ?? false,
     clipboard: CONFIG_FIELD_CATALOG.clipboard.defaultValue ?? "enabled",
     persistPaths: [...(CONFIG_FIELD_CATALOG.persist_paths.defaultValue ?? [])],

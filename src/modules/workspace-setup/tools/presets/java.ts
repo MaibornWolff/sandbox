@@ -38,6 +38,7 @@ export const javaPreset = definePreset(java, [
     allowNetwork: [
       "repo.maven.apache.org",
       "plugins.gradle.org",
+      "plugins-artifacts.gradle.org",
       "services.gradle.org",
     ],
     imageSetup: { asContainerUser: [installMiseTools(["gradle@latest"])] },

@@ -20,19 +20,20 @@ describe("file-definitions", () => {
   describe("getUserFileDefinitions", () => {
     it("adds only the selected agent-specific network domains", () => {
       const configDef = getUserFileDefinitions("restricted")[0];
+      const copilotHosts = [
+        "api.individual.githubcopilot.com",
+        "api.business.githubcopilot.com",
+        "api.enterprise.githubcopilot.com",
+      ];
       const cases = [
         {
           toolId: "claude",
           included: ["api.anthropic.com", "claude.ai", "platform.claude.com"],
-          excluded: [
-            "api.business.githubcopilot.com",
-            "opencode.ai",
-            "models.dev",
-          ],
+          excluded: [...copilotHosts, "opencode.ai", "models.dev"],
         },
         {
           toolId: "copilot",
-          included: ["api.business.githubcopilot.com"],
+          included: copilotHosts,
           excluded: [
             "api.anthropic.com",
             "claude.ai",
@@ -43,11 +44,7 @@ describe("file-definitions", () => {
         {
           toolId: "opencode",
           included: ["opencode.ai", "models.dev"],
-          excluded: [
-            "api.anthropic.com",
-            "claude.ai",
-            "api.business.githubcopilot.com",
-          ],
+          excluded: ["api.anthropic.com", "claude.ai", ...copilotHosts],
         },
       ];
 
@@ -234,6 +231,7 @@ describe("file-definitions", () => {
         "codex",
         "copilot",
         "pnpm",
+        "go",
       ]);
       expect(selected).toEqual(
         expect.arrayContaining([
@@ -242,6 +240,9 @@ describe("file-definitions", () => {
           "api.openai.com",
           "api.business.githubcopilot.com",
           "registry.npmjs.org",
+          "proxy.golang.org",
+          "sum.golang.org",
+          "storage.googleapis.com",
         ]),
       );
       expect(selected).not.toContain("opencode.ai");
@@ -305,14 +306,16 @@ describe("file-definitions", () => {
       }
     });
 
+    const gradleHosts = [
+      "plugins.gradle.org",
+      "plugins-artifacts.gradle.org",
+      "services.gradle.org",
+    ];
+
     it("allows Gradle hosts without opening GitHub access in Restricted", () => {
       const selected = domains("restricted", ["java", "gradle"]);
-      expect(selected).toEqual([
-        "repo.maven.apache.org",
-        "plugins.gradle.org",
-        "services.gradle.org",
-      ]);
-      for (const host of ["services.gradle.org", "plugins.gradle.org"]) {
+      expect(selected).toEqual(["repo.maven.apache.org", ...gradleHosts]);
+      for (const host of gradleHosts) {
         expect(domains("restricted", ["java", "maven"])).not.toContain(host);
       }
     });
@@ -321,7 +324,7 @@ describe("file-definitions", () => {
       "%s allows Gradle wrapper downloads and plugins only with Gradle selected",
       (policy) => {
         const selected = domains(policy, ["java", "gradle"]);
-        for (const host of ["services.gradle.org", "plugins.gradle.org"]) {
+        for (const host of gradleHosts) {
           expect(selected).toContain(host);
           expect(domains(policy, ["java", "maven"])).not.toContain(host);
         }
@@ -525,7 +528,10 @@ describe("file-definitions", () => {
       { tools: ["pnpm"], hosts: ["registry.npmjs.org"] },
       { tools: ["python"], hosts: ["pypi.org", "files.pythonhosted.org"] },
       { tools: ["uv"], hosts: ["pypi.org", "files.pythonhosted.org"] },
-      { tools: ["go"], hosts: ["proxy.golang.org", "sum.golang.org"] },
+      {
+        tools: ["go"],
+        hosts: ["proxy.golang.org", "sum.golang.org", "storage.googleapis.com"],
+      },
       { tools: ["rust"], hosts: ["index.crates.io", "static.crates.io"] },
       { tools: ["maven"], hosts: ["repo.maven.apache.org"] },
       { tools: ["gradle"], hosts: ["repo.maven.apache.org"] },

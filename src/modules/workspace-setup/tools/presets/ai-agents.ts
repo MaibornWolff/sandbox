@@ -54,7 +54,9 @@ export const aiAgentsPreset = definePreset(aiAgents, [
     allowNetwork: [
       "github.com",
       "api.github.com",
+      "api.individual.githubcopilot.com",
       "api.business.githubcopilot.com",
+      "api.enterprise.githubcopilot.com",
     ],
     agentConfigId: "Copilot",
     url: "https://github.com/features/copilot/cli",

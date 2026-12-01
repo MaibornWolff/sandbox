@@ -38,12 +38,18 @@ beforeAll(async () => {
     "../../platform/native-clipboard/index.js",
     binary,
   ).href;
+  const disposableStack = import.meta.resolve(
+    "core-js/stable/disposable-stack/index.js",
+  );
+  const asyncDisposableStack = import.meta.resolve(
+    "core-js/stable/async-disposable-stack/index.js",
+  );
   const executable = join(project, "controlled-sandbox.mjs");
   await writeFile(
     executable,
     `#!/usr/bin/env node
-import "core-js/stable/disposable-stack/index.js";
-import "core-js/stable/async-disposable-stack/index.js";
+import ${JSON.stringify(disposableStack)};
+import ${JSON.stringify(asyncDisposableStack)};
 import { createFileClipboard } from ${JSON.stringify(fixture)};
 import { runSandboxApplicationWithClipboard } from ${JSON.stringify(application)};
 import { NativeClipboardError } from ${JSON.stringify(nativeClipboard)};

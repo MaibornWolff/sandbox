@@ -46,6 +46,7 @@
 ### Security
 
 - Update `glob` to prevent filesystem scans from continuing after cancellation.
+- Update `cross-spawn` to fix a command injection vulnerability when starting batch files on Windows.
 
 ## [0.74.0] - 2026-11-24
 

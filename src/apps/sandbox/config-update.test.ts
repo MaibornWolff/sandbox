@@ -295,7 +295,7 @@ describe("sandbox config update", () => {
     await app.tui.user.enter();
     await app.tui.waitForText("Choose a network default:");
     await app.tui.user.up();
-    await app.tui.waitForText("┃ Restricted: selected tools only");
+    await app.tui.waitForText("┃ Restricted:");
     await app.tui.user.enter();
     expect(await initialization).toMatchObject({ exitCode: 0, stderr: "" });
     const config = app.workspace.readProjectFile(".sandbox/config.toml");
@@ -320,15 +320,15 @@ describe("sandbox config update", () => {
     const dockerfile = "# Tools: node\nFROM custom-image\n";
     app.project.writeDockerfile(dockerfile);
     app.project.writeConfig(
-      '# Base network policy: broad\nallow_network = ["*.amazonaws.com"]\n',
+      '# Base network policy: balanced\nallow_network = ["*.jdx.dev"]\n',
     );
 
     const initialization = app.cli.run("init", "--project");
     await app.tui.waitForText("Customize the project image?");
     await app.tui.user.enter();
-    await app.tui.waitForText("┃ Broad: shared cloud");
-    await app.tui.user.up(2);
-    await app.tui.waitForText("┃ Restricted: selected tools only");
+    await app.tui.waitForText("┃ Balanced:");
+    await app.tui.user.up();
+    await app.tui.waitForText("┃ Restricted:");
     await app.tui.user.enter();
     await openDiffActions(app, "config.toml");
     await app.tui.user.enter();
@@ -338,7 +338,7 @@ describe("sandbox config update", () => {
     );
     const initialConfig = app.workspace.readProjectFile(".sandbox/config.toml");
     expect(initialConfig).toContain('"registry.npmjs.org"');
-    expect(initialConfig).not.toContain('"*.amazonaws.com"');
+    expect(initialConfig).not.toContain('"*.jdx.dev"');
 
     app.project.writeConfig(`${initialConfig}\n# Local change\n`);
     const update = app.cli.run("config", "update", "--project");
@@ -348,9 +348,8 @@ describe("sandbox config update", () => {
     const result = await update;
 
     expect(result).toMatchObject({ exitCode: 0, stderr: "" });
-    expect(result.stdout).not.toContain('"*.amazonaws.com"');
     const updatedConfig = app.workspace.readProjectFile(".sandbox/config.toml");
-    expect(updatedConfig).not.toContain('"*.amazonaws.com"');
+    expect(updatedConfig).not.toContain('"*.jdx.dev"');
     expect(updatedConfig).toContain(
       "# Base network policy: restricted\nallow_network = [",
     );

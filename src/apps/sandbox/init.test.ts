@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { getUncoveredPorts } from "#modules/network/index.js";
 import { setupSandboxAppTest } from "./__test__/sandbox-app-test.js";
 
 type App = Awaited<ReturnType<typeof setupSandboxAppTest>>;
@@ -459,12 +458,12 @@ describe("sandbox init", () => {
     await app.tui.user.enter();
     await app.tui.waitForText("Review capabilities");
     await app.tui.user.enter();
-    await app.tui.waitForText("┃ Restricted: selected tools only");
+    await app.tui.waitForText("┃ Restricted:");
     await app.tui.user.chord("c", { ctrl: true });
     expect((await execution).stdout).toContain("Cancelled.");
   });
 
-  test("writes the chosen broad policy and its wildcard rules", async () => {
+  test("offers Restricted and defaults to Balanced", async () => {
     await using app = await setupSandboxAppTest();
     const execution = app.cli.run("init");
     await confirmRuntime(app);
@@ -474,35 +473,13 @@ describe("sandbox init", () => {
     await app.tui.user.enter();
     await app.tui.waitForText("Review capabilities");
     await app.tui.user.enter();
-    await app.tui.waitForText("Choose a network default:");
-    await app.tui.user.down();
+    await app.tui.waitForText("┃ Balanced:");
+    expect(app.tui.screen()).toContain("Restricted:");
     await app.tui.user.enter();
     expect((await execution).exitCode).toBe(0);
     expect(app.workspace.readConfigFile("config.toml")).toContain(
-      "# Base network policy: broad\nallow_network = [",
+      "# Base network policy: balanced\nallow_network = [",
     );
-    expect(app.workspace.readConfigFile("config.toml")).toContain(
-      '"*.amazonaws.com"',
-    );
-    const config = await app.global.readConfig();
-    expect(
-      getUncoveredPorts(
-        "bucket.amazonaws.com",
-        new Set([443]),
-        config.allowNetwork,
-      ).size,
-    ).toBe(0);
-    expect(
-      getUncoveredPorts("github.com", new Set([22, 443]), config.allowNetwork)
-        .size,
-    ).toBe(0);
-    expect(
-      getUncoveredPorts(
-        "unrelated.example",
-        new Set([443]),
-        config.allowNetwork,
-      ).size,
-    ).toBe(1);
   });
 
   test("creates project files with explicit tools in a non-Git workspace", async () => {
@@ -564,7 +541,7 @@ describe("sandbox init", () => {
     const execution = app.cli.run("init", "--project");
     await app.tui.waitForText("Customize the project image?");
     await app.tui.user.enter();
-    await app.tui.waitForText("┃ Restricted: selected tools only");
+    await app.tui.waitForText("┃ Restricted:");
     await app.tui.user.enter();
     await openDiffActions(app, "config.toml");
     await app.tui.user.enter();

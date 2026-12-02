@@ -32,7 +32,7 @@
 - `sandbox status` now uses the runtime from your user configuration and no longer asks you to trust a project configuration. It now works in untrusted projects and in tools without a terminal.
   If you set `runtime` only in a project configuration, also set it in your user configuration.
 
-- Interactive initialization offers three different network profiles: Restricted, Balanced, and Broad. See [network defaults](docs/NETWORK-FIREWALL.md) for more info.
+- Interactive initialization offers two [network profiles](docs/NETWORK-FIREWALL.md): Restricted and Balanced. Balanced is the default and includes common development services and shared cloud hosts.
 - Non-interactive project initialization uses Restricted and does not overwrite a different project config or Dockerfile.
 - New configurations mount shared host skills read-only and include agent settings, persistence, and host integrations only for selected agents.
 - Existing configurations remain unchanged. To review and adopt the new defaults, run `sandbox config update` or `sandbox config update --project` after you upgrade.

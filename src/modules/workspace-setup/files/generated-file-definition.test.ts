@@ -33,8 +33,9 @@ describe("file-definitions", () => {
         },
         {
           toolId: "copilot",
-          included: copilotHosts,
+          included: ["github.com", "api.github.com", ...copilotHosts],
           excluded: [
+            "*.github.com:{22,80,443}",
             "api.anthropic.com",
             "claude.ai",
             "opencode.ai",
@@ -212,7 +213,7 @@ describe("file-definitions", () => {
 
   describe("network defaults", () => {
     function domains(
-      policy: "restricted" | "balanced" | "broad",
+      policy: "restricted" | "balanced",
       tools: string[],
     ): string[] {
       const definition = getUserFileDefinitions(policy)[0];
@@ -256,7 +257,7 @@ describe("file-definitions", () => {
     ] as const)(
       "labels tool and policy rules in the %s config",
       (_, definitions) => {
-        const [definition] = definitions("broad");
+        const [definition] = definitions("balanced");
         if (!definition) throw new Error("Missing config definition");
         const content = definition.getTemplate({
           toolIds: ["claude", "node", "bun", "copilot"],
@@ -266,10 +267,7 @@ describe("file-definitions", () => {
           '  # Node.js + npm, Bun\n  "registry.npmjs.org",',
         );
         expect(content).toContain(
-          '  # Balanced: common Git hosts\n  "github.com:{22,80,443}",',
-        );
-        expect(content).toContain(
-          '  # Broad: shared cloud and developer services\n  "*.github.com",',
+          '  # Balanced: common development services\n  "*.github.com:{22,80,443}",',
         );
         const { allow_network } = parseToml(content) as {
           allow_network: string[];
@@ -283,27 +281,36 @@ describe("file-definitions", () => {
       },
     );
 
-    it("adds only documented convenience hosts for each policy", () => {
-      const blockedWildcards = [
-        "*.github.com",
-        "*.githubusercontent.com",
+    it("generates the Balanced default allowlist without duplicate rules", () => {
+      expect(domains("balanced", []).toSorted()).toEqual([
         "*.amazonaws.com",
-        "*.googleapis.com",
-        "*.google.com",
+        "*.api.aws",
         "*.azure.com",
+        "*.bitbucket.org",
+        "*.docker.com",
+        "*.docker.io",
+        "*.gcr.io",
+        "*.github.com:{22,80,443}",
+        "*.githubusercontent.com",
+        "*.gitlab.com",
+        "*.google.com",
+        "*.googleapis.com",
+        "*.hashicorp.com",
+        "*.jdx.dev",
+        "*.json-schema.org",
+        "*.k8s.io",
         "*.microsoft.com",
-      ];
-      const restricted = domains("restricted", []);
-      const balanced = domains("balanced", []);
-      const broad = domains("broad", []);
-      expect(balanced).toEqual(
-        expect.arrayContaining(["github.com:{22,80,443}", "api.github.com"]),
-      );
-      for (const host of blockedWildcards) {
-        expect(restricted).not.toContain(host);
-        expect(balanced).not.toContain(host);
-        expect(broad).toContain(host);
-      }
+        "*.microsoftonline.com",
+        "*.packagecloud.io",
+        "*.playwright.dev",
+        "*.schemastore.org",
+        "*.sourceforge.net",
+        "*.visualstudio.com",
+        "bitbucket.org:{22,80,443}",
+        "ghcr.io",
+        "gitlab.com:{22,80,443}",
+        "public.ecr.aws",
+      ]);
     });
 
     const gradleHosts = [
@@ -320,27 +327,19 @@ describe("file-definitions", () => {
       }
     });
 
-    it.each(["balanced", "broad"] as const)(
-      "%s allows Gradle wrapper downloads and plugins only with Gradle selected",
-      (policy) => {
-        const selected = domains(policy, ["java", "gradle"]);
-        for (const host of gradleHosts) {
-          expect(selected).toContain(host);
-          expect(domains(policy, ["java", "maven"])).not.toContain(host);
-        }
-        expect(selected).toEqual(
-          expect.arrayContaining([
-            "github.com:{22,80,443}",
-            "release-assets.githubusercontent.com",
-          ]),
-        );
-      },
-    );
+    it("allows Gradle plugins only with Gradle selected in Balanced", () => {
+      const selected = domains("balanced", ["java", "gradle"]);
+      const withoutGradle = domains("balanced", ["java", "maven"]);
+      for (const host of gradleHosts) {
+        expect(selected).toContain(host);
+        expect(withoutGradle).not.toContain(host);
+      }
+    });
 
     it("stores and detects each policy and validates generated rules", () => {
       const root = createTestDir("network-policy");
       try {
-        for (const policy of ["restricted", "balanced", "broad"] as const) {
+        for (const policy of ["restricted", "balanced"] as const) {
           const [config, dockerfile] = getUserFileDefinitions(policy);
           if (!config || !dockerfile) throw new Error("Missing definitions");
           const configPath = path.join(root, "config.toml");

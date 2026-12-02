@@ -39,6 +39,7 @@
 
 ### Fixed
 
+- Correct the spelling of “Customization” in the Restricted network profile prompt.
 - `sandbox stop` now shows `sessions unknown` and warns that open sessions will end when it cannot read the sessions of a container. Previously, it showed `no sessions`.
 - Prevent Podman SSH connection failures in `sandbox status --all` and `sandbox status --session` when many projects are running.
 - Prevent `sandbox status` from failing if Podman removes a container while Sandbox inspects it.

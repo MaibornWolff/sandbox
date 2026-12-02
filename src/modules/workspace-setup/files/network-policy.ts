@@ -97,7 +97,7 @@ export async function selectNetworkPolicy(
     choices: [
       {
         value: "restricted",
-        name: "Restricted: By default, all domains are blocked except those essential for the selected tools. Custimozation of the sandbox config will likely be required.",
+        name: "Restricted: By default, all domains are blocked except those essential for the selected tools. Customization of the sandbox config will likely be required.",
       },
       {
         value: "balanced",

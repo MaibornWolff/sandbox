@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-03
+
 ### Added
 
 - Run commands inside the container at container start and stop or session start and end.

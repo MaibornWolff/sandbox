@@ -115,6 +115,10 @@ Later runs reuse cached images and compatible containers.
 - [AI-assisted help](docs/ASSIST.md): ask an agent to explain or change your setup.
 - [Updates and cleanup](docs/UPDATES.md): update the CLI and tools, or remove stored data.
 
+### Integrations
+
+- [Herdr App integration](docs/guides/herdr-app-integration.md): use Herdr safely inside Sandbox for subagents, agent teams, and background jobs, and view them in Herdr App.
+
 ## Reference and help
 
 - [Configuration reference](docs/CONFIGURATION.md): paths, merge rules, environment variables, and all configuration fields.

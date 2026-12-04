@@ -1,0 +1,267 @@
+#!/usr/bin/python3 -I
+"""Own one native hc core for an attached Sandbox session."""
+
+import base64
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HC = "/usr/local/bin/hc"
+WRAPPER = "/usr/local/bin/sandbox-hc-session"
+UUID = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.ASCII
+)
+TERMINAL = re.compile(r"t[0-9a-z]+", re.ASCII)
+CLEAR = b"\x1b]7501;state=clear:id=sandbox-hc\x1b\\"
+TERMINATION_SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+
+
+class SessionEnded(Exception):
+    pass
+
+
+def core_environment(session, directory):
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("HC_", "HERDR_"))}
+    env.update(
+        SANDBOX_SESSION_ID=session,
+        HC_SESSION=f"shc-{session}",
+        HC_SOCKET=str(directory / "core.sock"),
+    )
+    return env
+
+
+def hc_json(env, *args, timeout=8):
+    result = subprocess.run(
+        [HC, "--json", *args],
+        env=env,
+        stdout=subprocess.PIPE,
+        check=True,
+        timeout=timeout,
+    )
+    return json.loads(result.stdout)
+
+
+def create_state(directory, env):
+    # Match hc's Linux Paths::from_env without changing the workload's XDG paths.
+    home = Path(env.get("HOME", "/"))
+    state_home = Path(env.get("XDG_STATE_HOME") or home / ".local/state")
+    parent = (state_home / "herdr-core").resolve()
+    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    leaf = parent / env["HC_SESSION"]
+    leaf.mkdir(mode=0o700)
+    info = leaf.stat()
+    (directory / "state.json").write_text(
+        json.dumps([str(parent), info.st_dev, info.st_ino])
+    )
+
+
+def remove_state(directory, session_name):
+    try:
+        path, device, inode = json.loads((directory / "state.json").read_text())
+    except FileNotFoundError:
+        return
+    parent = Path(path)
+    if not parent.is_absolute() or parent.resolve() != parent:
+        raise RuntimeError(f"state parent was redirected: {parent}")
+    try:
+        fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return
+    try:
+        info = os.stat(session_name, dir_fd=fd, follow_symlinks=False)
+        if (info.st_dev, info.st_ino) != (device, inode) or not stat.S_ISDIR(
+            info.st_mode
+        ):
+            raise RuntimeError(f"state leaf was replaced: {parent / session_name}")
+        # Anchor deletion to the same opened parent and remove only this private leaf.
+        shutil.rmtree(session_name, dir_fd=fd)
+    except FileNotFoundError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def cleanup(directory, env):
+    try:
+        info = directory.lstat()
+    except FileNotFoundError:
+        return
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or stat.S_IMODE(info.st_mode) != 0o700
+        or info.st_uid != os.geteuid()
+    ):
+        raise RuntimeError(f"not a private session directory: {directory}")
+    # Stop by socket only. A hook's XDG state may differ from the attached command's.
+    # With no listener, hc's "server stop" must not touch another state's lock or files.
+    stop_env = dict(env, XDG_STATE_HOME=str(directory / "no-state"))
+    hc_json(stop_env, "server", "stop", timeout=7)
+    remove_state(directory, env["HC_SESSION"])
+    shutil.rmtree(directory)
+
+
+def announce(record):
+    try:
+        os.write(sys.stdout.fileno(), record)
+    except OSError:
+        # A closed pane cannot receive metadata. Its viewer or the end hook tears down the core.
+        pass
+
+
+def attach(env, session, root):
+    payload = base64.b64encode(
+        json.dumps({"v": 1, "id": session, "root": root}).encode()
+    )
+    record = (
+        b"\x1b]7501;state=idle:id=sandbox-hc:app=sandbox-hc:msg=" + payload + b"\x1b\\"
+    )
+    announce(record)
+    # hc writes its exit banner to stderr. Leave the attached program's stream on stdout.
+    exit_banner = f"[{root} finished: exited]\n".encode()
+    with tempfile.TemporaryFile() as diagnostics:
+        viewer = subprocess.Popen([HC, "attach", root], env=env, stderr=diagnostics)
+        try:
+            while True:
+                try:
+                    return viewer.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    # A foreground app can clear all OSC records. Reassert only our record.
+                    announce(record)
+        finally:
+            if viewer.poll() is None:
+                viewer.terminate()
+                try:
+                    viewer.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    viewer.kill()
+                    viewer.wait()
+            diagnostics.seek(0)
+            for line in diagnostics:
+                if line != exit_banner:
+                    sys.stderr.buffer.write(line)
+            sys.stderr.buffer.flush()
+
+
+def execute(argv):
+    try:
+        os.execvp(argv[0], argv)
+    except OSError as error:
+        print(f"sandbox-hc-session: {argv[0]}: {error.strerror}", file=sys.stderr)
+        return 127 if isinstance(error, FileNotFoundError) else 126
+
+
+def set_termination_handler(handler):
+    for sig in TERMINATION_SIGNALS:
+        signal.signal(sig, handler)
+
+
+def end_session(signum, _frame):
+    set_termination_handler(signal.SIG_IGN)
+    raise SessionEnded(128 + signum)
+
+
+def root_status(directory, env, root, viewer_status):
+    if (directory / "core.sock").is_socket():
+        status = hc_json(env, "get", root)
+        if status.get("state") == "finished":
+            if viewer_status:
+                # A short command can finish before attach paints anything.
+                try:
+                    subprocess.run(
+                        [HC, "read", "--lines", "100", root],
+                        env=env,
+                        check=False,
+                        timeout=5,
+                    )
+                except (OSError, subprocess.TimeoutExpired) as error:
+                    print(
+                        f"sandbox-hc-session: could not read root output: {error}",
+                        file=sys.stderr,
+                    )
+            if isinstance(status.get("exit_code"), int):
+                return status["exit_code"]
+            if isinstance(status.get("signal"), int):
+                return 128 + status["signal"]
+    # The viewer left a live or lost root. Do not orphan it.
+    if viewer_status < 0:
+        return 128 - viewer_status
+    return viewer_status or 128 + signal.SIGHUP
+
+
+def run(directory, env, session, argv):
+    directory.mkdir(mode=0o700)
+    try:
+        set_termination_handler(end_session)
+        create_state(directory, env)
+        # hc treats some single arguments as shell lines. Exec the literal argv instead.
+        result = hc_json(
+            env,
+            "run",
+            "--bg",
+            "--no-parent",
+            "--label",
+            f"sandbox-hc.session={session}",
+            "--",
+            WRAPPER,
+            "exec",
+            *argv,
+        )
+        root = result["address"]
+        if not TERMINAL.fullmatch(root):
+            raise RuntimeError("hc returned an invalid root terminal ID")
+        viewer_status = attach(env, session, root)
+        return root_status(directory, env, root, viewer_status)
+    except SessionEnded as ended:
+        return ended.args[0]
+    finally:
+        set_termination_handler(signal.SIG_IGN)
+        announce(CLEAR)
+        try:
+            cleanup(directory, env)
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            print(f"sandbox-hc-session: cleanup failed: {error}", file=sys.stderr)
+
+
+def main():
+    action, *argv = sys.argv[1:] or [""]
+    if action == "exec" and argv:
+        return execute(argv)
+    if (action != "run" or not argv) and (action != "cleanup" or argv):
+        raise RuntimeError(
+            "expected run <command> [args...], exec <command> [args...], or cleanup"
+        )
+    if action == "run" and not (os.isatty(0) and os.isatty(1)):
+        return execute(argv)
+
+    session = os.environ.get("SANDBOX_SESSION_ID", "").lower()
+    if not UUID.fullmatch(session):
+        if action == "cleanup":
+            return 0
+        raise RuntimeError("invalid SANDBOX_SESSION_ID")
+    directory = Path("/tmp") / f"shc-{session}"
+    env = core_environment(session, directory)
+    if action == "cleanup":
+        cleanup(directory, env)
+        return 0
+    return run(directory, env, session, argv)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (
+        OSError,
+        RuntimeError,
+        ValueError,
+        KeyError,
+        subprocess.SubprocessError,
+    ) as error:
+        print(f"sandbox-hc-session: {error}", file=sys.stderr)
+        sys.exit(1)

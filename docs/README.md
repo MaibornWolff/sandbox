@@ -30,4 +30,8 @@ Start with the [quickstart](../README.md#quickstart) to run your first agent.
 - [Troubleshooting](TROUBLESHOOTING.md): diagnose failures.
 - [Apple runtime settings](APPLE-CONTAINER.md): configure DNS and resources.
 
+## Guides
+
+- [Herdr App integration](guides/herdr-app-integration.md): use Herdr safely inside Sandbox for subagents, agent teams, and background jobs, and view them in Herdr App.
+
 For development and maintenance, see [Contributing](../CONTRIBUTING.md).

@@ -1,6 +1,6 @@
 # Sandbox Development Guide
 
-Read [AGENTS.local.md](AGENTS.local.md) at the start of each task if it exists.
+If [AGENTS.local.md](AGENTS.local.md) exists, read it once per checkout per session.
 
 ## Working with the user
 

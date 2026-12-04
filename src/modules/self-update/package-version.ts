@@ -26,9 +26,9 @@ export function isNewerVersion(current: string, latest: string): boolean {
 export function getVersion(): string {
   try {
     return readPackageVersion();
-  } catch (error: unknown) {
+  } catch {
     getLogger().warn(
-      `Could not read version from package.json, using 'unknown': ${String(error)}`,
+      "Could not read version from package.json, using 'unknown'",
     );
     return "unknown";
   }

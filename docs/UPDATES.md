@@ -2,6 +2,12 @@
 
 ## Update the CLI
 
+For a Homebrew installation:
+
+```bash
+brew upgrade maibornwolff/tap/sandbox
+```
+
 For a standalone download, [verify and extract the new archive](INSTALL.md) and replace the old installation directory.
 Keep your Sandbox configuration. It is stored outside the installation directory.
 

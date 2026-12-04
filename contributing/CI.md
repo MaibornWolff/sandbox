@@ -43,9 +43,3 @@ Other severities are reported as warnings.
 Advisory coverage is not a complete security guarantee.
 
 For a different Renovate bot identity, update the workflow identity condition before enabling automerge.
-
-## Release checks
-
-Releases reuse successful main-push checks for the exact source commit.
-The saved npm candidate also passes installation and publication dry-run tests.
-See [releasing](RELEASING.md) for publication, candidate reuse, and recovery.

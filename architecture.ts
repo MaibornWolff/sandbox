@@ -280,7 +280,7 @@ export const architecture = defineArchitecture({
         "errors",
       ],
     },
-    "native-clipboard": { dependencies: [] },
+    "native-clipboard": { dependencies: ["filesystem"] },
     "x11-clipboard": {
       dependencies: ["process", "clock", "environment", "logging", "errors"],
       testDependencies: ["dependency-injection"],

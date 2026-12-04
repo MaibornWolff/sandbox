@@ -16,6 +16,8 @@ Install Bun, Node.js 24, and Docker or Podman. Then install the dependencies:
 bun install
 ```
 
+To test a standalone build, run `bun run build:native` and use the executable path it prints.
+
 Run the complete local check before you submit a pull request:
 
 ```bash
@@ -66,8 +68,8 @@ Podman end-to-end jobs before you accept a runner image update.
 
 ## Releases
 
-Maintainers start releases manually. See [release instructions](contributing/RELEASING.md) for
-version selection, dry runs, npm setup, and recovery.
+Use the [Release workflow](.github/workflows/release.yml) to test or publish a release.
+If publication fails, retry the same run without rebuilding the candidate.
 
 ## Pull Requests
 

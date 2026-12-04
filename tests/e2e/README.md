@@ -39,6 +39,10 @@ SANDBOX_E2E_EXTENDED=1 bun test tests/e2e-extended/host-command-escape.test.ts \
   --test-name-pattern 'quiet host command' --timeout 120000
 ```
 
+To test a standalone release, extract the full archive and pass `--binary /absolute/path/to/bin/sandbox` to `bun run test:e2e`.
+The executable must stay with its bundled files.
+The isolated clipboard fixture still uses the interpreted CLI to inject a test clipboard.
+
 Tests use the runtime selected in your global user configuration by default. `SANDBOX_CONFIG_DIR` and platform config paths work as they do in the CLI. Only the runtime selection is copied into the isolated test configuration. Project configuration and other user settings are not copied. If no user runtime is selected, the CLI uses its normal runtime auto-detection.
 
 Select a runtime explicitly with `bun run test:e2e:docker`, `bun run test:e2e:podman`, or `bun run test:e2e:apple-container`.

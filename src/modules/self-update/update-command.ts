@@ -7,6 +7,7 @@ import {
   haveTemplatesChanged,
   saveTemplateHashes,
 } from "#modules/workspace-setup/index.js";
+import { isStandaloneInstallation } from "#platform/filesystem/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import {
   fetchLatestVersion,
@@ -91,6 +92,15 @@ async function handleTemplateUpdates(): Promise<boolean> {
 
 /** Update the installed CLI and then migrate installed configuration templates. */
 export async function updateCommand(): Promise<void> {
+  if (isStandaloneInstallation()) {
+    writeStandardOutput(
+      "Update a Homebrew installation with brew upgrade maibornwolff/tap/sandbox.",
+    );
+    writeStandardOutput(
+      "For a standalone download, replace the installation with the latest archive from https://github.com/MaibornWolff/sandbox/releases.",
+    );
+    return;
+  }
   const logger = getLogger();
   try {
     logger.info("Checking for updates...");

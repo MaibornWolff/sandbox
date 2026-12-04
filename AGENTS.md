@@ -49,7 +49,7 @@ Read [AGENTS.local.md](AGENTS.local.md) at the start of each task if it exists.
 - For security reviews and fixes, read the [security model](docs/SECURITY.md) before classifying behavior as a vulnerability or restricting existing access.
 - When changing component boundaries or lifecycle, read [architecture](contributing/ARCHITECTURE.md) and update it if core concepts change.
 - When implementing behavior, fixing bugs, or adding or changing tests, use the [test-writing skill](.agents/skills/test-writing/SKILL.md) to decide what to test and at which level.
-- Before publishing or recovering a release, follow [release instructions](contributing/RELEASING.md).
+- For release publication and recovery, use the [Release workflow](.github/workflows/release.yml).
 
 ## Maintaining guidance
 

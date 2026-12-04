@@ -40,5 +40,6 @@ export {
 export { globPaths } from "./glob.js";
 export {
   getPackageRootPath,
+  isStandaloneInstallation,
   readPackageVersion,
 } from "./package-root.js";

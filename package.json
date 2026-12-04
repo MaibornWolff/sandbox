@@ -66,6 +66,7 @@
   "scripts": {
     "cli": "bun run src/apps/sandbox/main.ts",
     "build": "bun scripts/build.ts",
+    "build:native": "bun run build && bun scripts/native-release.ts local",
     "test": "bun test --only-failures src/",
     "test:scripts": "bun test --only-failures scripts/",
     "test:shell": "bun test --only-failures tests/shell/",

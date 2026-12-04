@@ -36,7 +36,7 @@ import { createReleaseRegistry } from "./release-registry.js";
 import { nextReleaseVersion, prepareChangelog } from "./release-state.js";
 
 const USAGE =
-  "Usage: bun release prepare | pack | validate | restore | publish | finalize";
+  "Usage: bun release prepare | pack | validate | verify | restore | publish | finalize";
 const packageSchema = z.looseObject({
   name: z.literal("@maibornwolff/sandbox"),
   version: z.string(),
@@ -120,35 +120,32 @@ export async function finalizeRelease(repoRoot: string): Promise<string> {
   return commitPublishedRelease(repoRoot, plan);
 }
 
-async function prepareFromArguments(
-  repoRoot: string,
-  args: readonly string[],
-): Promise<void> {
-  if (args.length > 0) throw new Error(USAGE);
-  const plan = await prepareRelease({
-    repoRoot,
-    date: new Date().toISOString().slice(0, 10),
-  });
-  const outputFile = process.env.GITHUB_OUTPUT;
-  if (outputFile) {
-    await writeFile(
-      outputFile,
-      `version=${plan.version}\nsource_commit=${plan.sourceCommit}\n`,
-      { flag: "a" },
-    );
+async function verifyCandidate(repoRoot: string): Promise<void> {
+  const plan = await readReleasePlan(repoRoot);
+  if (plan.sourceCommit !== gitCommand(["rev-parse", "HEAD"], repoRoot)) {
+    throw new Error("Release candidate does not match the checked-out commit");
   }
+  await verifyReleaseTarball(repoRoot, plan);
+  console.log(plan.version);
 }
 
 async function main(): Promise<void> {
   const repoRoot = await getRepoRootPath(process.cwd());
   const [phase, ...args] = process.argv.slice(2);
+  if (args.length > 0) throw new Error(USAGE);
   switch (phase) {
     case "prepare":
-      return prepareFromArguments(repoRoot, args);
+      await prepareRelease({
+        repoRoot,
+        date: new Date().toISOString().slice(0, 10),
+      });
+      return;
     case "pack":
       return packRelease(repoRoot);
     case "validate":
       return validateReleasePackage(repoRoot);
+    case "verify":
+      return verifyCandidate(repoRoot);
     case "restore":
       return restoreReleaseMetadata(repoRoot);
     case "publish":

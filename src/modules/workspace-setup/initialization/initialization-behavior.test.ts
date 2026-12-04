@@ -7,10 +7,7 @@ import { runInHostTestScope } from "#test/host-test-scope.js";
 import { cleanupTestDir, createTestDir } from "#test/utils.js";
 import { createMinimalBypassConfig } from "../agent-config-bypass.js";
 import { getAgentConfigDefs } from "../agent-config-catalog.js";
-import {
-  CONFIG_TOML_TEMPLATE,
-  PROJECT_CONFIG_TOML_TEMPLATE,
-} from "../files/template-loading.js";
+import { loadTemplate } from "../files/template-loading.js";
 import { TOOL_REGISTRY } from "../tools/tool-registry.js";
 import {
   copyBuildContextFiles,
@@ -46,8 +43,11 @@ describe("initialization behavior", () => {
   it("injects declared network domains without adding a Nix persist mount", () => {
     const domains =
       TOOL_REGISTRY.find((tool) => tool.id === "devbox")?.allowNetwork ?? [];
-    const user = injectNetworkDomains(CONFIG_TOML_TEMPLATE, domains);
-    const project = injectNetworkDomains(PROJECT_CONFIG_TOML_TEMPLATE, domains);
+    const user = injectNetworkDomains(loadTemplate("config.toml"), domains);
+    const project = injectNetworkDomains(
+      loadTemplate("project-config.toml"),
+      domains,
+    );
     expect(user).toContain('"cache.nixos.org"');
     expect(project).toMatch(/^allow_network\s*=\s*\[/m);
     expect(user).not.toContain('path = "/nix"');

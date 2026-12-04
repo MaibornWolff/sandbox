@@ -31,7 +31,11 @@ beforeAll(async () => {
     join(root, "src/apps/sandbox/__test__/clipboard-application.ts"),
   ).href;
   const binary = pathToFileURL(
-    resolve(process.env.SANDBOX_BIN ?? "./dist/apps/sandbox/main.js"),
+    resolve(
+      process.env.SANDBOX_TEST_JS_ENTRY ??
+        process.env.SANDBOX_BIN ??
+        "./dist/apps/sandbox/main.js",
+    ),
   );
   const application = new URL("./production-application.js", binary).href;
   const nativeClipboard = new URL(

@@ -21,10 +21,7 @@ import {
   injectRuntime,
   readActiveRuntime,
 } from "./config-template-writing.js";
-import {
-  CONFIG_TOML_TEMPLATE,
-  PROJECT_CONFIG_TOML_TEMPLATE,
-} from "./template-loading.js";
+import { loadTemplate } from "./template-loading.js";
 
 /** User choices that shape generated templates. */
 export interface TemplateChoices {
@@ -70,7 +67,7 @@ export function getUserFileDefinitions(): FileDefinition[] {
       getPath: getGlobalConfigPath,
       getTemplate: ({ toolIds, runtime }) => {
         const domains = collectNetworkDomains(toolIds);
-        const content = injectRuntime(CONFIG_TOML_TEMPLATE, runtime);
+        const content = injectRuntime(loadTemplate("config.toml"), runtime);
         return injectAllowedDomains(content, domains);
       },
     },
@@ -177,7 +174,7 @@ export function getProjectFileDefinitions(): FileDefinition[] {
         const domains = collectNetworkDomains(toolIds);
         const toolPaths = collectToolPersistPaths(toolIds);
         const content = injectAllowedDomains(
-          PROJECT_CONFIG_TOML_TEMPLATE,
+          loadTemplate("project-config.toml"),
           domains,
         );
         return injectNamedVolumePersistPaths(content, toolPaths);

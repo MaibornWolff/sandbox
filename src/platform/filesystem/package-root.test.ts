@@ -60,6 +60,26 @@ describe("findPackageRootPath", () => {
     );
   });
 
+  test.each([
+    "file:///$bunfs/root/sandbox",
+    "file:///B:/~BUN/root/sandbox.exe",
+  ])("finds standalone assets through a linked executable (%s)", (location) => {
+    const fixture = createPackage("bin");
+    const linkDirectory = createTestDir("linked-package");
+    directories.push(linkDirectory);
+    const linkedBinDirectory = path.join(linkDirectory, "bin");
+    fs.symlinkSync(path.dirname(fixture.entry), linkedBinDirectory, "junction");
+
+    expect(
+      findPackageRootPath(location, {
+        executablePath: path.join(
+          linkedBinDirectory,
+          path.basename(fixture.entry),
+        ),
+      }),
+    ).toBe(fs.realpathSync(fixture.root));
+  });
+
   test("accepts Windows path separators", () => {
     const fixture = createPackage("dist/apps/sandbox");
     expect(findPackageRootPath(fixture.entry.replaceAll("/", "\\"))).toBe(

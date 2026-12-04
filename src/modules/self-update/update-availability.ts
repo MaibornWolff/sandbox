@@ -2,7 +2,10 @@ import * as path from "node:path";
 import chalk from "chalk";
 import { getClock } from "#platform/clock/index.js";
 import { getHostEnvironment } from "#platform/environment/index.js";
-import { getPackageRootPath } from "#platform/filesystem/index.js";
+import {
+  getPackageRootPath,
+  isStandaloneInstallation,
+} from "#platform/filesystem/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import { fetchLatestVersion } from "#platform/npm/index.js";
 import { getProcessManager } from "#platform/process/index.js";
@@ -47,6 +50,7 @@ function reportFailure(error: unknown): string {
 
 /** Only a later invocation can show the worker's result. */
 export function warnIfUpdateAvailable(): void {
+  if (isStandaloneInstallation()) return;
   try {
     const cache = readUpdateCache();
     const warning = formatAvailableUpdateWarning(

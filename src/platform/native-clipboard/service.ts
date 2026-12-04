@@ -1,3 +1,9 @@
+import { createRequire } from "node:module";
+import path from "node:path";
+import {
+  getPackageRootPath,
+  isStandaloneInstallation,
+} from "#platform/filesystem/index.js";
 import { mapNativeFormats } from "./formats.js";
 import {
   type NativeClipboardBackend,
@@ -130,7 +136,14 @@ class InProcessNativeClipboard implements NativeClipboardService {
   }
 }
 
-function loadCrosscopyBackend(): Promise<NativeClipboardBackend> {
+async function loadCrosscopyBackend(): Promise<NativeClipboardBackend> {
+  if (isStandaloneInstallation()) {
+    const root = getPackageRootPath();
+    const require = createRequire(path.join(root, "package.json"));
+    return require(
+      path.join(root, "native", "clipboard.node"),
+    ) as NativeClipboardBackend;
+  }
   return import("@crosscopy/clipboard");
 }
 

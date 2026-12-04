@@ -4,6 +4,7 @@ Start with the [quickstart](../README.md#quickstart) to run your first agent.
 
 ## Set up your environment
 
+- [Standalone installation](INSTALL.md): install without Node.js or Bun.
 - [Runtimes](RUNTIMES.md): choose Docker, Podman, or Apple `container`.
 - [Custom tools and images](LAYERED-IMAGES.md): install tools for yourself or a project.
 - [Project configuration](PROJECTS.md): share settings and review project trust.

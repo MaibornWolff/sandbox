@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Download and run Sandbox without installing Node.js or Bun on the host. Standalone archives are available for macOS, Linux, and Windows. On macOS, install with `brew install maibornwolff/tap/sandbox`. See the [installation guide](docs/INSTALL.md).
+
 ## [0.75.0] - 2026-12-03
 
 ### Added

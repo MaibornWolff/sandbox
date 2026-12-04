@@ -12,6 +12,11 @@ on:
         description: Reuse the validated candidate from a successful Release run (optional)
         type: string
         default: ""
+      sign_macos:
+        description: Sign and notarize new macOS archives (main only)
+        required: true
+        type: boolean
+        default: false
       skip_ci_wait:
         description: Skip CI verification for an urgent release
         required: true
@@ -21,8 +26,11 @@ on:
 permissions:
   contents: read
 
+env:
+  RELEASE_BUN_VERSION: "1.4.5"
+
 concurrency:
-  group: npm-release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -36,16 +44,14 @@ jobs:
     outputs:
       version: ${{ steps.metadata.outputs.version }}
       source_commit: ${{ github.sha }}
-      candidate_run_id: ${{ steps.metadata.outputs.candidate_run_id }}
+      candidate_run_id: ${{ inputs.candidate_run_id || github.run_id }}
+      native_matrix: ${{ steps.metadata.outputs.native_matrix }}
     steps:
-      - name: Require main
-        env:
-          RELEASE_REF: ${{ github.ref }}
+      - name: Limit branch runs to unsigned dry runs
+        if: github.ref != 'refs/heads/main' && (!inputs.dry_run || inputs.candidate_run_id != '' || inputs.sign_macos)
         run: |
-          if [ "$RELEASE_REF" != refs/heads/main ]; then
-            echo "::error::Run releases from main only"
-            exit 1
-          fi
+          echo '::error::Branches support only unsigned dry runs without candidate reuse'
+          exit 1
       - name: Check out release source
         uses: actions/checkout@v7
         with:
@@ -72,39 +78,26 @@ jobs:
           path: .release/
           run-id: ${{ inputs.candidate_run_id }}
           github-token: ${{ github.token }}
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7
+        if: inputs.candidate_run_id == ''
         with:
-          node-version: "26"
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1"
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-      - name: Prepare version and pack candidate
+          bun-version: ${{ env.RELEASE_BUN_VERSION }}
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Prepare, pack, and test the npm candidate
         if: inputs.candidate_run_id == ''
         run: |
           bun release prepare
           bun release pack
+          bun release validate
       - name: Verify candidate and record metadata
         id: metadata
-        env:
-          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id || github.run_id }}
         run: |
-          bun -e '
-            const { appendFile } = await import("node:fs/promises");
-            const { readReleasePlan, verifyReleaseTarball } = await import("./scripts/release-plan.ts");
-            const { getRepoRootPath } = await import("./src/platform/git/index.ts");
-            const root = await getRepoRootPath(process.cwd());
-            const plan = await readReleasePlan(root);
-            if (plan.sourceCommit !== process.env.GITHUB_SHA) {
-              throw new Error("Candidate source does not match main");
-            }
-            await verifyReleaseTarball(root, plan);
-            await appendFile(process.env.GITHUB_OUTPUT,
-              `version=${plan.version}\ncandidate_run_id=${process.env.CANDIDATE_RUN_ID}\n`);
-          '
+          version=$(bun release verify)
+          matrix=$(bun scripts/native-release.ts matrix)
+          printf 'version=%s\nnative_matrix=%s\n' "$version" "$matrix" >> "$GITHUB_OUTPUT"
       - name: Check for unexpected generated changes
         if: inputs.candidate_run_id == ''
         run: git diff --exit-code -- . ':!package.json' ':!CHANGELOG.md'
@@ -120,7 +113,7 @@ jobs:
       - name: Summarize candidate for review
         env:
           RELEASE_VERSION: ${{ steps.metadata.outputs.version }}
-          CANDIDATE_RUN_ID: ${{ steps.metadata.outputs.candidate_run_id }}
+          CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id || github.run_id }}
         run: |
           printf '## Release candidate %s\n\nSource: %s\n\nCandidate run: %s\n\n' "$RELEASE_VERSION" "$GITHUB_SHA" "$CANDIDATE_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
           cat .release/notes.md >> "$GITHUB_STEP_SUMMARY"
@@ -129,7 +122,7 @@ jobs:
 
   source-ci:
     name: Wait for CI
-    if: ${{ !inputs.skip_ci_wait }}
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.skip_ci_wait }}
     runs-on: ubuntu-latest
     timeout-minutes: 65
     permissions:
@@ -147,45 +140,137 @@ jobs:
             const { waitForSourceCI } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/pipeline-policy.mjs`);
             await waitForSourceCI({ github, context, core });
 
-  validate:
-    name: Test packed candidate
+  native:
+    name: Build and test archive (${{ matrix.id }})
     needs: prepare
     if: inputs.candidate_run_id == ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.native_matrix) }}
+    environment: ${{ matrix.platform == 'darwin' && inputs.sign_macos && github.ref == 'refs/heads/main' && 'native-signing' || 'native-candidate' }}
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: Check out release source
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.source_commit }}
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: "26"
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1"
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-      - name: Download immutable candidate
-        uses: actions/download-artifact@v8
+          bun-version: ${{ env.RELEASE_BUN_VERSION }}
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@v8
         with:
           name: npm-release-candidate
           path: .release/
-      - name: Test installation and publishing without rebuilding
-        run: bun release validate
+      - name: Verify the npm candidate
+        run: bun release verify
+      - name: Pack and smoke-test the archive
+        if: matrix.platform != 'darwin' || !inputs.sign_macos
+        run: bun scripts/native-release.ts pack .release/package.tgz .release/archive
+      - name: Sign, notarize, and smoke-test the macOS archive
+        if: matrix.platform == 'darwin' && inputs.sign_macos && github.ref == 'refs/heads/main'
+        env:
+          MACOS_SIGNING_IDENTITY: ${{ vars.MACOS_SIGNING_IDENTITY }}
+          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_NOTARY_KEY_ID: ${{ vars.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER: ${{ vars.MACOS_NOTARY_ISSUER }}
+          MACOS_NOTARY_KEY_BASE64: ${{ secrets.MACOS_NOTARY_KEY_BASE64 }}
+        run: bun scripts/native-release.ts pack .release/package.tgz .release/archive --sign
+      - name: Test Homebrew installation from the candidate
+        if: matrix.platform == 'darwin'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          brew tap-new --no-git local/sandbox-ci
+          tap=$(brew --repository local/sandbox-ci)
+          mkdir -p "$tap/Formula"
+          bun scripts/native-release.ts local-formula .release/archive "$tap/Formula/sandbox.rb"
+          brew install local/sandbox-ci/sandbox
+          brew test local/sandbox-ci/sandbox
+      - name: Run Docker E2E tests against the extracted binary
+        if: matrix.id == 'linux-x64'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SANDBOX_CONFIG_DIR: ${{ runner.temp }}/sandbox-native-build-config
+          SANDBOX_TEST_TMP: ${{ runner.temp }}/sandbox-native-e2e
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          mkdir -p "$RUNNER_TEMP/sandbox-native" "$SANDBOX_CONFIG_DIR"
+          tar -xf .release/archive/sandbox-*-linux-x64.tar.gz -C "$RUNNER_TEMP/sandbox-native"
+          binary="$RUNNER_TEMP/sandbox-native/bin/sandbox"
+          printf 'runtime = "docker"\n' > "$SANDBOX_CONFIG_DIR/config.toml"
+          "$binary" --trust --verbose build
+          bun run test:e2e:docker --binary "$binary"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sandbox-native-${{ matrix.id }}
+          path: .release/archive/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+
+  native-assets:
+    name: Verify all native archives and generate the Homebrew formula
+    needs: [prepare, native]
+    if: >-
+      always() && !cancelled() && needs.prepare.result == 'success' &&
+      (needs.native.result == 'success' ||
+      (inputs.candidate_run_id != '' && needs.native.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.source_commit }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.RELEASE_BUN_VERSION }}
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: sandbox-native-*
+          path: .release/native/
+          run-id: ${{ needs.prepare.outputs.candidate_run_id }}
+          github-token: ${{ github.token }}
+      - name: Validate archive checksums and signing status
+        env:
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          SIGNING_REQUIREMENT: ${{ !inputs.dry_run && '--require-notarization' || '' }}
+        run: |
+          args=(collect "$RELEASE_VERSION")
+          if [ -n "$SIGNING_REQUIREMENT" ]; then args+=("$SIGNING_REQUIREMENT"); fi
+          bun scripts/native-release.ts "${args[@]}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sandbox-native-release
+          path: |
+            .release/assets/
+            .release/sandbox.rb
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
 
   publish:
     name: Publish to npm
-    needs: [prepare, source-ci, validate]
+    needs: [prepare, source-ci, native-assets]
     if: >-
-      always() && !cancelled() && !inputs.dry_run &&
-      needs.prepare.result == 'success' &&
+      always() && !cancelled() && !inputs.dry_run && github.ref == 'refs/heads/main' &&
+      needs.prepare.result == 'success' && needs.native-assets.result == 'success' &&
       (needs.source-ci.result == 'success' ||
-      (inputs.skip_ci_wait && needs.source-ci.result == 'skipped')) &&
-      (needs.validate.result == 'success' ||
-      (inputs.candidate_run_id != '' && needs.validate.result == 'skipped'))
+      (inputs.skip_ci_wait && needs.source-ci.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: npm-production
@@ -206,7 +291,7 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1"
+          bun-version: ${{ env.RELEASE_BUN_VERSION }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Recheck critical dependency vulnerabilities before publication
@@ -249,7 +334,7 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1"
+          bun-version: ${{ env.RELEASE_BUN_VERSION }}
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Download published candidate
@@ -259,21 +344,102 @@ jobs:
           path: .release/
           run-id: ${{ needs.prepare.outputs.candidate_run_id }}
           github-token: ${{ github.token }}
+      - name: Download verified native release assets
+        uses: actions/download-artifact@v8
+        with:
+          name: sandbox-native-release
+          path: .release/
+      - name: Verify native release checksums
+        working-directory: .release/assets
+        run: sha256sum --check SHA256SUMS
       - name: Configure release commit author
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
       - name: Commit version and changelog after publication
         run: bun release finalize
-      - name: Create GitHub Release from maintained notes
+      - name: Publish a GitHub Release with all verified assets
         env:
           GH_TOKEN: ${{ secrets.RELEASE_GITHUB_TOKEN || github.token }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           tag="v$RELEASE_VERSION"
-          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name')
-          if printf '%s\n' "$releases" | grep -Fxq "$tag"; then
-            echo "GitHub Release $tag already exists"
-          else
-            gh release create "$tag" --verify-tag --title "$tag" --notes-file .release/notes.md
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --verify-tag --draft --title "$tag" --notes-file .release/notes.md
           fi
+          for file in .release/assets/*; do
+            name=${file##*/}
+            hash=$(sha256sum "$file" | cut -d ' ' -f 1)
+            release=$(gh release view "$tag" --json isDraft,assets)
+            digest=$(jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest // "missing-digest"' <<< "$release")
+            if [ -z "$digest" ] && [ "$(jq -r .isDraft <<< "$release")" = true ]; then
+              gh release upload "$tag" "$file"
+              digest=$(gh release view "$tag" --json assets | jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest')
+            fi
+            if [ "$digest" != "sha256:$hash" ]; then
+              echo "::error::GitHub asset $name does not match the candidate"
+              exit 1
+            fi
+          done
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true ]; then
+            gh release edit "$tag" --draft=false
+          fi
+
+  homebrew:
+    name: Open a release update in the shared Homebrew tap
+    needs: [prepare, finalize]
+    if: vars.HOMEBREW_APP_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: homebrew-production
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: sandbox-native-release
+          path: candidate/
+      - name: Authenticate to the shared tap only
+        id: tap-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.HOMEBREW_APP_CLIENT_ID }}
+          private-key: ${{ secrets.HOMEBREW_APP_PRIVATE_KEY }}
+          owner: MaibornWolff
+          repositories: homebrew-tap
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@v7
+        with:
+          repository: MaibornWolff/homebrew-tap
+          token: ${{ steps.tap-token.outputs.token }}
+          ref: main
+          path: tap
+      - name: Propose the verified archive URLs and checksums
+        working-directory: tap
+        env:
+          GH_TOKEN: ${{ steps.tap-token.outputs.token }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          branch="sandbox-v$RELEASE_VERSION"
+          mkdir -p Formula
+          cp ../candidate/sandbox.rb Formula/sandbox.rb
+          git add Formula/sandbox.rb
+          if git diff --cached --quiet; then
+            echo 'The tap already has this formula'
+            exit 0
+          fi
+          if [ -n "$(gh pr list --head "$branch" --json number --jq '.[].number')" ]; then
+            echo 'A formula update pull request is already open'
+            exit 0
+          fi
+          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
+            git fetch origin "$branch"
+            git show FETCH_HEAD:Formula/sandbox.rb | cmp - Formula/sandbox.rb
+          else
+            git switch -c "$branch"
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "chore: update Sandbox to $RELEASE_VERSION"
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          gh pr create --head "$branch" --base main --title "chore: update Sandbox to $RELEASE_VERSION" \
+            --body "Install the verified archives from https://github.com/MaibornWolff/sandbox/releases/tag/v$RELEASE_VERSION."

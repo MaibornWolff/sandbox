@@ -1,16 +1,16 @@
 import { spawn } from "node:child_process";
-import { chmod, cp, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const USAGE =
-  "Usage: bun scripts/run-e2e.ts [--extended] [--runtime docker|podman|apple-container] [--file NAME.test.ts] [--test-name-pattern REGEX] [--timeout MS]";
+  "Usage: bun scripts/run-e2e.ts [--extended] [--runtime docker|podman|apple-container] [--file NAME.test.ts] [--test-name-pattern REGEX] [--timeout MS] [--binary /path/to/bin/sandbox]";
 
 interface E2eCommand {
   readonly args: readonly string[];
   readonly cwd: string;
-  readonly env?: Readonly<Record<string, string>>;
+  readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 interface E2eRuntimeSnapshot extends AsyncDisposable {
@@ -25,6 +25,7 @@ interface RunE2eOptions {
   readonly file?: string;
   readonly testNamePattern?: string;
   readonly timeout?: string;
+  readonly binary?: string;
 }
 
 async function runCommand(command: E2eCommand): Promise<number> {
@@ -68,15 +69,40 @@ async function createE2eRuntimeSnapshot(
   };
 }
 
-async function runE2e(options: RunE2eOptions): Promise<number> {
-  await using snapshot = await createE2eRuntimeSnapshot(options.repoRoot);
-  const buildExitCode = await runCommand({
-    args: ["run", "build"],
-    cwd: options.repoRoot,
-    env: { SANDBOX_BUILD_DIR: path.join(snapshot.root, "dist") },
-  });
-  if (buildExitCode !== 0) return buildExitCode;
+function testEnvironment(
+  snapshot: E2eRuntimeSnapshot | undefined,
+  nativeBinary: string | undefined,
+): E2eCommand["env"] {
+  const binary = nativeBinary ?? snapshot?.binaryPath;
+  if (!binary) throw new Error("Missing Sandbox test binary");
+  return {
+    SANDBOX_BIN: binary,
+    SANDBOX_RUNTIME_ROOT: nativeBinary
+      ? path.dirname(path.dirname(nativeBinary))
+      : snapshot?.root,
+    SANDBOX_TEST_JS_ENTRY: snapshot?.binaryPath,
+    SANDBOX_TEST_NATIVE: nativeBinary ? "1" : "0",
+  };
+}
 
+async function runE2e(options: RunE2eOptions): Promise<number> {
+  const nativeBinary = options.binary
+    ? await realpath(options.binary)
+    : undefined;
+  // The fake host clipboard fixture imports the interpreted application.
+  const needsSnapshot =
+    !nativeBinary || !options.file || options.file === "clipboard.test.ts";
+  await using snapshot = needsSnapshot
+    ? await createE2eRuntimeSnapshot(options.repoRoot)
+    : undefined;
+  if (snapshot) {
+    const buildExitCode = await runCommand({
+      args: ["run", "build"],
+      cwd: options.repoRoot,
+      env: { SANDBOX_BUILD_DIR: path.join(snapshot.root, "dist") },
+    });
+    if (buildExitCode !== 0) return buildExitCode;
+  }
   const suitePath = options.suite === "extended" ? "e2e-extended" : "e2e";
   return await runCommand({
     args: [
@@ -92,8 +118,7 @@ async function runE2e(options: RunE2eOptions): Promise<number> {
       ...(options.runtime === undefined
         ? {}
         : { SANDBOX_TEST_RUNTIME: options.runtime }),
-      SANDBOX_BIN: snapshot.binaryPath,
-      SANDBOX_RUNTIME_ROOT: snapshot.root,
+      ...testEnvironment(snapshot, nativeBinary),
       SANDBOX_E2E_EXTENDED: options.suite === "extended" ? "1" : "0",
     },
   });
@@ -108,6 +133,7 @@ if (import.meta.main) {
       file: { type: "string" },
       "test-name-pattern": { type: "string" },
       timeout: { type: "string" },
+      binary: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -115,7 +141,7 @@ if (import.meta.main) {
   if (values.help) {
     console.log(USAGE);
   } else {
-    const { extended, runtime, file, timeout } = values;
+    const { extended, runtime, file, timeout, binary } = values;
     if (
       runtime !== undefined &&
       !["docker", "podman", "apple-container"].includes(runtime)
@@ -137,6 +163,7 @@ if (import.meta.main) {
       file,
       testNamePattern: values["test-name-pattern"],
       timeout,
+      binary,
     });
   }
 }

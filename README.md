@@ -44,13 +44,21 @@ See [alternatives](#alternatives) if you need a different isolation boundary.
 
 ### 1. Install the prerequisites
 
-- [Node.js](https://nodejs.org/en/download) 24.22.1 or a later Node.js 24 release on the host.
-- A running container runtime: [Docker](https://docs.docker.com/engine/), [Podman](https://podman.io/docs/installation), or [Apple `container`](https://github.com/apple/container).
-  Follow [runtime setup](docs/RUNTIMES.md) before installing one, especially on Windows or Apple silicon.
+Install and start a supported container engine: [Docker](https://docs.docker.com/engine/), [Podman](https://podman.io/docs/installation), or [Apple `container`](https://github.com/apple/container).
+Follow [runtime setup](docs/RUNTIMES.md) before installing one, especially on Windows or Apple silicon.
 
 ### 2. Install and configure Sandbox
 
-Install with [npm](https://docs.npmjs.com/cli/commands/npm-install), [pnpm](https://pnpm.io/cli/add), or [Bun](https://bun.sh/docs/pm/cli/install):
+On macOS, install with [Homebrew](https://brew.sh/):
+
+```bash
+brew install maibornwolff/tap/sandbox
+```
+
+Homebrew and [standalone release downloads](docs/INSTALL.md) do not require Node.js or Bun.
+
+To install from the npm registry, first install [Node.js](https://nodejs.org/en/download) 24.22.1 or a later Node.js 24 release.
+Then use npm, [pnpm](https://pnpm.io/cli/add), or [Bun](https://bun.sh/docs/pm/cli/install):
 
 ```bash
 npm install -g @maibornwolff/sandbox
@@ -58,7 +66,7 @@ npm install -g @maibornwolff/sandbox
 # or: bun install -g @maibornwolff/sandbox
 ```
 
-Use the same package manager for [updates](docs/UPDATES.md#update-the-cli).
+Use the same installation method for [updates](docs/UPDATES.md#update-the-cli).
 Then initialize your user configuration:
 
 ```bash

@@ -63,6 +63,7 @@ describe("findPackageRootPath", () => {
   test.each([
     "file:///$bunfs/root/sandbox",
     "file:///B:/~BUN/root/sandbox.exe",
+    "file:///B:/%7EBUN/root/sandbox",
   ])("finds standalone assets through a linked executable (%s)", (location) => {
     const fixture = createPackage("bin");
     const linkDirectory = createTestDir("linked-package");

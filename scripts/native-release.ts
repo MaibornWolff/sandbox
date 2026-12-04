@@ -123,7 +123,7 @@ async function smokeTest(
         }
       : {}),
   };
-  function cli(...args: string[]): string {
+  function cli(...args: string[]) {
     console.error(
       `Testing ${chalk.cyan(["sandbox", ...args].join(" "))} without Node.js, Bun, or npm on PATH`,
     );
@@ -139,10 +139,14 @@ async function smokeTest(
         `sandbox ${args.join(" ")} exited with ${result.status ?? result.signal}: ${result.stderr || result.stdout}`,
       );
     }
-    return result.stdout.trim();
+    return result;
   }
-  if (cli("--version") !== version)
-    throw new Error(`Expected Sandbox version ${version}`);
+  const versionResult = cli("--version");
+  if (versionResult.stdout.trim() !== version) {
+    throw new Error(
+      `Expected Sandbox version ${version}, got stdout ${JSON.stringify(versionResult.stdout)} and stderr ${JSON.stringify(versionResult.stderr)}`,
+    );
+  }
   cli("--help");
   cli("init", "--project", "--tools", "python");
   if (
@@ -161,7 +165,7 @@ async function smokeTest(
   ) {
     throw new Error("Sandbox init did not write the project Dockerfile");
   }
-  if (!cli("update").includes("brew upgrade maibornwolff/tap/sandbox")) {
+  if (!cli("update").stdout.includes("brew upgrade maibornwolff/tap/sandbox")) {
     throw new Error("Standalone Sandbox did not show update instructions");
   }
 }

@@ -26,7 +26,6 @@ import {
   versionSchema,
   writeLocalFormula,
 } from "./native-release-files.js";
-import { signMacosRelease } from "./native-release-signing.js";
 import {
   ReleaseCommandError,
   requireCommandSuccess,
@@ -170,9 +169,8 @@ async function smokeTest(
 async function pack(
   tarball: string,
   output: string,
-  mode: "local" | "release" | "signed",
+  mode: "local" | "release",
 ): Promise<void> {
-  const sign = mode === "signed";
   const target = nativeTargets.find(
     ({ platform, arch }) =>
       platform === process.platform && arch === process.arch,
@@ -181,8 +179,6 @@ async function pack(
     throw new Error(
       `Unsupported native target: ${process.platform}-${process.arch}`,
     );
-  if (sign && target.platform !== "darwin")
-    throw new Error("Notarization is only available on macOS");
   const temp = await mkdtemp(path.join(tmpdir(), "sandbox-native-"));
   await using cleanup = new AsyncDisposableStack();
   cleanup.defer(() => rm(temp, { recursive: true, force: true }));
@@ -228,22 +224,12 @@ async function pack(
     throw new Error(`Native build failed:\n${result.logs.join("\n")}`);
   await mkdir(output, { recursive: true });
   const archive = path.join(output, archiveName(target, version));
-  const createArchive = () => makeArchive(target, stage, archive);
-  if (sign)
-    await signMacosRelease({
-      binary: executable(stage),
-      clipboard,
-      temp,
-      createArchive,
-      archive,
-    });
-  else createArchive();
+  makeArchive(target, stage, archive);
   await smokeTest(archive, version, temp);
   const manifest: NativeCandidate = {
     target: target.id,
     version,
     sha256: await sha256(archive),
-    notarized: sign,
   };
   await writeFile(
     path.join(output, "manifest.json"),
@@ -271,10 +257,10 @@ async function buildLocal(): Promise<void> {
 }
 
 async function main(args: string[]): Promise<void> {
-  const [mode, first, second, third] = args;
-  if (mode === "local" && !first) {
+  const [mode, first, second] = args;
+  if (mode === "local" && args.length === 1) {
     await buildLocal();
-  } else if (mode === "matrix" && !first) {
+  } else if (mode === "matrix" && args.length === 1) {
     console.log(
       JSON.stringify({
         include: nativeTargets.map(({ id, runner, platform }) => ({
@@ -284,33 +270,19 @@ async function main(args: string[]): Promise<void> {
         })),
       }),
     );
-  } else if (
-    mode === "pack" &&
-    first &&
-    second &&
-    (!third || third === "--sign")
-  ) {
-    await pack(
-      path.resolve(first),
-      path.resolve(second),
-      third === "--sign" ? "signed" : "release",
-    );
-  } else if (
-    mode === "collect" &&
-    first &&
-    (!second || second === "--require-notarization")
-  ) {
+  } else if (mode === "pack" && args.length === 3 && first && second) {
+    await pack(path.resolve(first), path.resolve(second), "release");
+  } else if (mode === "collect" && args.length === 2 && first) {
     await collectNativeCandidates({
       directory: path.join(repoRoot, ".release/native"),
       releaseDirectory: path.join(repoRoot, ".release"),
       version: versionSchema.parse(first),
-      requireNotarization: second === "--require-notarization",
     });
-  } else if (mode === "local-formula" && first && second) {
+  } else if (mode === "local-formula" && args.length === 3 && first && second) {
     await writeLocalFormula(path.resolve(first), path.resolve(second));
   } else {
     throw new Error(
-      "Usage: bun scripts/native-release.ts local | matrix | pack NPM_TARBALL DIRECTORY [--sign] | collect VERSION [--require-notarization] | local-formula DIRECTORY FORMULA",
+      "Usage: bun scripts/native-release.ts local | matrix | pack NPM_TARBALL DIRECTORY | collect VERSION | local-formula DIRECTORY FORMULA",
     );
   }
 }

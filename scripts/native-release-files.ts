@@ -54,7 +54,6 @@ const candidateSchema = z.object({
   target: z.string(),
   version: versionSchema,
   sha256: digestSchema,
-  notarized: z.boolean(),
 });
 export type NativeCandidate = z.infer<typeof candidateSchema>;
 
@@ -140,9 +139,8 @@ export async function collectNativeCandidates(options: {
   readonly directory: string;
   readonly releaseDirectory: string;
   readonly version: string;
-  readonly requireNotarization: boolean;
 }): Promise<void> {
-  const { directory, releaseDirectory, version, requireNotarization } = options;
+  const { directory, releaseDirectory, version } = options;
   const entries = await Promise.all(
     nativeTargets.map(async (target) => {
       const archive = await readVerifiedArchive(
@@ -152,15 +150,6 @@ export async function collectNativeCandidates(options: {
       if (archive.target !== target || manifest.version !== version) {
         throw new Error(
           `Native candidate does not match ${target.id} at version ${version}`,
-        );
-      }
-      if (
-        requireNotarization &&
-        target.platform === "darwin" &&
-        !manifest.notarized
-      ) {
-        throw new Error(
-          `Candidate ${target.id} was not notarized. Run a signed dry run or enable sign_macos.`,
         );
       }
       return archive;

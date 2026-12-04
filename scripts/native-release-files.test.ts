@@ -11,7 +11,7 @@ import {
   writeLocalFormula,
 } from "./native-release-files.js";
 
-async function candidateSet(notarized = true) {
+async function candidateSet() {
   const root = await mkdtemp(
     path.join(tmpdir(), "sandbox-native-assets-test-"),
   );
@@ -32,7 +32,6 @@ async function candidateSet(notarized = true) {
           target: target.id,
           version,
           sha256: digest,
-          notarized: notarized && target.platform === "darwin",
         }),
       );
       return { target: target.id, archive, name, digest };
@@ -43,7 +42,6 @@ async function candidateSet(notarized = true) {
       directory,
       releaseDirectory,
       version,
-      requireNotarization: true,
     },
     entries,
     async [Symbol.asyncDispose]() {
@@ -85,7 +83,7 @@ test("rejects an archive that differs from the tested candidate", async () => {
 });
 
 test("generates a local Homebrew formula only from a verified archive", async () => {
-  await using fixture = await candidateSet(false);
+  await using fixture = await candidateSet();
   const input = fixture.entries.find(({ target }) => target === "darwin-arm64");
   if (!input) throw new Error("Missing macOS fixture");
   const directory = path.dirname(input.archive);
@@ -100,21 +98,4 @@ test("generates a local Homebrew formula only from a verified archive", async ()
   await expect(writeLocalFormula(directory, formulaPath)).rejects.toThrow(
     "SHA-256 mismatch",
   );
-});
-
-test("allows unsigned macOS archives for a dry run but not for publication", async () => {
-  await using fixture = await candidateSet(false);
-  await expect(collectNativeCandidates(fixture.options)).rejects.toThrow(
-    "was not notarized",
-  );
-  await collectNativeCandidates({
-    ...fixture.options,
-    requireNotarization: false,
-  });
-  expect(
-    await readFile(
-      path.join(fixture.options.releaseDirectory, "sandbox.rb"),
-      "utf8",
-    ),
-  ).toContain("on_arm do");
 });

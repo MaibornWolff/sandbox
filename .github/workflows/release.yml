@@ -12,11 +12,6 @@ on:
         description: Reuse the validated candidate from a successful Release run (optional)
         type: string
         default: ""
-      sign_macos:
-        description: Sign and notarize new macOS archives (main only)
-        required: true
-        type: boolean
-        default: false
       skip_ci_wait:
         description: Skip CI verification for an urgent release
         required: true
@@ -47,10 +42,10 @@ jobs:
       candidate_run_id: ${{ inputs.candidate_run_id || github.run_id }}
       native_matrix: ${{ steps.metadata.outputs.native_matrix }}
     steps:
-      - name: Limit branch runs to unsigned dry runs
-        if: github.ref != 'refs/heads/main' && (!inputs.dry_run || inputs.candidate_run_id != '' || inputs.sign_macos)
+      - name: Limit branch runs to dry runs
+        if: github.ref != 'refs/heads/main' && (!inputs.dry_run || inputs.candidate_run_id != '')
         run: |
-          echo '::error::Branches support only unsigned dry runs without candidate reuse'
+          echo '::error::Branches support only dry runs without candidate reuse'
           exit 1
       - name: Check out release source
         uses: actions/checkout@v7
@@ -149,7 +144,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.native_matrix) }}
-    environment: ${{ matrix.platform == 'darwin' && inputs.sign_macos && github.ref == 'refs/heads/main' && 'native-signing' || 'native-candidate' }}
     defaults:
       run:
         shell: bash
@@ -172,18 +166,7 @@ jobs:
       - name: Verify the npm candidate
         run: bun release verify
       - name: Pack and smoke-test the archive
-        if: matrix.platform != 'darwin' || !inputs.sign_macos
         run: bun scripts/native-release.ts pack .release/package.tgz .release/archive
-      - name: Sign, notarize, and smoke-test the macOS archive
-        if: matrix.platform == 'darwin' && inputs.sign_macos && github.ref == 'refs/heads/main'
-        env:
-          MACOS_SIGNING_IDENTITY: ${{ vars.MACOS_SIGNING_IDENTITY }}
-          MACOS_CERTIFICATE_BASE64: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          MACOS_NOTARY_KEY_ID: ${{ vars.MACOS_NOTARY_KEY_ID }}
-          MACOS_NOTARY_ISSUER: ${{ vars.MACOS_NOTARY_ISSUER }}
-          MACOS_NOTARY_KEY_BASE64: ${{ secrets.MACOS_NOTARY_KEY_BASE64 }}
-        run: bun scripts/native-release.ts pack .release/package.tgz .release/archive --sign
       - name: Test Homebrew installation from the candidate
         if: matrix.platform == 'darwin'
         env:
@@ -244,14 +227,10 @@ jobs:
           path: .release/native/
           run-id: ${{ needs.prepare.outputs.candidate_run_id }}
           github-token: ${{ github.token }}
-      - name: Validate archive checksums and signing status
+      - name: Validate archive checksums
         env:
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-          SIGNING_REQUIREMENT: ${{ !inputs.dry_run && '--require-notarization' || '' }}
-        run: |
-          args=(collect "$RELEASE_VERSION")
-          if [ -n "$SIGNING_REQUIREMENT" ]; then args+=("$SIGNING_REQUIREMENT"); fi
-          bun scripts/native-release.ts "${args[@]}"
+        run: bun scripts/native-release.ts collect "$RELEASE_VERSION"
       - uses: actions/upload-artifact@v7
         with:
           name: sandbox-native-release

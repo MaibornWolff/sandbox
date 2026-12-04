@@ -49,13 +49,7 @@ Follow [runtime setup](docs/RUNTIMES.md) before installing one, especially on Wi
 
 ### 2. Install and configure Sandbox
 
-On macOS, install with [Homebrew](https://brew.sh/):
-
-```bash
-brew install maibornwolff/tap/sandbox
-```
-
-Homebrew and [standalone release downloads](docs/INSTALL.md) do not require Node.js or Bun.
+Download a [standalone release](docs/INSTALL.md) to install Sandbox without Node.js or Bun.
 
 To install from the npm registry, first install [Node.js](https://nodejs.org/en/download) 24.22.1 or a later Node.js 24 release.
 Then use npm, [pnpm](https://pnpm.io/cli/add), or [Bun](https://bun.sh/docs/pm/cli/install):

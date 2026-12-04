@@ -11,7 +11,12 @@ interface PackageRootOptions {
 }
 
 function isStandaloneLocation(location: string): boolean {
-  const local = location.replaceAll("\\", "/").replace(/^file:\/\//, "");
+  let local = location.replaceAll("\\", "/");
+  if (local.startsWith("file:")) {
+    const url = new URL(local);
+    if (url.hostname) return false;
+    local = decodeURIComponent(url.pathname);
+  }
   return local.startsWith("/$bunfs/") || /^\/?B:\/~BUN\//i.test(local);
 }
 

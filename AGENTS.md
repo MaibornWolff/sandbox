@@ -5,8 +5,6 @@ If [AGENTS.local.md](AGENTS.local.md) exists, read it once per checkout per sess
 ## Working with the user
 
 - Use ASD-STE100 Simplified Technical English. Write short, direct responses without filler, em dashes, or semicolons.
-- For consequential host changes, request confirmation under labeled sections: purpose, changes, risks, recovery, and confirmation.
-- Get explicit confirmation in the current chat before each push. Approval applies only to that push.
 - Publish releases only when the user explicitly requests them.
 
 ## Workflow

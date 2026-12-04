@@ -158,15 +158,24 @@ Exit the session and confirm the shell returns cleanly with the command's exit c
 
 ### 6. Instruct your coding agents
 
-Add a short, agent-independent section to your global agent instructions (such as `AGENTS.md` or `CLAUDE.md`):
+Agents will keep using their built-in subagent tools unless you instruct them to use `hc`.
+Add the following section to your user-level agent instructions (such as `~/.agents/AGENTS.md`, `~/.claude/CLAUDE.md`, or your agent's global instructions file):
 
 ```markdown
-## Background commands and subagents
+## Subagents, agent teams, and background processes
 
-When `HC_TERMINAL_ID` is set, use the native `hc` CLI for background commands, terminal inspection, and subagents.
-Run `hc --skill` first to learn the exact commands.
-Inside Sandbox (`SANDBOX=1`), `hc` talks only to the session's private guest core and cannot access host terminals.
+Always use the native `hc` CLI for subagents, agent teams, and background processes.
+Do not use built-in subagent tools or detached shell commands when `hc` is available.
+Run `hc --skill` first to read the exact command syntax.
+
+- Start subagents and agent teams interactively with `hc run --bg --name <name> -- <agent-command>` so they stay watchable, steerable, and visible in Herdr App.
+  Never launch subagents in non-interactive print mode.
+- Run slow builds, test suites, watchers, and dev servers in background `hc` terminals (`hc run --bg --name <name> -- <command>`) instead of blocking the main shell tool.
+- Coordinate with `hc send`, inspect output with `hc read`, and clean up finished helpers with `hc kill` and `hc rm`.
+- Inside Sandbox (`SANDBOX=1`), `hc` connects only to the session's private guest core and cannot access host terminals.
 ```
+
+If a coding agent is configuring this guide for you, have it add a concrete `hc run --bg` example to that section using the exact CLI and flags of your coding agent (for example `claude`, `codex --no-daemon`, `opencode`, or `pi`).
 
 ## Part 2: Herdr App Agents sidebar (optional)
 

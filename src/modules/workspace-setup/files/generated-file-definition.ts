@@ -3,7 +3,6 @@ import {
   getGlobalDockerfilePath,
   getProjectConfigPath,
   getProjectDockerfilePath,
-  injectAllowedDomains,
   type PersistPathInput,
   type RuntimeId,
 } from "#modules/configuration/index.js";
@@ -21,6 +20,11 @@ import {
   injectRuntime,
   readActiveRuntime,
 } from "./config-template-writing.js";
+import {
+  formatNetworkRules,
+  type NetworkPolicy,
+  parseNetworkPolicy,
+} from "./network-policy.js";
 import {
   CONFIG_TOML_TEMPLATE,
   PROJECT_CONFIG_TOML_TEMPLATE,
@@ -41,13 +45,46 @@ export interface FileDefinition {
   getTemplate: (choices: TemplateChoices) => string;
 }
 
-/**
- * Collect all network domains from selected tools that declare allowNetwork.
- */
-function collectNetworkDomains(toolIds: readonly string[]): string[] {
-  return resolveTools(toolIds).dependencyClosure.flatMap(
-    (tool) => tool.allowNetwork ?? [],
-  );
+function networkTemplate(
+  template: string,
+  policy: NetworkPolicy,
+  toolIds: readonly string[],
+): string {
+  const rules = formatNetworkRules(policy, toolIds);
+  return template
+    .replace("# {{network_policy}}", `# Base network policy: ${policy}`)
+    .replace(/^ {2}# \{\{network_rules\}\}\r?\n/m, () =>
+      rules ? `\n${rules}\n` : "",
+    );
+}
+
+export function detectNetworkPolicy(
+  definitions: FileDefinition[],
+): NetworkPolicy | null {
+  const config = definitions
+    .find((definition) => definition.id === "config")
+    ?.getPath();
+  return config && pathExists(config)
+    ? parseNetworkPolicy(readTextFile(config))
+    : null;
+}
+
+const BEGIN_AGENT_BLOCK = "^ {2}# BEGIN agent:([\\w-]+)\\r?\\n";
+const BLOCK_CONTENT = "([\\s\\S]*?)";
+const END_AGENT_BLOCK = "^ {2}# END agent:\\1\\r?\\n";
+const AGENT_BLOCK = new RegExp(
+  BEGIN_AGENT_BLOCK + BLOCK_CONTENT + END_AGENT_BLOCK,
+  "gm",
+);
+
+function selectAgentConfig(
+  template: string,
+  toolIds: readonly string[],
+): string {
+  const selected = new Set(toolIds);
+  return template.replace(AGENT_BLOCK, (match, agent: string) => {
+    return selected.has(agent) ? match : "";
+  });
 }
 
 function collectToolPersistPaths(
@@ -61,7 +98,9 @@ function collectToolPersistPaths(
 /**
  * User-level file definitions (used by init and config-update).
  */
-export function getUserFileDefinitions(): FileDefinition[] {
+export function getUserFileDefinitions(
+  policy: NetworkPolicy = "balanced",
+): FileDefinition[] {
   return [
     {
       id: "config",
@@ -69,9 +108,11 @@ export function getUserFileDefinitions(): FileDefinition[] {
       description: "Global configuration",
       getPath: getGlobalConfigPath,
       getTemplate: ({ toolIds, runtime }) => {
-        const domains = collectNetworkDomains(toolIds);
-        const content = injectRuntime(CONFIG_TOML_TEMPLATE, runtime);
-        return injectAllowedDomains(content, domains);
+        const template = selectAgentConfig(CONFIG_TOML_TEMPLATE, toolIds);
+        return injectRuntime(
+          networkTemplate(template, policy, toolIds),
+          runtime,
+        );
       },
     },
     {
@@ -165,7 +206,9 @@ function getProjectBaseImage(): string {
   return pathExists(userDockerfilePath) ? USER_IMAGE : BASE_IMAGE;
 }
 
-export function getProjectFileDefinitions(): FileDefinition[] {
+export function getProjectFileDefinitions(
+  policy: NetworkPolicy = "balanced",
+): FileDefinition[] {
   return [
     {
       id: "config",
@@ -174,11 +217,11 @@ export function getProjectFileDefinitions(): FileDefinition[] {
       getPath: () =>
         getProjectConfigPath(getHostEnvironment().currentWorkingDirectory),
       getTemplate: ({ toolIds }) => {
-        const domains = collectNetworkDomains(toolIds);
         const toolPaths = collectToolPersistPaths(toolIds);
-        const content = injectAllowedDomains(
+        const content = networkTemplate(
           PROJECT_CONFIG_TOML_TEMPLATE,
-          domains,
+          policy,
+          toolIds,
         );
         return injectNamedVolumePersistPaths(content, toolPaths);
       },

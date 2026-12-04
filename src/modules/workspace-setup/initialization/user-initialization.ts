@@ -8,8 +8,10 @@ import { processFileUpdates } from "../files/file-updating.js";
 import {
   detectExistingRuntime,
   detectExistingTools,
+  detectNetworkPolicy,
   getUserFileDefinitions,
 } from "../files/generated-file-definition.js";
+import { selectNetworkPolicy } from "../files/network-policy.js";
 import {
   computeTemplateHashes,
   saveTemplateHashes,
@@ -121,6 +123,10 @@ export async function initializeUser(
   const selectedToolIds = await selectTools({ preSelectedIds });
 
   displaySeparator();
+  const policy = await selectNetworkPolicy(
+    detectNetworkPolicy(definitions) ?? undefined,
+  );
+  const selectedDefinitions = getUserFileDefinitions(policy);
 
   // Agent settings stay after the complete capability review.
   const detectedConfigs = detectExistingAgentConfigs();
@@ -130,10 +136,18 @@ export async function initializeUser(
   );
 
   const choices = { toolIds: selectedToolIds, runtime };
-  await processFileUpdates(definitions, choices);
+  await processFileUpdates(selectedDefinitions, choices);
 
-  // Save template hashes so future updates can detect changes
-  saveTemplateHashes(computeTemplateHashes(choices));
+  const storedTools = detectExistingTools(selectedDefinitions);
+  if (
+    detectNetworkPolicy(selectedDefinitions) === policy &&
+    detectExistingRuntime(selectedDefinitions) === runtime &&
+    storedTools.hasToolComment &&
+    storedTools.toolIds.length === selectedToolIds.length &&
+    selectedToolIds.every((id) => storedTools.toolIds.includes(id))
+  ) {
+    saveTemplateHashes(computeTemplateHashes(choices, policy));
+  }
 
   writeStandardOutput();
 

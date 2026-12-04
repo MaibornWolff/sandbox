@@ -34,8 +34,14 @@
 - `sandbox status` now uses the runtime from your user configuration and no longer asks you to trust a project configuration. It now works in untrusted projects and in tools without a terminal.
   If you set `runtime` only in a project configuration, also set it in your user configuration.
 
+- Interactive initialization offers two [network profiles](docs/NETWORK-FIREWALL.md): Restricted and Balanced. Balanced is the default and includes common development services and shared cloud hosts.
+- Non-interactive project initialization uses Restricted and does not overwrite a different project config or Dockerfile.
+- New configurations mount shared host skills read-only and include agent settings, persistence, and host integrations only for selected agents.
+- Existing configurations remain unchanged. To review and adopt the new defaults, run `sandbox config update` or `sandbox config update --project` after you upgrade.
+
 ### Fixed
 
+- Correct the spelling of “Customization” in the Restricted network profile prompt.
 - `sandbox stop` now shows `sessions unknown` and warns that open sessions will end when it cannot read the sessions of a container. Previously, it showed `no sessions`.
 - Prevent Podman SSH connection failures in `sandbox status --all` and `sandbox status --session` when many projects are running.
 - Prevent `sandbox status` from failing if Podman removes a container while Sandbox inspects it.

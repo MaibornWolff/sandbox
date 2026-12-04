@@ -1,8 +1,20 @@
 # Network access
 
 Sandbox restricts outbound traffic to allowed domains.
-The generated user configuration allows many AI services, code hosts, and package registries.
-Review that list and remove services you do not need.
+
+## Base network policies
+
+During interactive user or project initialization, Sandbox offers two network defaults:
+
+- **Restricted** adds hosts for selected tools and their dependencies. Other workflows can need more hosts.
+- **Balanced** (default) allows common development services such as GitHub, GitLab and Docker registries. It includes shared cloud wildcards such as `*.amazonaws.com` and `*.googleapis.com`. These rules can allow access to user-controlled services that can receive data from the sandbox. This results in a more seamless experience, but weakens security.
+
+The choice generates the `allow_network` list in the user or project `config.toml`. Edit this list to change access later.
+Project entries add to user entries. Choosing Restricted for a project does not remove hosts allowed by the user configuration.
+
+## Tool-specific hosts
+
+For each tool configured to be available in the sandbox, some tool specific domains are allowed. These can be reviewed in the generated `allow_network` list in the user or project `config.toml`.
 
 ## Allow a service
 

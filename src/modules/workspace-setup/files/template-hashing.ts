@@ -5,6 +5,7 @@ import {
   getUserFileDefinitions,
   type TemplateChoices,
 } from "./generated-file-definition.js";
+import type { NetworkPolicy } from "./network-policy.js";
 
 interface TemplateHashes {
   [fileId: string]: string;
@@ -28,8 +29,12 @@ export function computeTemplateHashesForDefinitions(
 
 export function computeTemplateHashes(
   choices: TemplateChoices,
+  policy: NetworkPolicy,
 ): TemplateHashes {
-  return computeTemplateHashesForDefinitions(getUserFileDefinitions(), choices);
+  return computeTemplateHashesForDefinitions(
+    getUserFileDefinitions(policy),
+    choices,
+  );
 }
 
 /** @lintignore Owner-local persisted hash reader covered by focused tests. */
@@ -60,9 +65,12 @@ export function templateHashesDiffer(
   return false;
 }
 
-export function haveTemplatesChanged(choices: TemplateChoices): boolean {
+export function haveTemplatesChanged(
+  choices: TemplateChoices,
+  policy: NetworkPolicy,
+): boolean {
   return templateHashesDiffer(
     loadStoredTemplateHashes(),
-    computeTemplateHashes(choices),
+    computeTemplateHashes(choices, policy),
   );
 }

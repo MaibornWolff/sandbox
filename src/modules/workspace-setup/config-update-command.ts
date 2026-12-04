@@ -5,11 +5,13 @@ import { processFileUpdates } from "./files/file-updating.js";
 import {
   detectExistingRuntime,
   detectExistingTools,
+  detectNetworkPolicy,
   type FileDefinition,
   getProjectFileDefinitions,
   getUserFileDefinitions,
   hasExistingConfig,
 } from "./files/generated-file-definition.js";
+import { selectNetworkPolicy } from "./files/network-policy.js";
 import {
   computeTemplateHashes,
   saveTemplateHashes,
@@ -51,6 +53,15 @@ async function resolveToolIds(
   return [];
 }
 
+async function resolveNetworkPolicy(definitions: FileDefinition[]) {
+  const policy = detectNetworkPolicy(definitions);
+  if (policy) return policy;
+  writeStandardOutput(
+    "The config.toml has no valid network policy. Select a default to review the generated config.",
+  );
+  return selectNetworkPolicy();
+}
+
 export async function configUpdateCommand(
   options: ConfigUpdateOptions = {},
 ): Promise<void> {
@@ -70,15 +81,31 @@ export async function configUpdateCommand(
 
     writeStandardOutput("Checking for configuration updates...\n");
     const toolIds = await resolveToolIds(definitions, options);
-    // Keep the configured runtime. Project templates have no runtime line.
+    const policy = await resolveNetworkPolicy(definitions);
     const choices = {
       toolIds,
       runtime: options.project ? undefined : detectExistingRuntime(definitions),
     };
-    await processFileUpdates(definitions, choices);
+    const selectedDefinitions = options.project
+      ? getProjectFileDefinitions(policy)
+      : getUserFileDefinitions(policy);
+    const filesToUpdate =
+      options.project && !detectExistingTools(definitions).hasDockerfile
+        ? selectedDefinitions.filter(
+            (definition) => definition.id !== "dockerfile",
+          )
+        : selectedDefinitions;
+    await processFileUpdates(filesToUpdate, choices);
 
-    if (!options.project) {
-      saveTemplateHashes(computeTemplateHashes(choices));
+    const storedTools = detectExistingTools(selectedDefinitions);
+    if (
+      !options.project &&
+      detectNetworkPolicy(selectedDefinitions) === policy &&
+      storedTools.hasToolComment &&
+      storedTools.toolIds.length === toolIds.length &&
+      toolIds.every((id) => storedTools.toolIds.includes(id))
+    ) {
+      saveTemplateHashes(computeTemplateHashes(choices, policy));
     }
 
     writeStandardOutput(

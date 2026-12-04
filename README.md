@@ -28,7 +28,8 @@ Read the [security model](docs/SECURITY.md) before sharing host files or credent
   Allowed host commands run with your host permissions.
 - **Container isolation has limits.** Sessions run as a non-root user, but runtime vulnerabilities or container root can break the controls.
 
-**Review the generated settings before the first run.** `sandbox init` allows common development domains and shares selected host paths, including writable `~/.agents`.
+**Review the generated settings before the first run.** `sandbox init` generates an allowlist from your selected tools and [network default](docs/NETWORK-FIREWALL.md#base-network-policies).
+It mounts shared host skills read-only and includes host integrations only for selected agents.
 Remove entries you do not need.
 
 ## Why Sandbox?

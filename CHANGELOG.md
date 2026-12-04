@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.76.0] - 2026-12-04
+
 ### Added
 
 - Run Sandbox without installing Node.js or Bun on the host.

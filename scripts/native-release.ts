@@ -123,17 +123,29 @@ async function smokeTest(
         }
       : {}),
   };
+  const deadline = performance.now() + 55_000;
   function cli(...args: string[]) {
+    const command = ["sandbox", ...args].join(" ");
     console.error(
-      `Testing ${chalk.cyan(["sandbox", ...args].join(" "))} without Node.js, Bun, or npm on PATH`,
+      `Testing ${chalk.cyan(command)} without Node.js, Bun, or npm on PATH`,
     );
+    const timeout = Math.floor(deadline - performance.now());
+    if (timeout <= 0) throw new Error("Native smoke test ran out of time");
     const result = spawnSync(binary, args, {
       cwd,
       env,
       encoding: "utf8",
-      timeout: 30_000,
+      timeout,
+      killSignal: "SIGKILL",
     });
-    if (result.error) throw result.error;
+    if (result.error) {
+      throw new Error(
+        `Could not complete ${command}: ${result.error.message}`,
+        {
+          cause: result.error,
+        },
+      );
+    }
     if (result.status !== 0) {
       throw new Error(
         `sandbox ${args.join(" ")} exited with ${result.status ?? result.signal}: ${result.stderr || result.stdout}`,

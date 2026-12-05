@@ -51,6 +51,36 @@ describe("native clipboard service", () => {
     expect(await f.service.read("image/png")).toEqual(image);
   });
 
+  test("reads HTML and RTF as UTF-8 through their own getters", async () => {
+    await using f = fixture();
+    f.native.offer({
+      formats: ["UTF8_STRING", "text/html", "text/rtf"],
+      text: "Title",
+      html: "<h1>Title</h1><p><b>Grüße</b></p>",
+      rtf: "{\\rtf1\\ansi {\\b Title}}",
+    });
+    expect(await f.service.discover()).toEqual([
+      "text/plain",
+      "text/html",
+      "text/rtf",
+    ]);
+    expect((await f.service.read("text/html")).toString()).toBe(
+      "<h1>Title</h1><p><b>Grüße</b></p>",
+    );
+    expect((await f.service.read("text/rtf")).toString()).toBe(
+      "{\\rtf1\\ansi {\\b Title}}",
+    );
+    expect((await f.service.read("text/plain")).toString()).toBe("Title");
+  });
+
+  test("rejects rich text reads when the host offers only plain text", async () => {
+    await using f = fixture();
+    await expect(f.service.read("text/html")).rejects.toMatchObject({
+      code: "missing-format",
+    });
+    expect(f.native.calls).not.toContain("html");
+  });
+
   test("never reads an image for a file-reference offer", async () => {
     await using f = fixture();
     f.native.offer({ formats: ["text/uri-list"] });

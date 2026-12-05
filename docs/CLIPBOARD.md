@@ -32,8 +32,33 @@ xclip -selection clipboard -o
 xclip -selection clipboard -t image/png -o > image.png
 ```
 
-Supported content is Unicode text or a PNG image.
+Supported content is Unicode text, rich text, or a PNG image.
 File references, mixed content, and the X11 `PRIMARY` selection are not supported.
+
+## Rich text
+
+When the host clipboard contains HTML or RTF, container applications can paste it with its formatting:
+
+```bash
+xclip -selection clipboard -o -t text/html
+xclip -selection clipboard -o -t text/rtf
+```
+
+The container clipboard offers these targets:
+
+| Host format | Container targets |
+| --- | --- |
+| HTML | `text/html` |
+| RTF | `text/rtf`, `application/rtf`, `text/richtext` |
+| Plain text | `UTF8_STRING`, `text/plain;charset=utf-8`, `text/plain` |
+
+The host application decides which formats it copies.
+Plain text is available inside the container only when the host copy includes it.
+
+Copies made inside the container reach the host as plain text.
+Sandbox prefers plain text because the native host clipboard can hold only one format per write.
+Writing only HTML or RTF would leave terminals and other plain-text applications with nothing to paste.
+After a container copy, other container applications also paste plain text.
 
 Sandbox uses a private container X11 display.
 You do not need [XQuartz](https://www.xquartz.org/) or a Windows X server.
@@ -51,6 +76,12 @@ It does not declare native binaries for Windows arm64, Linux arm64, or Linux mus
 Native Wayland-only clipboard access is not supported.
 A Linux copy can need a live clipboard owner and may not survive Sandbox exit.
 These dependency targets are not proof of testing on every host.
+
+The host formats that Sandbox reads as rich text are:
+
+- macOS: `public.html` and `public.rtf`.
+- Windows: `HTML Format` and `Rich Text Format`.
+- Linux: `text/html` and `text/rtf`.
 
 Bare `sandbox container start` does not provide the clipboard bridge.
 If clipboard setup fails, Sandbox warns and continues without it.

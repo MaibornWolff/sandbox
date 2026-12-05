@@ -99,6 +99,47 @@ describe("clipboard capabilities over the authenticated bridge", () => {
       await expect(client.read("image/png", signal)).rejects.toThrow();
     }));
 
+  test("serves rich text with its plain-text fallback from one host copy", () =>
+    withClipboard(async ({ native, client, signal }) => {
+      const text = Buffer.from("Title\n\nGrüße 🦊");
+      const html = Buffer.from(
+        `<h1>Title</h1><ul><li><a href="https://example.com"><b>Grüße</b></a></li></ul>${"<p>🦊</p>".repeat(20_000)}`,
+      );
+      const rtf = Buffer.from("{\\rtf1\\ansi {\\b Title}\\par}");
+      expect(html.length).toBeGreaterThan(64 * 1024);
+      native.replace(
+        { format: "text/plain", data: text },
+        { format: "text/html", data: html },
+        { format: "text/rtf", data: rtf },
+      );
+      expect(await client.discover(signal)).toEqual([
+        "text/plain",
+        "text/html",
+        "text/rtf",
+      ]);
+      expect(Buffer.from(await client.read("text/html", signal))).toEqual(html);
+      expect(Buffer.from(await client.read("text/rtf", signal))).toEqual(rtf);
+      expect(Buffer.from(await client.read("text/plain", signal))).toEqual(
+        text,
+      );
+    }));
+
+  test("rejects rich text publication so the host keeps a plain-text copy", () =>
+    withClipboard(async ({ native, connect }) => {
+      await using connection = await connect();
+      await connection.sendText(
+        JSON.stringify({
+          type: "publish",
+          id: 1,
+          format: "text/html",
+          bytes: 4,
+          generation: 1,
+        }),
+      );
+      await connection.closed;
+      expect(native.publications).toHaveLength(0);
+    }));
+
   test("publishes complete binary snapshots exactly once and rejects replayed generations", () =>
     withClipboard(async ({ native, client, signal }) => {
       const text = Buffer.from("Unicode 🦊".repeat(10_000));

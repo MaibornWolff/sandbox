@@ -3,6 +3,7 @@ import { openHostBridgeConnection } from "#modules/host-bridge/index.js";
 import {
   isNativeClipboardFormat,
   type NativeClipboardFormat,
+  type NativePublishFormat,
 } from "#platform/native-clipboard/index.js";
 import type {
   WebSocketConnection,
@@ -110,7 +111,6 @@ export function createClipboardBridgeClient(
           });
           if (
             !Array.isArray(response.formats) ||
-            response.formats.length > 2 ||
             !response.formats.every(isNativeClipboardFormat) ||
             new Set(response.formats).size !== response.formats.length
           )
@@ -147,7 +147,7 @@ export function createClipboardBridgeClient(
     },
     publish(
       item: {
-        readonly format: NativeClipboardFormat;
+        readonly format: NativePublishFormat;
         readonly data: Uint8Array;
         readonly generation: number;
       },

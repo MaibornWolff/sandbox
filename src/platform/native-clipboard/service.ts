@@ -56,10 +56,16 @@ class InProcessNativeClipboard implements NativeClipboardService {
       if (!(await this.formats(native)).includes(format)) {
         throw new NativeClipboardError("missing-format");
       }
-      if (format === "text/plain") {
-        return Buffer.from(await native.getText(), "utf8");
+      switch (format) {
+        case "text/plain":
+          return Buffer.from(await native.getText(), "utf8");
+        case "text/html":
+          return Buffer.from(await native.getHtml(), "utf8");
+        case "text/rtf":
+          return Buffer.from(await native.getRtf(), "utf8");
+        case "image/png":
+          return Buffer.from(await native.getImageBase64(), "base64");
       }
-      return Buffer.from(await native.getImageBase64(), "base64");
     });
   }
 

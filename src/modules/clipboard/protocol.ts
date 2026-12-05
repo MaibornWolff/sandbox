@@ -18,8 +18,13 @@ const FAILURE_CODES: ReadonlySet<string> = new Set([
   "timeout",
   "transfer-failed",
 ]);
-const TEXT_BYTES = 4 * 1024 * 1024;
-const IMAGE_BYTES = 32 * 1024 * 1024;
+const MAX_BYTES: Readonly<Record<NativeClipboardFormat, number>> = {
+  "text/plain": 4 * 1024 * 1024,
+  // Rich text can embed images.
+  "text/html": 32 * 1024 * 1024,
+  "text/rtf": 32 * 1024 * 1024,
+  "image/png": 32 * 1024 * 1024,
+};
 
 export function protocolError(): Error {
   return new Error("Clipboard transfer is invalid or incomplete.");
@@ -96,8 +101,8 @@ export function validateLength(
   format: NativeClipboardFormat,
   length: unknown,
 ): asserts length is number {
-  const max = format === "text/plain" ? TEXT_BYTES : IMAGE_BYTES;
-  if (!isUint(length, { min: 0, max })) throw protocolError();
+  if (!isUint(length, { min: 0, max: MAX_BYTES[format] }))
+    throw protocolError();
 }
 
 export function validateContent(
@@ -105,7 +110,7 @@ export function validateContent(
   data: Uint8Array,
 ): void {
   validateLength(format, data.byteLength);
-  if (format === "text/plain") {
+  if (format !== "image/png") {
     new TextDecoder("utf-8", { fatal: true }).decode(data);
     return;
   }

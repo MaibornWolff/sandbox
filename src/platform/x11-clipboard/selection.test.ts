@@ -72,6 +72,47 @@ describe("native X11 selection protocol", () => {
     expect(scope.errors).toEqual([]);
   });
 
+  test("offers host rich text targets and reads the matching format", async () => {
+    const reads: string[] = [];
+    await using scope = await setup({
+      discover: async () => ["text/plain", "text/html", "text/rtf"],
+      read: async (format) => {
+        reads.push(format);
+        return Buffer.from(`${format} bytes`);
+      },
+    });
+    scope.fixture.request("TARGETS");
+    await settle();
+    const targets = lastValue(scope.fixture);
+    for (const name of [
+      "UTF8_STRING",
+      "text/html",
+      "text/rtf",
+      "application/rtf",
+    ])
+      expect(
+        targets?.includes(Buffer.from([scope.fixture.atom(name), 0, 0, 0])),
+      ).toBe(true);
+    expect(
+      targets?.includes(
+        Buffer.from([scope.fixture.atom("text/richtext"), 0, 0, 0]),
+      ),
+    ).toBe(false);
+    expect(
+      targets?.includes(
+        Buffer.from([scope.fixture.atom("image/png"), 0, 0, 0]),
+      ),
+    ).toBe(false);
+    scope.fixture.request("text/html");
+    await settle();
+    expect(lastValue(scope.fixture)?.toString()).toBe("text/html bytes");
+    scope.fixture.request("application/rtf");
+    await settle();
+    expect(lastValue(scope.fixture)?.toString()).toBe("text/rtf bytes");
+    expect(reads).toEqual(["text/html", "text/rtf"]);
+    expect(scope.errors).toEqual([]);
+  });
+
   test("uses selection failure for missing targets without stale bytes", async () => {
     await using scope = await setup({
       read: async () => {
@@ -99,6 +140,19 @@ describe("native X11 selection protocol", () => {
     ]);
     expect(scope.fixture.owner).toBe(scope.fixture.proxy);
     expect(scope.errors).toEqual([]);
+  });
+
+  test("publishes the plain-text fallback of a local rich text copy", async () => {
+    await using scope = await setup();
+    scope.fixture.offer({
+      "text/html": Buffer.from("<b>local</b>"),
+      UTF8_STRING: Buffer.from("local"),
+    });
+    await settle();
+    expect(scope.publications).toEqual([
+      { format: "text/plain", data: Buffer.from("local"), generation: 1 },
+    ]);
+    expect(scope.fixture.owner).toBe(scope.fixture.proxy);
   });
 
   test("retains source ownership if publication fails", async () => {

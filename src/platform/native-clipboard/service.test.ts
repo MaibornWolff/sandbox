@@ -51,6 +51,41 @@ describe("native clipboard service", () => {
     expect(await f.service.read("image/png")).toEqual(image);
   });
 
+  test("reads HTML as UTF-8 and RTF as unchanged bytes", async () => {
+    await using f = fixture();
+    // RTF in a Windows code page: 0xE9 is "é" and is not valid UTF-8.
+    const rtf = Buffer.from([
+      ...Buffer.from("{\\rtf1\\ansi\\ansicpg1252 {\\b Caf"),
+      0xe9,
+      ...Buffer.from("}}"),
+    ]);
+    f.native.offer({
+      formats: ["UTF8_STRING", "text/html", "text/rtf"],
+      text: "Title",
+      html: "<h1>Title</h1><p><b>Grüße</b></p>",
+      rtf,
+    });
+    expect(await f.service.discover()).toEqual([
+      "text/plain",
+      "text/html",
+      "text/rtf",
+    ]);
+    expect((await f.service.read("text/html")).toString()).toBe(
+      "<h1>Title</h1><p><b>Grüße</b></p>",
+    );
+    expect(await f.service.read("text/rtf")).toEqual(rtf);
+    expect(f.native.calls).toContain("buffer:text/rtf");
+    expect((await f.service.read("text/plain")).toString()).toBe("Title");
+  });
+
+  test("rejects rich text reads when the host offers only plain text", async () => {
+    await using f = fixture();
+    await expect(f.service.read("text/html")).rejects.toMatchObject({
+      code: "missing-format",
+    });
+    expect(f.native.calls).not.toContain("html");
+  });
+
   test("never reads an image for a file-reference offer", async () => {
     await using f = fixture();
     f.native.offer({ formats: ["text/uri-list"] });

@@ -15,17 +15,15 @@ const ATOM_NAMES = [
   "UTF8_STRING",
   "text/plain;charset=utf-8",
   "text/plain",
+  "text/html",
+  "text/rtf",
+  "application/rtf",
   "image/png",
   "TIMESTAMP",
   "INCR",
   "SANDBOX_CLIPBOARD",
 ] as const;
-export const TEXT_TARGET_NAMES = [
-  "UTF8_STRING",
-  "text/plain;charset=utf-8",
-  "text/plain",
-] as const;
-type AtomName = (typeof ATOM_NAMES)[number];
+export type AtomName = (typeof ATOM_NAMES)[number];
 export type Atoms = Record<AtomName, number>;
 
 export async function intern(connection: SelectionConnection): Promise<Atoms> {

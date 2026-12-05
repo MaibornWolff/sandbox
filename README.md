@@ -49,7 +49,7 @@ Follow [runtime setup](docs/RUNTIMES.md) before installing one, especially on Wi
 
 ### 2. Install and configure Sandbox
 
-On macOS, install with Homebrew:
+On macOS or Linux with glibc, install with Homebrew:
 
 ```bash
 brew install maibornwolff/tap/sandbox

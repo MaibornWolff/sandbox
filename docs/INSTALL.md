@@ -1,7 +1,7 @@
 # Install a standalone release
 
 Standalone Sandbox needs a [container engine](RUNTIMES.md), but not Node.js or Bun.
-On macOS, you can also [install with Homebrew](../README.md#2-install-and-configure-sandbox).
+On macOS or Linux with glibc, you can also [install with Homebrew](../README.md#2-install-and-configure-sandbox).
 
 1. Download `SHA256SUMS` and the archive for your system from the latest [release](https://github.com/MaibornWolff/sandbox/releases/latest):
    - macOS: `darwin-arm64.zip` for Apple silicon or `darwin-x64.zip` for Intel.

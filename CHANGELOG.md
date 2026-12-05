@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Install Sandbox with `brew install maibornwolff/tap/sandbox` on macOS and Linux with glibc, on x86-64 or ARM64.
+
 ## [0.76.0] - 2026-12-04
 
 ### Added

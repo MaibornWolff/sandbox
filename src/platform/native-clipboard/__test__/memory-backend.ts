@@ -3,7 +3,7 @@ import type { NativeClipboardBackend } from "../types.js";
 export function createMemoryBackend() {
   let text = "initial text";
   let html = "";
-  let rtf = "";
+  let rtf: Uint8Array = Buffer.alloc(0);
   let image = "";
   let formats = ["UTF8_STRING"];
   const writes: string[] = [];
@@ -27,9 +27,9 @@ export function createMemoryBackend() {
       calls.push("html");
       return html;
     },
-    async getRtf() {
-      calls.push("rtf");
-      return rtf;
+    async getBuffer(format) {
+      calls.push(`buffer:${format}`);
+      return [...rtf];
     },
     async getImageBase64() {
       calls.push("image");
@@ -50,13 +50,13 @@ export function createMemoryBackend() {
       formats: string[];
       text?: string;
       html?: string;
-      rtf?: string;
+      rtf?: Uint8Array;
       image?: string;
     }) {
       formats = next.formats;
       text = next.text ?? "";
       html = next.html ?? "";
-      rtf = next.rtf ?? "";
+      rtf = next.rtf ?? Buffer.alloc(0);
       image = next.image ?? "";
     },
   };

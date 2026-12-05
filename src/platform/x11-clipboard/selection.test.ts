@@ -89,11 +89,15 @@ describe("native X11 selection protocol", () => {
       "text/html",
       "text/rtf",
       "application/rtf",
-      "text/richtext",
     ])
       expect(
         targets?.includes(Buffer.from([scope.fixture.atom(name), 0, 0, 0])),
       ).toBe(true);
+    expect(
+      targets?.includes(
+        Buffer.from([scope.fixture.atom("text/richtext"), 0, 0, 0]),
+      ),
+    ).toBe(false);
     expect(
       targets?.includes(
         Buffer.from([scope.fixture.atom("image/png"), 0, 0, 0]),

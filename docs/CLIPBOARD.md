@@ -49,7 +49,7 @@ The container clipboard offers these targets:
 | Host format | Container targets |
 | --- | --- |
 | HTML | `text/html` |
-| RTF | `text/rtf`, `application/rtf`, `text/richtext` |
+| RTF | `text/rtf`, `application/rtf` |
 | Plain text | `UTF8_STRING`, `text/plain;charset=utf-8`, `text/plain` |
 
 The host application decides which formats it copies.

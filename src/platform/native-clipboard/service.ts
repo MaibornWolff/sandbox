@@ -4,7 +4,7 @@ import {
   getPackageRootPath,
   isStandaloneInstallation,
 } from "#platform/filesystem/index.js";
-import { mapNativeFormats } from "./formats.js";
+import { mapNativeFormats, nativeRtfFormat } from "./formats.js";
 import {
   type NativeClipboardBackend,
   NativeClipboardError,
@@ -61,8 +61,11 @@ class InProcessNativeClipboard implements NativeClipboardService {
           return Buffer.from(await native.getText(), "utf8");
         case "text/html":
           return Buffer.from(await native.getHtml(), "utf8");
-        case "text/rtf":
-          return Buffer.from(await native.getRtf(), "utf8");
+        case "text/rtf": {
+          const name = nativeRtfFormat(this.platform);
+          if (!name) throw new NativeClipboardError("missing-format");
+          return Buffer.from(await native.getBuffer(name));
+        }
         case "image/png":
           return Buffer.from(await native.getImageBase64(), "base64");
       }

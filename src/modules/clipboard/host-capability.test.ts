@@ -105,7 +105,11 @@ describe("clipboard capabilities over the authenticated bridge", () => {
       const html = Buffer.from(
         `<h1>Title</h1><ul><li><a href="https://example.com"><b>Grüße</b></a></li></ul>${"<p>🦊</p>".repeat(20_000)}`,
       );
-      const rtf = Buffer.from("{\\rtf1\\ansi {\\b Title}\\par}");
+      const rtf = Buffer.from([
+        ...Buffer.from("{\\rtf1\\ansi\\ansicpg1252 {\\b Caf"),
+        0xe9,
+        ...Buffer.from("}\\par}"),
+      ]);
       expect(html.length).toBeGreaterThan(64 * 1024);
       native.replace(
         { format: "text/plain", data: text },

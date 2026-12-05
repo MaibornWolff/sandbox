@@ -18,7 +18,6 @@ const ATOM_NAMES = [
   "text/html",
   "text/rtf",
   "application/rtf",
-  "text/richtext",
   "image/png",
   "TIMESTAMP",
   "INCR",

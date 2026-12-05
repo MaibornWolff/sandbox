@@ -110,6 +110,8 @@ export function validateContent(
   data: Uint8Array,
 ): void {
   validateLength(format, data.byteLength);
+  // RTF can contain 8-bit code page text, so only its size is checked.
+  if (format === "text/rtf") return;
   if (format !== "image/png") {
     new TextDecoder("utf-8", { fatal: true }).decode(data);
     return;

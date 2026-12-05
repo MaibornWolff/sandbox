@@ -40,7 +40,7 @@ export interface X11ClipboardOptions {
 const FORMAT_TARGETS = {
   "text/plain": ["UTF8_STRING", "text/plain;charset=utf-8", "text/plain"],
   "text/html": ["text/html"],
-  "text/rtf": ["text/rtf", "application/rtf", "text/richtext"],
+  "text/rtf": ["text/rtf", "application/rtf"],
   "image/png": ["image/png"],
 } as const satisfies Record<X11ClipboardFormat, readonly AtomName[]>;
 /** Local copies publish one format, in this order of preference. */

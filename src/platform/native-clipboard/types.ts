@@ -68,7 +68,7 @@ export interface NativeClipboardBackend {
   getText(): Promise<string>;
   setText(text: string): Promise<void>;
   getHtml(): Promise<string>;
-  getRtf(): Promise<string>;
+  getBuffer(format: string): Promise<number[]>;
   getImageBase64(): Promise<string>;
   setImageBase64(image: string): Promise<void>;
 }

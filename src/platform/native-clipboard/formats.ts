@@ -17,17 +17,18 @@ const TEXT: Readonly<Record<string, readonly string[]>> = {
     "text/plain;charset=UTF-8",
   ],
 };
-// Lists only names that the backend getHtml and getRtf calls read. Other
-// rich text names would be offered to the container but fail on paste.
+// Lists only names that the backend getHtml call reads. Other HTML names
+// would be offered to the container but fail on paste.
 const HTML: Readonly<Record<string, readonly string[]>> = {
   darwin: ["public.html"],
   win32: ["HTML Format"],
   linux: ["text/html"],
 };
-const RTF: Readonly<Record<string, readonly string[]>> = {
-  darwin: ["public.rtf"],
-  win32: ["Rich Text Format"],
-  linux: ["text/rtf"],
+// RTF is read as raw bytes because it can contain 8-bit code page text.
+const RTF: Readonly<Record<string, string>> = {
+  darwin: "public.rtf",
+  win32: "Rich Text Format",
+  linux: "text/rtf",
 };
 const IMAGE: Readonly<Record<string, readonly string[]>> = {
   darwin: ["public.png", "public.tiff", "NSTIFFPboardType"],
@@ -44,9 +45,12 @@ export function mapNativeFormats(
     result.push("text/plain");
   if (formats.some((format) => HTML[platform]?.includes(format)))
     result.push("text/html");
-  if (formats.some((format) => RTF[platform]?.includes(format)))
-    result.push("text/rtf");
+  if (RTF[platform] && formats.includes(RTF[platform])) result.push("text/rtf");
   if (formats.some((format) => IMAGE[platform]?.includes(format)))
     result.push("image/png");
   return result;
+}
+
+export function nativeRtfFormat(platform: NodeJS.Platform): string | undefined {
+  return RTF[platform];
 }

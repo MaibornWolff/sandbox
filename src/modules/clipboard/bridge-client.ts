@@ -110,7 +110,6 @@ export function createClipboardBridgeClient(
           });
           if (
             !Array.isArray(response.formats) ||
-            response.formats.length > 2 ||
             !response.formats.every(isNativeClipboardFormat) ||
             new Set(response.formats).size !== response.formats.length
           )

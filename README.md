@@ -108,7 +108,7 @@ Later runs reuse cached images and compatible containers.
 - [File mounts](docs/MOUNTS.md): expose selected host paths or make the project read-only.
 - [Network access](docs/NETWORK-FIREWALL.md): allow services and inspect blocked requests.
 - [Agent authentication](docs/AUTHENTICATION.md): choose which credentials the agent can use.
-- [Clipboard access](docs/CLIPBOARD.md): copy text and images, or disable host access.
+- [Clipboard access](docs/CLIPBOARD.md): copy text, rich text, and images, or disable host access.
 - [Host commands](docs/HOST-COMMANDS.md): permit specific commands outside the container.
 
 ### Daily work

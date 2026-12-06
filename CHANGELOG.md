@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- Paste formatted text from the host into attached sessions.
+  Headings, bold text, links, and lists stay intact in container applications that read HTML or RTF.
+  Plain text stays available for other applications.
+  See [clipboard access](docs/CLIPBOARD.md#rich-text) for supported formats and platform limits.
+- Copy formatted text from attached sessions to the host.
+  A container copy that has only HTML or RTF, such as `xclip -selection clipboard -t text/html report.html`, now reaches the host with its formatting.
+  Copies that include plain text still reach the host as plain text.
+  See [clipboard access](docs/CLIPBOARD.md#rich-text) for the format order.
+
 ## [0.76.0] - 2026-12-04
 
 ### Added

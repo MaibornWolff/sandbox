@@ -13,7 +13,12 @@ export function createFileClipboard(
   const currentFormat = (): NativeClipboardFormat | undefined => {
     const path = join(directory, "format");
     const format = existsSync(path) ? readFileSync(path, "utf8").trim() : "";
-    if (format === "text/plain" || format === "image/png") return format;
+    if (
+      format === "text/plain" ||
+      format === "text/html" ||
+      format === "image/png"
+    )
+      return format;
   };
   return {
     async discover() {

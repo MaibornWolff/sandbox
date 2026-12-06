@@ -78,6 +78,23 @@ describe("native clipboard service", () => {
     expect((await f.service.read("text/plain")).toString()).toBe("Title");
   });
 
+  test("publishes HTML as UTF-8 and RTF as unchanged bytes", async () => {
+    await using f = fixture();
+    await f.service.publish({
+      format: "text/html",
+      data: Buffer.from("<p><b>Grüße</b></p>"),
+    });
+    expect(await f.service.discover()).toEqual(["text/html"]);
+    expect((await f.service.read("text/html")).toString()).toBe(
+      "<p><b>Grüße</b></p>",
+    );
+    // 0xE9 is "é" in a Windows code page and is not valid UTF-8.
+    const rtf = Buffer.from([...Buffer.from("{\\rtf1\\ansi Caf"), 0xe9, 0x7d]);
+    await f.service.publish({ format: "text/rtf", data: rtf });
+    expect(await f.service.discover()).toEqual(["text/rtf"]);
+    expect(await f.service.read("text/rtf")).toEqual(rtf);
+  });
+
   test("rejects rich text reads when the host offers only plain text", async () => {
     await using f = fixture();
     await expect(f.service.read("text/html")).rejects.toMatchObject({

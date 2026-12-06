@@ -81,10 +81,18 @@ class InProcessNativeClipboard implements NativeClipboardService {
     try {
       await this.run(options, async (native) => {
         started = true;
-        if (item.format === "text/plain") {
-          await native.setText(data.toString("utf8"));
-        } else {
-          await native.setImageBase64(data.toString("base64"));
+        switch (item.format) {
+          case "text/plain":
+            return native.setText(data.toString("utf8"));
+          case "text/html":
+            return native.setHtml(data.toString("utf8"));
+          case "text/rtf": {
+            const name = nativeRtfFormat(this.platform);
+            if (!name) throw new NativeClipboardError("backend-failure");
+            return native.setBuffer(name, [...data]);
+          }
+          case "image/png":
+            return native.setImageBase64(data.toString("base64"));
         }
       });
     } catch (error) {

@@ -55,10 +55,25 @@ The container clipboard offers these targets:
 The host application decides which formats it copies.
 Plain text is available inside the container only when the host copy includes it.
 
-Copies made inside the container reach the host as plain text.
-Sandbox prefers plain text because the native host clipboard can hold only one format per write.
-Writing only HTML or RTF would leave terminals and other plain-text applications with nothing to paste.
-After a container copy, other container applications also paste plain text.
+To copy rich text from the container to the host, copy only HTML or only RTF:
+
+```bash
+xclip -selection clipboard -t text/html report.html
+xclip -selection clipboard -t text/rtf report.rtf
+```
+
+The native host clipboard can hold only one format per write.
+A container copy reaches the host in the first available format from this list:
+
+1. PNG image.
+2. Plain text.
+3. HTML.
+4. RTF.
+
+A copy that includes plain text reaches the host as plain text, without its formatting.
+A copy that has only HTML or RTF reaches the host without plain text.
+Terminals and other plain-text applications then have nothing to paste.
+After a container copy, other container applications paste the same single format.
 
 Sandbox uses a private container X11 display.
 You do not need [XQuartz](https://www.xquartz.org/) or a Windows X server.

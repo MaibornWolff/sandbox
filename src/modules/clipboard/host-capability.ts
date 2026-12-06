@@ -6,7 +6,6 @@ import {
 import { getLogger } from "#platform/logging/index.js";
 import {
   isNativeClipboardFormat,
-  isNativePublishFormat,
   NativeClipboardError,
   type NativeClipboardService,
 } from "#platform/native-clipboard/index.js";
@@ -156,7 +155,7 @@ async function receivePublish(options: {
   const { request, id } = first;
   expectControl(request, "publish", id, ["format", "bytes", "generation"]);
   const { format, generation } = request;
-  if (!isNativePublishFormat(format) || !supersession.isNewer(generation))
+  if (!isNativeClipboardFormat(format) || !supersession.isNewer(generation))
     throw protocolError();
   validateLength(format, request.bytes);
   using copy = supersession.begin(generation, connection, options.signal);

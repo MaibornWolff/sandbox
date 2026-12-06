@@ -27,9 +27,20 @@ export function createMemoryBackend() {
       calls.push("html");
       return html;
     },
+    async setHtml(value) {
+      calls.push("setHtml");
+      writes.push(value);
+      html = value;
+      formats = ["text/html"];
+    },
     async getBuffer(format) {
       calls.push(`buffer:${format}`);
       return [...rtf];
+    },
+    async setBuffer(format, value) {
+      calls.push(`setBuffer:${format}`);
+      rtf = Buffer.from(value);
+      formats = [format];
     },
     async getImageBase64() {
       calls.push("image");

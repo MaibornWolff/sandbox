@@ -3,7 +3,6 @@ import { openHostBridgeConnection } from "#modules/host-bridge/index.js";
 import {
   isNativeClipboardFormat,
   type NativeClipboardFormat,
-  type NativePublishFormat,
 } from "#platform/native-clipboard/index.js";
 import type {
   WebSocketConnection,
@@ -147,7 +146,7 @@ export function createClipboardBridgeClient(
     },
     publish(
       item: {
-        readonly format: NativePublishFormat;
+        readonly format: NativeClipboardFormat;
         readonly data: Uint8Array;
         readonly generation: number;
       },

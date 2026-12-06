@@ -155,6 +155,24 @@ describe("native X11 selection protocol", () => {
     expect(scope.fixture.owner).toBe(scope.fixture.proxy);
   });
 
+  test("publishes a local rich text copy that has no plain text", async () => {
+    await using scope = await setup();
+    scope.fixture.offer({ "text/html": Buffer.from("<b>local</b>") });
+    await settle();
+    scope.fixture.offer({ "application/rtf": Buffer.from("{\\rtf1 local}") });
+    await settle();
+    expect(scope.publications).toEqual([
+      { format: "text/html", data: Buffer.from("<b>local</b>"), generation: 1 },
+      {
+        format: "text/rtf",
+        data: Buffer.from("{\\rtf1 local}"),
+        generation: 2,
+      },
+    ]);
+    expect(scope.fixture.owner).toBe(scope.fixture.proxy);
+    expect(scope.errors).toEqual([]);
+  });
+
   test("retains source ownership if publication fails", async () => {
     await using scope = await setup({
       publish: async () => {

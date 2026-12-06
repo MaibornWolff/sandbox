@@ -128,20 +128,35 @@ describe("clipboard capabilities over the authenticated bridge", () => {
       );
     }));
 
-  test("rejects rich text publication so the host keeps a plain-text copy", () =>
-    withClipboard(async ({ native, connect }) => {
+  test("publishes rich text and rejects unsupported formats", () =>
+    withClipboard(async ({ native, client, connect, signal }) => {
+      const html = Buffer.from("<h1>Title</h1><p><b>Grüße</b></p>");
+      // 0xE9 is "é" in a Windows code page and is not valid UTF-8.
+      const rtf = Buffer.from([...Buffer.from("{\\rtf1 Caf"), 0xe9, 0x7d]);
+      await client.publish(
+        { format: "text/html", data: html, generation: 1 },
+        signal,
+      );
+      await client.publish(
+        { format: "text/rtf", data: rtf, generation: 2 },
+        signal,
+      );
+      expect(native.publications).toEqual([
+        { format: "text/html", data: html },
+        { format: "text/rtf", data: rtf },
+      ]);
       await using connection = await connect();
       await connection.sendText(
         JSON.stringify({
           type: "publish",
           id: 1,
-          format: "text/html",
+          format: "text/uri-list",
           bytes: 4,
-          generation: 1,
+          generation: 3,
         }),
       );
       await connection.closed;
-      expect(native.publications).toHaveLength(0);
+      expect(native.publications).toHaveLength(2);
     }));
 
   test("publishes complete binary snapshots exactly once and rejects replayed generations", () =>

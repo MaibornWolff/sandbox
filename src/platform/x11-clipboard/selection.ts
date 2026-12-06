@@ -22,7 +22,6 @@ import {
 
 const FORMATS = ["text/plain", "text/html", "text/rtf", "image/png"] as const;
 type X11ClipboardFormat = (typeof FORMATS)[number];
-type X11PublishFormat = Extract<X11ClipboardFormat, "text/plain" | "image/png">;
 export interface X11ClipboardOptions {
   discover(signal: AbortSignal): Promise<readonly X11ClipboardFormat[]>;
   read(
@@ -30,7 +29,7 @@ export interface X11ClipboardOptions {
     signal: AbortSignal,
   ): Promise<Uint8Array | undefined>;
   publish(
-    item: { format: X11PublishFormat; data: Uint8Array; generation: number },
+    item: { format: X11ClipboardFormat; data: Uint8Array; generation: number },
     signal: AbortSignal,
   ): Promise<void>;
   onError(error: Error): void;
@@ -43,10 +42,16 @@ const FORMAT_TARGETS = {
   "text/rtf": ["text/rtf", "application/rtf"],
   "image/png": ["image/png"],
 } as const satisfies Record<X11ClipboardFormat, readonly AtomName[]>;
-/** Local copies publish one format, in this order of preference. */
-const PUBLISH_FORMATS: readonly X11PublishFormat[] = [
+/**
+ * Local copies publish one format, in this order of preference. The host
+ * clipboard holds one format per write, so rich text is published only when
+ * the copy has no plain text for terminals to paste.
+ */
+const PUBLISH_FORMATS: readonly X11ClipboardFormat[] = [
   "image/png",
   "text/plain",
+  "text/html",
+  "text/rtf",
 ];
 const MAX_ACTIVE_REQUESTS = 4;
 const TRANSFER_CODES = new Set([

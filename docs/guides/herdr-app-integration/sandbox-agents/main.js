@@ -127,6 +127,17 @@ function readLocalJson(key, fallback) {
   }
 }
 
+function verifiedSandboxAddresses(native) {
+  const guestTerminals = native?.workers ?? [];
+  const verifiedSandboxPanes = [...(native?.aliases.values() ?? [])].filter(
+    (claim) => claim.root,
+  );
+  return new Set([
+    ...guestTerminals.map((terminal) => terminal.address),
+    ...verifiedSandboxPanes.map((claim) => claim.terminal.address),
+  ]);
+}
+
 function mergeSandboxAliases(rawAgents, native) {
   const list = rawAgents.filter((agent) => !native?.ownsAddress(agent.address));
   for (const claim of native?.aliases.values() ?? []) {
@@ -416,7 +427,18 @@ export default class Agents extends View {
           .text_color(on ? t.foreground : t.muted)
           .child(k.name || k.template || k.program?.name || k.address),
       )
+      .when(this.sandboxed.has(k.address), (el) =>
+        el.child(this.sandboxBadge(k.address).mr(6)),
+      )
       .child(this.status(t, { status: st }, compact));
+  }
+
+  sandboxBadge(address) {
+    return div()
+      .id(`sandbox-${address}`)
+      .flex_none()
+      .tooltip("Runs in Sandbox")
+      .child(image("mods/sandbox-agents/sandbox.svg").w(13).h(16));
   }
 
   status(t, a, compact = false) {
@@ -632,6 +654,9 @@ export default class Agents extends View {
             ),
           ),
       )
+      .when(this.sandboxed.has(a.address), (el) =>
+        el.child(this.sandboxBadge(a.address)),
+      )
       .when(Boolean(machine), (el) =>
         el.child(div().text_size(10).text_color(t.dim).child(machine)),
       )
@@ -734,6 +759,7 @@ export default class Agents extends View {
     const snapshot = terminalSnapshot();
     this.refreshPeers(cx);
     const native = this.peers?.view(snapshot);
+    this.sandboxed = verifiedSandboxAddresses(native);
     const all = native?.terminals ?? snapshot.terminals;
     const collapsed = narrow();
     const sort = sortOf();

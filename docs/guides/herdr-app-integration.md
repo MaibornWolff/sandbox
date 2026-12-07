@@ -76,11 +76,13 @@ This guide ships working reference files under [`docs/guides/herdr-app-integrati
 ```text
 docs/guides/herdr-app-integration/
 ├── agents-sidebar.png              # Example Agents sidebar view
+├── sandbox-badge.png               # Example Sandbox logo on verified rows
 ├── sandbox-hc-session              # Guest session wrapper and cleanup hook (Python 3 stdlib)
 └── sandbox-agents/                 # Minimal Herdr App Agents sidebar mod
     ├── mod.json
     ├── main.js
-    └── sandbox-peers.js            # Multi-runtime peer discovery (Podman, Docker, Apple container)
+    ├── sandbox-peers.js            # Multi-runtime peer discovery (Podman, Docker, Apple container)
+    └── sandbox.svg                 # Sandbox logo for verified Sandbox rows in the Agents sidebar
 ```
 
 These files are working references for a standard setup.
@@ -182,6 +184,12 @@ If a coding agent is configuring this guide for you, have it add a concrete `hc 
 Part 2 connects Herdr App on the host to each Sandbox session's guest `hc` core so guest subagents and background jobs appear nested under their Sandbox pane in the Agents sidebar.
 Clicking a nested guest terminal opens it with `terminal.peek`.
 
+The Sandbox logo marks rows that run inside a verified Sandbox session.
+In the example below, the first row is a coding agent outside Sandbox, so it and its nested terminal have no logo.
+The second row is the same project inside Sandbox, so it and its nested guest terminal show the logo.
+
+![Agents sidebar with no logo on a session outside Sandbox and the Sandbox logo on a Sandbox session and its nested guest terminal](herdr-app-integration/sandbox-badge.png)
+
 Herdr App overwrites its shipped mods and layouts on start.
 Always install custom mods under a new name and clone a layout before editing it.
 
@@ -189,7 +197,8 @@ Always install custom mods under a new name and clone a layout before editing it
 
 Copy the [`sandbox-agents/`](herdr-app-integration/sandbox-agents/) directory to `~/.config/herdr-app/mods/sandbox-agents/`.
 
-If you already maintain a custom `agents` mod, copy only [`sandbox-peers.js`](herdr-app-integration/sandbox-agents/sandbox-peers.js) into your mod folder and wire `SandboxPeers` into your existing `init`, `close`, and `render` methods using [`sandbox-agents/main.js`](herdr-app-integration/sandbox-agents/main.js) as a reference.
+If you already maintain a custom `agents` mod, copy only [`sandbox-peers.js`](herdr-app-integration/sandbox-agents/sandbox-peers.js) and [`sandbox.svg`](herdr-app-integration/sandbox-agents/sandbox.svg) into your mod folder and wire `SandboxPeers` into your existing `init`, `close`, `render`, `agentRow`, and `subRow` methods using [`sandbox-agents/main.js`](herdr-app-integration/sandbox-agents/main.js) as a reference.
+In `sandboxBadge`, change the `mods/sandbox-agents/sandbox.svg` image path to your mod folder name.
 
 ### 2. Clone a layout and point it at `sandbox-agents`
 
@@ -230,7 +239,8 @@ Verify that `herdr-app check` passes with no errors and that `~/.config/herdr-ap
 hc run --bg --name demo-worker -- sleep 60
 ```
 
-3. Verify that `demo-worker` appears nested under the Sandbox pane in the Agents sidebar and that clicking it previews the guest terminal.
+3. Verify that `demo-worker` appears nested under the Sandbox pane in the Agents sidebar, that the Sandbox pane and `demo-worker` both show the Sandbox logo, and that clicking `demo-worker` previews the guest terminal.
+   The logo appears only after Herdr App verifies the Sandbox session.
 4. Exit the Sandbox session and verify that the temporary peer (`hc machine ls`) disappears automatically within a few seconds.
 
 ## Runtime notes

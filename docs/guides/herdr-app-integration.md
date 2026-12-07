@@ -144,6 +144,9 @@ sandbox build --user
 
 To update `hc` later, run `sandbox upgrade --user`.
 
+If you installed an earlier copy of [`sandbox-hc-session`](herdr-app-integration/sandbox-hc-session), replace it in `{config}/docker/`, rebuild the user image, and start a new session.
+Starting the guest core explicitly keeps the Sandbox proxy environment on `hc` 0.1.23 and later.
+
 ### 5. Verify Part 1
 
 Start an interactive Sandbox session from any project directory and run:
@@ -154,6 +157,14 @@ hc ls
 ```
 
 Verify that `hc ls` shows the current root terminal and that `$HC_SOCKET` points to `/tmp/shc-<session-uuid>/core.sock`.
+
+If the Sandbox proxy is enabled, check that a child terminal also gets the proxy setting:
+
+```bash
+hc run -- /bin/sh -c 'test -n "$HTTPS_PROXY" && printf "HTTPS_PROXY is set\n"'
+```
+
+The command must print `HTTPS_PROXY is set` without printing the proxy value.
 Exit the session and confirm the shell returns cleanly with the command's exit code.
 
 ### 6. Instruct your coding agents

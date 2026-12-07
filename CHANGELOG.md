@@ -6,6 +6,11 @@
 
 - Install Sandbox with `brew install maibornwolff/tap/sandbox` on macOS and Linux with glibc, on x86-64 or ARM64.
 
+### Fixed
+
+- The [Herdr App integration wrapper](docs/guides/herdr-app-integration.md#4-rebuild-your-user-image) keeps Sandbox proxy settings for subagents on `hc` 0.1.23 and later.
+  If you copied the wrapper before this fix, replace your copy, rebuild your user image, and start a new Sandbox session.
+
 ## [0.76.0] - 2026-12-04
 
 ### Added

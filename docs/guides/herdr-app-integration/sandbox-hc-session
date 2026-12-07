@@ -200,6 +200,8 @@ def run(directory, env, session, argv):
     try:
         set_termination_handler(end_session)
         create_state(directory, env)
+        # Implicit startup can drop the environment that Sandbox provides.
+        hc_json(env, "server", "start")
         # hc treats some single arguments as shell lines. Exec the literal argv instead.
         result = hc_json(
             env,

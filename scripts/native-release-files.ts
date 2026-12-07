@@ -87,20 +87,28 @@ function renderFormula(
   archives: readonly VerifiedArchive[],
   baseUrl: URL,
 ): string {
-  const declarations = archives
-    .filter(({ target }) => target.platform === "darwin")
-    .map(
-      ({ target, name, manifest }) =>
-        `  on_${target.arch === "arm64" ? "arm" : "intel"} do\n    url "${new URL(name, baseUrl).href}"\n    sha256 "${manifest.sha256}"\n  end`,
-    );
+  const platforms = [
+    { platform: "darwin", block: "macos" },
+    { platform: "linux", block: "linux" },
+  ];
+  const declarations = platforms.flatMap(({ platform, block }) => {
+    const downloads = archives
+      .filter(({ target }) => target.platform === platform)
+      .map(
+        ({ target, name, manifest }) =>
+          `    on_${target.arch === "arm64" ? "arm" : "intel"} do\n      url "${new URL(name, baseUrl).href}"\n      sha256 "${manifest.sha256}"\n    end`,
+      );
+    return downloads.length > 0
+      ? [`  on_${block} do\n${downloads.join("\n\n")}\n  end`]
+      : [];
+  });
   if (declarations.length === 0)
-    throw new Error("Missing macOS archive for Homebrew");
+    throw new Error("Missing macOS or Linux archive for Homebrew");
   return `class Sandbox < Formula
   desc "Container sandbox CLI for coding agents"
   homepage "https://github.com/MaibornWolff/sandbox"
   version "${version}"
   license "BSD-3-Clause"
-  depends_on :macos
 
 ${declarations.join("\n\n")}
 

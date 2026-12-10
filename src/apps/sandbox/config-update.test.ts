@@ -302,7 +302,9 @@ describe("sandbox config update", () => {
     expect(app.workspace.projectFileExists(".sandbox/docker/Dockerfile")).toBe(
       false,
     );
-    app.project.writeConfig(`${config}\n# Local change\n`);
+    expect(config).toContain("# Base network policy: restricted");
+    const configWithLocalChange = `${config}\n# Local change\n`;
+    app.project.writeConfig(configWithLocalChange);
 
     const update = app.cli.run("config", "update", "--project");
     await openDiffActions(app, "config.toml");
@@ -312,7 +314,9 @@ describe("sandbox config update", () => {
     expect(result).toMatchObject({ exitCode: 0, stderr: "" });
     expect(result.stdout).toContain("Cancelled.");
     expect(result.stdout).not.toContain("Choose a network default:");
-    expect(config).toContain("# Base network policy: restricted");
+    expect(app.workspace.readProjectFile(".sandbox/config.toml")).toBe(
+      configWithLocalChange,
+    );
   });
 
   test("retains a change to Restricted when keeping the project image", async () => {

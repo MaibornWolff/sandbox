@@ -327,6 +327,34 @@ describe("file-definitions", () => {
       }
     });
 
+    it.each([
+      ["user", getUserFileDefinitions],
+      ["project", getProjectFileDefinitions],
+    ] as const)(
+      "offers opt-in Gradle Wrapper hosts in the Restricted %s config",
+      (_, definitions) => {
+        const [restricted] = definitions("restricted");
+        const [balanced] = definitions("balanced");
+        if (!restricted || !balanced) {
+          throw new Error("Missing config definition");
+        }
+        const gradle = { toolIds: ["java", "gradle"] };
+        const withGradle = restricted.getTemplate(gradle);
+        const withoutGradle = restricted.getTemplate({ toolIds: ["java"] });
+        const balancedWithGradle = balanced.getTemplate(gradle);
+
+        for (const host of [
+          "github.com:443",
+          "release-assets.githubusercontent.com:443",
+        ]) {
+          const option = `  # "${host}",`;
+          expect(withGradle).toContain(option);
+          expect(withoutGradle).not.toContain(option);
+          expect(balancedWithGradle).not.toContain(option);
+        }
+      },
+    );
+
     it("allows Gradle plugins only with Gradle selected in Balanced", () => {
       const selected = domains("balanced", ["java", "gradle"]);
       const withoutGradle = domains("balanced", ["java", "maven"]);

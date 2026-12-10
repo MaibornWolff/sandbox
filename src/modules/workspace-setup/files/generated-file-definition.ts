@@ -45,12 +45,32 @@ export interface FileDefinition {
   getTemplate: (choices: TemplateChoices) => string;
 }
 
+function formatGradleWrapperNetworkNote(
+  policy: NetworkPolicy,
+  toolIds: readonly string[],
+): string {
+  if (policy === "restricted" && toolIds.includes("gradle")) {
+    return [
+      "  # If the Gradle Wrapper fails to download its distribution, this is likely caused by missing GitHub network access.",
+      "  # Uncomment to following lines to allow accees. Note that this allows access to these hosts for all processes in the sandbox.",
+      '  # "github.com:443",',
+      '  # "release-assets.githubusercontent.com:443",',
+    ].join("\n");
+  }
+  return "";
+}
+
 function networkTemplate(
   template: string,
   policy: NetworkPolicy,
   toolIds: readonly string[],
 ): string {
-  const rules = formatNetworkRules(policy, toolIds);
+  const rules = [
+    formatNetworkRules(policy, toolIds),
+    formatGradleWrapperNetworkNote(policy, toolIds),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   return template
     .replace("# {{network_policy}}", `# Base network policy: ${policy}`)
     .replace(/^ {2}# \{\{network_rules\}\}\r?\n/m, () =>

@@ -51,7 +51,12 @@ There is no general UDP permission, managed proxy, SSH proxy configuration or pe
   Nested clients may not trust the VM certificate authority.
   Keep certificate verification enabled.
 - **`--full-network`:** This bypasses the allowlist and TLS inspection, including for host and private destinations.
-  DNS rebinding protection remains enabled in all modes.
+
+By default, allowed domains can resolve to private IP addresses, so you can access services on a VPN.
+An allowed domain can also redirect traffic to an internal service on an allowed port by changing its DNS records.
+To block private and reserved DNS answers, set `dns_rebind_protection = true` under `[runtimes.microsandbox]` in your user configuration and start a new VM.
+This protection also applies with `--full-network` and can prevent access to VPN services.
+It does not block direct connections to IP addresses that the network policy permits.
 
 Published ports are independent of outbound rules.
 Set fixed, nonzero ports before startup, for example `ports = ["127.0.0.1:8080:80"]` at the top level of `config.toml`.

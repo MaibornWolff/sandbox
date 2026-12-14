@@ -253,6 +253,7 @@ mounts = [
 # memory = "4G"  # M and G mean MiB and GiB
 # root_disk = "4G"
 # net_strict = false  # true inspects HTTPS and can break SSH and TLS clients
+# dns_rebind_protection = false  # true blocks private DNS answers and can block VPN services
 # guest_root = false  # true grants passwordless sudo to scripts and hooks too
 # nested_virtualization = false  # true exposes /dev/kvm on supported hosts without granting sudo
 # Select Docker and Podman in sandbox init. Both run rootless by default.

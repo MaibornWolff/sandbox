@@ -146,7 +146,7 @@ describe("resolveRuntime", () => {
           resources: {},
           security: { capabilities: [], nestedContainerRuntime: false },
           vm: {
-            network: { mode: "dns-sni", allow: [] },
+            network: { mode: "dns-sni", dnsRebindProtection: false, allow: [] },
             cpus: 1,
             memoryBytes: 1024 ** 3,
             rootDiskBytes: 1024 ** 3,

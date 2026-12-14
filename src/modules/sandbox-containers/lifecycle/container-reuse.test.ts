@@ -66,7 +66,7 @@ function vmSpec(kinds: SandboxVmSpec["engines"]["kinds"]) {
       cpus: 1,
       memoryBytes: 2 ** 30,
       rootDiskBytes: 2 ** 31,
-      network: { mode: "dns-sni", allow: [] },
+      network: { mode: "dns-sni", dnsRebindProtection: false, allow: [] },
       guestRoot: false,
       nestedVirtualization: false,
       engines: {
@@ -195,7 +195,12 @@ describe("container reuse", () => {
       { ports: [{ instancePort: 80, hostPort: 8080, protocol: "tcp" }] },
       { labels: { ...active.labels, "sandbox.project-dir": "/other" } },
       { image: { ...spec.image, digest: "changed" } },
-      { vm: { ...active.vm, network: { mode: "full" } } },
+      {
+        vm: {
+          ...active.vm,
+          network: { mode: "full", dnsRebindProtection: false },
+        },
+      },
       { vm: { ...active.vm, guestRoot: true } },
       { vm: { ...active.vm, nestedVirtualization: true } },
       { vm: { ...active.vm, hostEndpoints: [] } },

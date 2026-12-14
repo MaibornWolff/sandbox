@@ -21,7 +21,7 @@ import { networkPolicy, verifyNetwork } from "./policy.js";
 import { canonicalVm, diskName, lock, MiB } from "./storage.js";
 
 const vm: SandboxVmSpec = {
-  network: { mode: "dns-sni", allow: [] },
+  network: { mode: "dns-sni", dnsRebindProtection: true, allow: [] },
   memoryBytes: 256 * MiB,
   rootDiskBytes: 256 * MiB,
   cpus: 1,
@@ -81,6 +81,7 @@ test("requires isolated VM settings, a verified local reference and non-overlapp
 test("only grants TCP for explicit destinations and rejects ambiguous strict ports", () => {
   const policy = networkPolicy({
     mode: "dns-sni",
+    dnsRebindProtection: true,
     allow: [
       { kind: "domain", host: "a.test", ports: [80, 443] },
       { kind: "suffix", host: "b.test", ports: "*" },
@@ -110,6 +111,7 @@ test("only grants TCP for explicit destinations and rejects ambiguous strict por
   expect(() =>
     networkPolicy({
       mode: "strict",
+      dnsRebindProtection: true,
       interceptedPorts: [443],
       allow: [{ kind: "domain", host: "a.test", ports: [22] }],
     }),
@@ -117,6 +119,7 @@ test("only grants TCP for explicit destinations and rejects ambiguous strict por
   expect(() =>
     networkPolicy({
       mode: "dns-sni",
+      dnsRebindProtection: true,
       allow: [{ kind: "domain", host: "a.test", ports: [] }],
     }),
   ).toThrow("TCP");
@@ -355,6 +358,7 @@ describe("active inspection", () => {
   test("requires explicit active QUIC blocking for strict TLS interception", () => {
     const strict = {
       mode: "strict",
+      dnsRebindProtection: true,
       interceptedPorts: [443],
       allow: [],
     } as const;

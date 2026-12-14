@@ -55,7 +55,7 @@ function hash(
 describe("computeContainerHash", () => {
   test("normalizes the guest engine set but separates engine modes, policy, trust, VM sizes and imports", () => {
     const vm: SandboxVmSpec = {
-      network: { mode: "dns-sni", allow: [] },
+      network: { mode: "dns-sni", dnsRebindProtection: false, allow: [] },
       cpus: 2,
       memoryBytes: 2 ** 30,
       rootDiskBytes: 2 ** 31,
@@ -97,9 +97,15 @@ describe("computeContainerHash", () => {
       vmHash({ rootDiskBytes: 2 ** 32 }),
       vmHash({ guestRoot: false }),
       vmHash({ nestedVirtualization: true }),
-      vmHash({ network: { mode: "full" } }),
+      vmHash({ network: { ...vm.network, dnsRebindProtection: true } }),
+      vmHash({ network: { mode: "full", dnsRebindProtection: false } }),
       vmHash({
-        network: { mode: "strict", allow: [], interceptedPorts: [443] },
+        network: {
+          mode: "strict",
+          dnsRebindProtection: false,
+          allow: [],
+          interceptedPorts: [443],
+        },
       }),
       hash(
         createSpec({ vm, image: { reference: "new", digest: "sha256:image" } }),

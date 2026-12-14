@@ -80,7 +80,7 @@ for n in $(seq 1 30); do sleep 1; done
           persistent: false,
           diskBytes: size,
         },
-        network: { mode: "dns-sni", allow: [] },
+        network: { mode: "dns-sni", dnsRebindProtection: false, allow: [] },
         hostEndpoints: [],
       },
     } as const;

@@ -98,7 +98,7 @@ export function configureNetwork(
     n = n
       .enabled(true)
       .strict(policy.mode === "strict")
-      .dns((d) => d.rebindProtection(true))
+      .dns((d) => d.rebindProtection(policy.dnsRebindProtection))
       .policy(rules);
     if (policy.mode === "strict")
       n = n.tls((t) =>
@@ -159,7 +159,11 @@ export function verifyNetwork(
       nat64_prefixes: ["64:ff9b::/96"],
       secrets: { secrets: [], violation_action: "block-and-log" },
       http: { deny_response: true, deny_response_format: "json" },
-      dns: { nameservers: [], query_timeout_ms: 5000, rebind_protection: true },
+      dns: {
+        nameservers: [],
+        query_timeout_ms: 5000,
+        rebind_protection: policy.dnsRebindProtection,
+      },
       tls: {
         enabled: strict,
         verify_upstream: true,

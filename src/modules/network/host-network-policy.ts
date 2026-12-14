@@ -38,8 +38,9 @@ function validateRule(rule: AllowedNetwork, strict: boolean): void {
 }
 
 export function compileHostNetworkPolicy(config: Config): SandboxNetworkPolicy {
-  if (config.fullNetwork) return { mode: "full" };
-  const strict = config.runtimes.microsandbox.netStrict;
+  const { netStrict: strict, dnsRebindProtection } =
+    config.runtimes.microsandbox;
+  if (config.fullNetwork) return { mode: "full", dnsRebindProtection };
   for (const rule of config.allowNetwork) validateRule(rule, strict);
   const allow = deduplicateAllowedNetworks(config.allowNetwork).map(
     ({ host, wildcard, ports }) => ({
@@ -53,6 +54,6 @@ export function compileHostNetworkPolicy(config: Config): SandboxNetworkPolicy {
     }),
   );
   return strict
-    ? { mode: "strict", interceptedPorts: [443], allow }
-    : { mode: "dns-sni", allow };
+    ? { mode: "strict", interceptedPorts: [443], allow, dnsRebindProtection }
+    : { mode: "dns-sni", allow, dnsRebindProtection };
 }

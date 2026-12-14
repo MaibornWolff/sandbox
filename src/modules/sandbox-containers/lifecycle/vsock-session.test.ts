@@ -45,7 +45,7 @@ function instance() {
     labels: {},
     vm: {
       hostEndpoints,
-      network: { mode: "dns-sni", allow: [] },
+      network: { mode: "dns-sni", dnsRebindProtection: false, allow: [] },
       cpus: 1,
       memoryBytes: 1,
       rootDiskBytes: 1,

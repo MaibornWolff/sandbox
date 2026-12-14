@@ -27,6 +27,7 @@ describe("sandbox doctor", () => {
     );
     const result = await app.cli.run("doctor");
     expect(result.stdout).toContain("Unset MSB_PATH");
+    expect(result.stdout).toContain("DNS rebinding protection: disabled");
     expect(result.stdout).toContain(
       "Host network enforcement: strict (TLS inspection)",
     );

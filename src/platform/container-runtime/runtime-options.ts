@@ -22,6 +22,7 @@ export interface MicrosandboxOptions {
   readonly memoryBytes: number;
   readonly rootDiskBytes: number;
   readonly netStrict: boolean;
+  readonly dnsRebindProtection: boolean;
   readonly guestRoot: boolean;
   readonly nestedVirtualization: boolean;
   readonly containerEngines: readonly SandboxContainerEngine[];
@@ -42,6 +43,7 @@ export const DEFAULT_CONTAINER_RUNTIME_OPTIONS: ContainerRuntimeOptions = {
     memoryBytes: 4 * 1024 ** 3,
     rootDiskBytes: 4 * 1024 ** 3,
     netStrict: false,
+    dnsRebindProtection: false,
     guestRoot: false,
     nestedVirtualization: false,
     containerEngines: [],

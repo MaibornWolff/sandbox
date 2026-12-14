@@ -103,7 +103,8 @@ It defaults to `false`, independently of `guest_root`.
 A trusted project can lower CPU, memory and disk limits.
 It cannot change the builder, the guest engines or their modes.
 Only the user can grant passwordless sudo, enable nested virtualization or permit engine persistence.
-A project cannot turn off user-required inspection or enable unrestricted networking against user settings.
+A project cannot turn off TLS inspection or DNS rebinding protection that you enable in your user configuration.
+It cannot enable unrestricted networking against your settings.
 Review project `allow_network` entries separately because they still add destinations.
 
 ### Lists

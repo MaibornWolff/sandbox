@@ -186,7 +186,7 @@ interface SandboxTcpPermission {
   readonly ports: readonly number[] | "*";
 }
 
-export type SandboxNetworkPolicy =
+export type SandboxNetworkPolicy = { readonly dnsRebindProtection: boolean } & (
   | { readonly mode: "full" }
   | {
       readonly mode: "dns-sni";
@@ -196,7 +196,8 @@ export type SandboxNetworkPolicy =
       readonly mode: "strict";
       readonly interceptedPorts: readonly [443];
       readonly allow: readonly SandboxTcpPermission[];
-    };
+    }
+);
 
 export interface SandboxVmSpec {
   readonly network: SandboxNetworkPolicy;

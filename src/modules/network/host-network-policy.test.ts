@@ -27,6 +27,7 @@ describe("host network policy", () => {
       ]),
     ).toEqual({
       mode: "dns-sni",
+      dnsRebindProtection: false,
       allow: [
         { kind: "suffix", host: "example.com", ports: [80, 443] },
         { kind: "domain", host: "example.com", ports: [22] },
@@ -44,10 +45,28 @@ describe("host network policy", () => {
     });
     expect(compileHostNetworkPolicy(config)).toEqual({
       mode: "dns-sni",
+      dnsRebindProtection: false,
       allow: [],
     });
     config.fullNetwork = true;
-    expect(compileHostNetworkPolicy(config)).toEqual({ mode: "full" });
+    expect(compileHostNetworkPolicy(config)).toEqual({
+      mode: "full",
+      dnsRebindProtection: false,
+    });
+  });
+
+  test("keeps opt-in DNS protection with or without the allowlist", () => {
+    const config = createConfigFromDefaults("microsandbox", {
+      allowNetwork: [],
+    });
+    config.runtimes.microsandbox = {
+      ...config.runtimes.microsandbox,
+      dnsRebindProtection: true,
+    };
+    for (const fullNetwork of [false, true]) {
+      config.fullNetwork = fullNetwork;
+      expect(compileHostNetworkPolicy(config).dnsRebindProtection).toBe(true);
+    }
   });
 
   test("strict intercepts only HTTPS and keeps explicit grants", () => {
@@ -58,6 +77,7 @@ describe("host network policy", () => {
       ),
     ).toEqual({
       mode: "strict",
+      dnsRebindProtection: false,
       interceptedPorts: [443],
       allow: [{ kind: "suffix", host: "example.org", ports: [80, 443] }],
     });

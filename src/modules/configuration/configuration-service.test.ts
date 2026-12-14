@@ -211,6 +211,7 @@ describe("configuration service", () => {
 [runtimes.microsandbox]
 builder = "vm"
 guest_root = true
+dns_rebind_protection = true
 nested_virtualization = true
 container_engine_disk = "8G"
 container_engine_persist = true
@@ -222,6 +223,7 @@ memory = "3072M"
       );
       expect(user.options.microsandbox).toMatchObject({
         builder: "vm",
+        dnsRebindProtection: true,
         guestRoot: true,
         nestedVirtualization: true,
         containerEngines: expected,
@@ -254,6 +256,7 @@ memory = "3072M"
     "cpus = 0",
     "cpus = 2.5",
     'nested_virtualization = "true"',
+    'dns_rebind_protection = "false"',
     'memory = "0G"',
     'memory = "1.5G"',
     'root_disk = "-1G"',
@@ -298,12 +301,13 @@ memory = "3072M"
       "guest_root = true",
       "nested_virtualization = true",
       "net_strict = false",
+      "dns_rebind_protection = false",
       "container_engine_persist = true",
       'container_engines = ["podman", "docker"]',
     ].map(
       (setting) =>
         [
-          'runtime = "microsandbox"\n[runtimes.microsandbox]\nnet_strict = true',
+          'runtime = "microsandbox"\n[runtimes.microsandbox]\nnet_strict = true\ndns_rebind_protection = true',
           `[runtimes.microsandbox]\n${setting}`,
         ] as const,
     ),

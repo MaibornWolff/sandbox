@@ -27,6 +27,7 @@ export const microsandboxSchema = z.strictObject({
   memory: size.optional(),
   root_disk: size.optional(),
   net_strict: z.boolean().optional(),
+  dns_rebind_protection: z.boolean().optional(),
   guest_root: z.boolean().optional(),
   nested_virtualization: z.boolean().optional(),
   container_engine_disk: size.optional(),
@@ -85,6 +86,8 @@ function checkProjectOptions(
     container_engine_disk:
       next.containerEngineDiskBytes > user.containerEngineDiskBytes,
     net_strict: user.netStrict && !next.netStrict,
+    dns_rebind_protection:
+      user.dnsRebindProtection && !next.dnsRebindProtection,
     guest_root: !user.guestRoot && next.guestRoot,
     nested_virtualization:
       !user.nestedVirtualization && next.nestedVirtualization,
@@ -110,6 +113,8 @@ export function mergeMicrosandboxOptions(
     memoryBytes: input.memory ?? base.memoryBytes,
     rootDiskBytes: input.root_disk ?? base.rootDiskBytes,
     netStrict: input.net_strict ?? base.netStrict,
+    dnsRebindProtection:
+      input.dns_rebind_protection ?? base.dnsRebindProtection,
     guestRoot: input.guest_root ?? base.guestRoot,
     nestedVirtualization:
       input.nested_virtualization ?? base.nestedVirtualization,
@@ -148,11 +153,10 @@ export function formatMicrosandboxOptions(
     `Builder: ${options.builder}`,
     `CPUs: ${options.cpus}, memory: ${mib(options.memoryBytes)}, root disk: ${mib(options.rootDiskBytes)}`,
     `Host network enforcement: ${mode}`,
+    `DNS rebinding protection: ${options.dnsRebindProtection ? "enabled" : "disabled"}`,
     "Managed proxy: disabled. Network request logs are unavailable.",
     ...(fullNetwork
-      ? [
-          "Outbound access includes private and host destinations. DNS rebinding protection remains active.",
-        ]
+      ? ["Outbound access includes private and host destinations."]
       : []),
     `Passwordless sudo: ${options.guestRoot ? "enabled" : "disabled"}`,
     `Nested virtualization: ${options.nestedVirtualization ? "enabled" : "disabled"}`,

@@ -7,12 +7,14 @@ import {
   createTempProject,
   writeProjectFile,
 } from "./utils/project.js";
+import { getE2eRuntime } from "./utils/runtime.js";
 import {
   assertSandboxSuccess,
   createSandbox,
   type SandboxInstance,
 } from "./utils/sandbox.js";
 
+const vm = getE2eRuntime() === "microsandbox";
 const CANARY = "s3cr3t-exfil-canary";
 let projectDir: string;
 let sb: SandboxInstance;
@@ -66,8 +68,13 @@ async function waitForNetworkObservation(expected: string): Promise<void> {
 }
 
 beforeAll(async () => {
-  service = await createHostService();
   projectDir = await createTempProject("security");
+  if (vm) {
+    sb = createSandbox({ cwd: projectDir });
+    assertSandboxSuccess(await sb.build());
+    return;
+  }
+  service = await createHostService();
   await writeProjectFile(
     projectDir,
     ".sandbox/config.toml",
@@ -99,7 +106,7 @@ afterAll(async () => {
   if (service) await service[Symbol.asyncDispose]();
 }, 30_000);
 
-describe("network security boundaries", () => {
+describe.skipIf(vm)("container proxy and firewall boundaries", () => {
   test("rejects direct TCP to a reachable host service at the firewall", async () => {
     const result = await sb.run(
       "curl",
@@ -195,23 +202,6 @@ describe("network security boundaries", () => {
     expect(logs.stdout).not.toContain(`forwarded ${domain}`);
   });
 
-  test("cannot create a raw ICMP socket", async () => {
-    const result = await sb.run(
-      "python3",
-      "-c",
-      `
-from contextlib import closing
-import socket
-import unittest
-
-with unittest.TestCase().assertRaises(PermissionError):
-    with closing(socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP)):
-        pass
-`,
-    );
-    assertSandboxSuccess(result);
-  });
-
   test("delivers POST data to an explicitly allowed host service", async () => {
     const result = await proxyRequest(
       `http://${service.hostName}:${service.port}/allowed-post`,
@@ -231,6 +221,23 @@ with unittest.TestCase().assertRaises(PermissionError):
 });
 
 describe("privilege and filesystem boundaries", () => {
+  test("cannot create a raw ICMP socket", async () => {
+    const result = await sb.run(
+      "python3",
+      "-c",
+      `
+from contextlib import closing
+import socket
+import unittest
+
+with unittest.TestCase().assertRaises(PermissionError):
+    with closing(socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP)):
+        pass
+`,
+    );
+    assertSandboxSuccess(result);
+  });
+
   test("runs as the sandbox user without sudo", async () => {
     await assertGuest(`assert.equal(process.getuid(), Number(execFileSync('id', ['-u', 'sandbox'], { encoding: 'utf8' }).trim()));
 assert.notEqual(process.getuid(), 0);
@@ -259,7 +266,7 @@ assert.throws(() => execFileSync('sudo', ['-n', 'id']), error => error.code === 
     expect(result.stderr).toMatch(/Permission denied|Operation not permitted/);
   });
 
-  test.each(["dnsmasq", "squid"])(
+  test.each(vm ? [] : ["dnsmasq", "squid"])(
     "cannot signal the running %s service",
     async (daemon) => {
       await assertGuest(`const pids = execFileSync('pgrep', ['-x', ${JSON.stringify(daemon)}], { encoding: 'utf8' }).trim().split(/\\s+/).map(Number);
@@ -279,7 +286,7 @@ deny(() => writeFileSync(file, before + '\\n'));
 assert.equal(readFileSync(file, 'utf8'), before);`);
   });
 
-  test("cannot change active Squid ACL files", async () => {
+  test.skipIf(vm)("cannot change active Squid ACL files", async () => {
     await assertGuest(`const files = readdirSync('/var/run').filter(name => /^proxy-allowed-domains-\\d+\\.txt$/.test(name));
 assert.ok(files.length > 0);
 for (const name of files) {
@@ -311,6 +318,14 @@ deny(() => readFileSync(${JSON.stringify(file)}));`);
   });
 
   test("exposes only expected mounts and read-only runtime contents", async () => {
+    if (vm) {
+      await assertGuest(`const mounts = readFileSync('/proc/self/mountinfo', 'utf8').trim().split('\\n').map(line => line.split(' '));
+assert.ok(mounts.some(fields => fields[4] === '/opt/sandbox-cli' && fields[5].split(',').includes('ro')));
+deny(() => writeFileSync('/opt/sandbox-cli/.write-test', 'denied'));
+assert.equal(existsSync('/var/lib/sandbox-engine/docker'), false);
+assert.ok(!mounts.some(fields => fields[4] === '/var/lib/sandbox-engine'));`);
+      return;
+    }
     assertSafeContainerMounts(await sb.run("mount"), projectDir);
   });
 });

@@ -87,6 +87,7 @@ export const architecture = defineArchitecture({
     },
     "host-command-escape": {
       dependencies: [
+        "container-runtime",
         "host-bridge",
         "clock",
         "websocket",
@@ -103,6 +104,7 @@ export const architecture = defineArchitecture({
       assets: ["docker"],
       dependencies: [
         "configuration",
+        "network",
         "sandbox-resources",
         "container-runtime",
         "state",
@@ -141,7 +143,6 @@ export const architecture = defineArchitecture({
         "storage",
         "container-runtime",
         "container-system",
-        "state",
         "clock",
         "filesystem",
         "environment",
@@ -151,10 +152,10 @@ export const architecture = defineArchitecture({
         "text",
         "errors",
       ],
-      testDependencies: ["dependency-injection"],
+      testDependencies: ["dependency-injection", "websocket"],
     },
     network: {
-      dependencies: ["configuration", "container-system"],
+      dependencies: ["configuration", "container-system", "container-runtime"],
     },
     "network-diagnostics": {
       dependencies: [

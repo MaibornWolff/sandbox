@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Config } from "#modules/configuration/index.js";
 import {
   HOOK_BOOT_ENV,
@@ -17,9 +18,12 @@ import { getSandboxSettings } from "#modules/sandbox-settings/index.js";
 import { getPersistentMounts } from "#modules/storage/index.js";
 import type {
   PublishedPort,
+  RuntimeId,
   SandboxInstanceSpec,
   SandboxMount,
+  SandboxNetworkPolicy,
   SandboxStorageOperations,
+  SandboxVmSpec,
 } from "#platform/container-runtime/index.js";
 import {
   getExternalWorktreePath,
@@ -46,8 +50,9 @@ import {
 import { logCustomMounts, logMounts } from "./mount-arguments.js";
 
 interface SandboxInstanceSpecRuntime {
-  readonly runtime: "apple-container" | "docker" | "podman";
+  readonly runtime: RuntimeId;
   readonly hostAccessName: string;
+  readonly hostNetwork: SandboxNetworkPolicy | undefined;
   readonly storage: SandboxStorageOperations;
 }
 
@@ -58,6 +63,49 @@ interface BuildSandboxInstanceSpecOptions {
   readonly currentDir: string;
   readonly projectSlug: string;
   readonly repositoryRoots: RepositoryRoots;
+}
+
+function vmMount(mount: SandboxMount): SandboxMount {
+  return { ...mount, targetPath: mount.targetPath.replace(/\/+$/u, "") };
+}
+
+function vmSpec(
+  config: Config,
+  network: SandboxNetworkPolicy,
+  projectRoot: string,
+  mounts: readonly SandboxMount[],
+): SandboxVmSpec {
+  const options = config.runtimes.microsandbox;
+  const kinds = [...options.containerEngines].sort();
+  const persistent = kinds.length > 0 && options.containerEnginePersist;
+  const storageKey = createHash("sha256")
+    .update(
+      JSON.stringify({
+        projectRoot,
+        mounts,
+        network,
+        ports: config.ports,
+        settings: config.settings,
+        clipboard: config.clipboard,
+        commands: config.allowHostCommands,
+      }),
+    )
+    .digest("hex");
+  return {
+    network,
+    cpus: options.cpus,
+    memoryBytes: options.memoryBytes,
+    rootDiskBytes: options.rootDiskBytes,
+    guestRoot: options.guestRoot,
+    nestedVirtualization: options.nestedVirtualization,
+    engines: {
+      kinds,
+      diskBytes: options.containerEngineDiskBytes,
+      persistent,
+      storageKey,
+    },
+    hostEndpoints: [],
+  };
 }
 
 function parseMount(value: string): SandboxMount {
@@ -111,6 +159,36 @@ function parsePublishedPorts(value: string): PublishedPort[] {
   }));
 }
 
+function bootEnvironment(runtime: SandboxInstanceSpecRuntime, config: Config) {
+  const environment: Record<string, string> = {
+    SANDBOX: "1",
+    SANDBOX_RUNTIME: runtime.runtime,
+  };
+  if (runtime.hostNetwork) {
+    const engines = config.runtimes.microsandbox.containerEngines;
+    environment.XDG_RUNTIME_DIR = "/run/sandbox-engine/user";
+    if (engines.includes("docker") || engines.includes("docker-rootful")) {
+      environment.DOCKER_HOST = engines.includes("docker-rootful")
+        ? "unix:///run/sandbox-engine/docker.sock"
+        : "unix:///run/sandbox-engine/user/docker.sock";
+      environment.DOCKER_BUILDKIT = "1";
+    }
+  } else {
+    environment.SANDBOX_HOST_ACCESS_NAME = runtime.hostAccessName;
+    const idePort = addIdeBridgePortEnvironment([]);
+    if (idePort) environment.CLAUDE_CODE_SSE_PORT = idePort;
+    environment.SANDBOX_FIREWALL = JSON.stringify({
+      enabled: true,
+      fullNetwork: config.fullNetwork,
+      noProxy: config.noProxy,
+      allowNetwork: config.allowNetwork,
+    });
+    if (config.noProxy) environment.SANDBOX_NO_PROXY = "1";
+  }
+
+  return environment;
+}
+
 export async function buildSandboxInstanceSpec(
   runtime: SandboxInstanceSpecRuntime,
   options: BuildSandboxInstanceSpecOptions,
@@ -120,6 +198,8 @@ export async function buildSandboxInstanceSpec(
   const logger = getLogger();
   logger.startTiming("Build container specification");
 
+  if ((runtime.runtime === "microsandbox") !== Boolean(runtime.hostNetwork))
+    throw new Error("Microsandbox requires an approved host network policy.");
   validateMountPath(projectRoot);
   if (!projectRoot.startsWith("/") && !/^[A-Za-z]:/u.test(projectRoot)) {
     throw new Error(
@@ -151,23 +231,7 @@ export async function buildSandboxInstanceSpec(
     });
   }
 
-  const environment: Record<string, string> = {
-    SANDBOX: "1",
-    SANDBOX_RUNTIME: runtime.runtime,
-    SANDBOX_HOST_ACCESS_NAME: runtime.hostAccessName,
-  };
-  const idePort = addIdeBridgePortEnvironment([]);
-  if (idePort) environment.CLAUDE_CODE_SSE_PORT = idePort;
-
-  const networkPolicy = {
-    enabled: true,
-    fullNetwork: config.fullNetwork,
-    noProxy: config.noProxy,
-    allowNetwork: config.allowNetwork,
-  };
-  environment.SANDBOX_FIREWALL = JSON.stringify(networkPolicy);
-  if (config.noProxy) environment.SANDBOX_NO_PROXY = "1";
-
+  const environment = bootEnvironment(runtime, config);
   logger.startTiming("Fetch mounts");
   const persistentResult = await getPersistentMounts(
     projectRoot,
@@ -265,7 +329,21 @@ export async function buildSandboxInstanceSpec(
   );
   const hookBootPlan = serializeBootHooks(config.hooks, targetProjectRoot);
   if (hookBootPlan !== undefined) environment[HOOK_BOOT_ENV] = hookBootPlan;
+  const instanceMounts = runtime.hostNetwork ? mounts.map(vmMount) : mounts;
   const spec: SandboxInstanceSpec = {
+    ...(runtime.hostNetwork
+      ? {
+          vm: vmSpec(
+            config,
+            runtime.hostNetwork,
+            projectRoot,
+            instanceMounts.filter(
+              (mount) =>
+                mount.targetPath !== options.runtimePackage.mount.containerPath,
+            ),
+          ),
+        }
+      : {}),
     name: "",
     image: { reference: getFinalImage(projectRoot), digest: "" },
     labels: {
@@ -274,14 +352,17 @@ export async function buildSandboxInstanceSpec(
       [SANDBOX_RUNTIME_LABEL]: options.runtimePackage.id,
     },
     environment,
-    mounts,
+    mounts: instanceMounts,
     ports: config.ports.flatMap(parsePublishedPorts),
     init: true,
     removeOnExit: true,
     resources: {
       ...(config.shmSize ? { sharedMemorySize: config.shmSize } : {}),
     },
-    security: { capabilities: ["NET_ADMIN"], nestedContainerRuntime: false },
+    security: {
+      capabilities: runtime.hostNetwork ? [] : ["NET_ADMIN"],
+      nestedContainerRuntime: false,
+    },
   };
   logger.endTiming("Build container specification");
   return spec;

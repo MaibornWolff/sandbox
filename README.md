@@ -4,7 +4,7 @@
 
 <h1 align="center">Sandbox</h1>
 
-Run coding agents in a container with your tools, your settings, and limits on host and network access.
+Run coding agents in a container or local VM with your tools, your settings, and limits on host and network access.
 Use [Claude Code](https://code.claude.com/docs/en/overview), [Codex](https://developers.openai.com/codex/cli/), [OpenCode](https://opencode.ai/docs/), [Pi](https://github.com/badlogic/pi-mono), or any command.
 
 ```bash
@@ -36,7 +36,7 @@ Remove entries you do not need.
 - **Customize your tools.** Keep personal tools in a user image and project dependencies in a project image.
 - **Share project settings.** Commit team configuration without replacing personal settings.
 - **Keep state between runs.** Reuse agent state and dependency caches.
-- **Choose your runtime.** Use Docker, Podman, or Apple `container` with the same CLI.
+- **Choose your runtime.** Use Docker, Podman, Apple `container` or [Microsandbox](docs/MICROSANDBOX.md) with the same CLI.
 
 See [alternatives](#alternatives) if you need a different isolation boundary.
 
@@ -45,7 +45,8 @@ See [alternatives](#alternatives) if you need a different isolation boundary.
 ### 1. Install the prerequisites
 
 Install and start a supported container engine: [Docker](https://docs.docker.com/engine/), [Podman](https://podman.io/docs/installation), or [Apple `container`](https://github.com/apple/container).
-Follow [runtime setup](docs/RUNTIMES.md) before installing one, especially on Windows or Apple silicon.
+For a local VM instead, see [Microsandbox setup](docs/MICROSANDBOX.md).
+Review [runtime requirements](docs/RUNTIMES.md) before installing a runtime, especially on Windows or Apple silicon.
 
 ### 2. Install and configure Sandbox
 

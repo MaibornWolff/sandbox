@@ -118,7 +118,7 @@ ${declarations.join("\n\n")}
   end
 
   def caveats
-    "Sandbox needs a running Docker, Podman, or Apple container engine."
+    "Start Docker, Podman or Apple container, or follow docs/MICROSANDBOX.md to set up a local VM."
   end
 
   test do

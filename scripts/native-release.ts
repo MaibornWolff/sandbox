@@ -7,6 +7,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  realpath,
   rm,
   symlink,
   writeFile,
@@ -16,6 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import chalk from "chalk";
 import { z } from "zod";
+import { hashDirectoryContents } from "../src/platform/filesystem/index.js";
 import {
   archiveName,
   collectNativeCandidates,
@@ -87,6 +89,133 @@ async function includeBunNotices(stage: string): Promise<void> {
     path.join(stage, "BUN-RELINK.md"),
     `# Relink the standalone CLI\n\nThis executable includes [Bun ${Bun.version}](${source}).\nSee BUN-LICENSE.md for Bun's linked libraries and WebKit rebuild instructions.\n\nThe archive includes the JavaScript input in ${hostBundle}.\nTo relink with a rebuilt Bun runtime, run the following from the extracted archive with Bun ${Bun.version}.\nChange the executablePath value to the path of your rebuilt Bun runtime.\n\n\`\`\`javascript\nawait Bun.build({\n  entrypoints: ["${hostBundle}"],\n  external: ["@crosscopy/clipboard"],\n  env: "disable",\n  compile: {\n    executablePath: "/path/to/rebuilt/bun",\n    outfile: "bin/sandbox",\n    autoloadDotenv: false,\n    autoloadBunfig: false,\n  },\n});\n\`\`\`\n`,
   );
+}
+
+async function includeMicrosandbox(
+  target: NativeTarget,
+  stage: string,
+  testData?: string,
+) {
+  const triple =
+    target.platform === "win32"
+      ? "win32-x64-msvc"
+      : target.platform === "linux"
+        ? `${target.id}-gnu`
+        : target.id;
+  const modules = path.join(repoRoot, "node_modules");
+  const destination = path.join(stage, "native/microsandbox");
+  const core = path.join(destination, "core");
+  await mkdir(core, { recursive: true });
+  await copyFile(
+    path.join(modules, "microsandbox/package.json"),
+    path.join(destination, "package.json"),
+  );
+  await copyFile(
+    path.join(modules, "@microsandbox/core/package.json"),
+    path.join(core, "package.json"),
+  );
+  const name = `@superradcompany/microsandbox-${triple}`;
+  const provider = path.join(modules, name);
+  if (testData) {
+    // Public archives must not redistribute libkrunfw without matching library and kernel sources.
+    const { version } = z
+      .object({ version: versionSchema })
+      .parse(
+        JSON.parse(await readFile(path.join(provider, "package.json"), "utf8")),
+      );
+    await writeFile(
+      path.join(destination, "provider.sha256"),
+      `${hashDirectoryContents(provider)}\n`,
+    );
+    await cp(
+      provider,
+      path.join(
+        testData,
+        "sandbox",
+        "microsandbox",
+        version,
+        "node_modules",
+        name,
+      ),
+      { recursive: true },
+    );
+  } else {
+    await cp(provider, path.join(destination, "provider"), { recursive: true });
+  }
+  const result = await Bun.build({
+    entrypoints: [
+      path.join(
+        repoRoot,
+        "src/platform/container-runtime/microsandbox/provider.ts",
+      ),
+    ],
+    outdir: path.join(core, "dist/internal"),
+    target: "node",
+    format: "esm",
+    env: "disable",
+  });
+  if (!result.success)
+    throw new Error(`Microsandbox bundle failed:\n${result.logs.join("\n")}`);
+}
+
+async function smokeTestMicrosandbox(
+  temp: string,
+  local: boolean,
+): Promise<void> {
+  const root = path.join(temp, "unpacked");
+  const entrypoints = [path.join(repoRoot, "scripts/microsandbox-smoke.ts")];
+  const binary = path.join(
+    root,
+    "bin",
+    process.platform === "win32" ? "smoke.exe" : "smoke",
+  );
+  const nodeEntry = path.join(repoRoot, "dist/microsandbox-smoke.js");
+  await using cleanup = new AsyncDisposableStack();
+  cleanup.defer(() => rm(binary, { force: true }));
+  if (local) {
+    cleanup.defer(() => rm(nodeEntry, { force: true }));
+    await Bun.build({
+      entrypoints,
+      target: "node",
+      outdir: path.dirname(nodeEntry),
+      env: "disable",
+    });
+  }
+  await Bun.build({
+    entrypoints,
+    compile: { outfile: binary, autoloadDotenv: false, autoloadBunfig: false },
+    env: "disable",
+  });
+  const cwd = path.join(temp, "project");
+  const home = path.join(temp, "home");
+  const env = {
+    HOME: home,
+    USERPROFILE: home,
+    MSB_HOME: path.join(home, "msb"),
+    XDG_DATA_HOME: path.join(temp, "provider-data"),
+    PATH: "",
+    SystemRoot: process.env.SystemRoot,
+  };
+  for (const [command, args] of [
+    [Bun.which("node"), [nodeEntry]],
+    [binary, []],
+  ] as const) {
+    if (!local && args.length) continue;
+    if (!command)
+      throw new Error("Node.js is required for the Microsandbox package test.");
+    const result = spawnSync(command, args, {
+      cwd,
+      env,
+      encoding: "utf8",
+      timeout: 15000,
+    });
+    if (result.error) throw result.error;
+    if (result.status !== 0)
+      throw new Error(
+        `Microsandbox smoke test failed: ${result.stderr || result.signal || result.status}`,
+      );
+    console.error(result.stdout.trim());
+  }
 }
 
 async function smokeTest(
@@ -195,7 +324,9 @@ async function pack(
     throw new Error(
       `Unsupported native target: ${process.platform}-${process.arch}`,
     );
-  const temp = await mkdtemp(path.join(tmpdir(), "sandbox-native-"));
+  const temp = await realpath(
+    await mkdtemp(path.join(tmpdir(), "sandbox-native-")),
+  );
   await using cleanup = new AsyncDisposableStack();
   cleanup.defer(() => rm(temp, { recursive: true, force: true }));
   run(tar(), ["-xf", tarball, "-C", temp], repoRoot);
@@ -225,6 +356,14 @@ async function pack(
       await rm(path.join(stage, file), { force: true });
     }
   }
+  const includeSdk = target.id !== "darwin-x64";
+  if (includeSdk) {
+    await includeMicrosandbox(
+      target,
+      stage,
+      mode === "release" ? path.join(temp, "provider-data") : undefined,
+    );
+  }
   await includeBunNotices(stage);
   const result = await Bun.build({
     entrypoints: [path.join(stage, hostBundle)],
@@ -242,6 +381,7 @@ async function pack(
   const archive = path.join(output, archiveName(target, version));
   makeArchive(target, stage, archive);
   await smokeTest(archive, version, temp);
+  if (includeSdk) await smokeTestMicrosandbox(temp, mode === "local");
   const manifest: NativeCandidate = {
     target: target.id,
     version,

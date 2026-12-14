@@ -20,6 +20,7 @@ const BOTTOM_CONTINUE_ID = "action:continue-bottom";
 const MIN_PAGE_SIZE = 3;
 const MAX_PAGE_SIZE = 30;
 const NON_TREE_ROWS = 14;
+const ENGINE_NOTE = "Only the Microsandbox runtime supports guest engines.";
 
 type SearchMode = "inactive" | "editing" | "locked";
 type RowKind = "section" | "category" | "tool" | "review";
@@ -423,7 +424,11 @@ function focusedDescription(
   return [
     chalk.bold(name),
     description,
-    row.tool?.url ? `Docs: ${hyperlink(row.tool.url)}` : " ",
+    row.tool?.imageSetup?.engine
+      ? ENGINE_NOTE
+      : row.tool?.url
+        ? `Docs: ${hyperlink(row.tool.url)}`
+        : " ",
   ];
 }
 
@@ -493,6 +498,9 @@ function reviewLines(state: EditorState, config: PromptConfig): string[] {
     "Review capabilities",
     `${chalk.green("●")} Direct selections: ${direct}`,
     `${chalk.cyan("◆")} Automatic selections: ${automatic}`,
+    ...(resolved.dependencyClosure.some((tool) => tool.imageSetup?.engine)
+      ? [ENGINE_NOTE]
+      : []),
     "",
     state.activeId === "review:back" ? chalk.cyan("┃ [ Back ]") : "  [ Back ]",
     state.activeId === "review:continue"

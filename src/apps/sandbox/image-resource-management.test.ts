@@ -18,7 +18,6 @@ async function givenLayeredProject(
 function givenSuccessfulPodmanBuild(
   app: Awaited<ReturnType<typeof setupSandboxAppTest>>,
 ): void {
-  const missing = { exitCode: 1, stdout: "", stderr: "No such image" };
   const inspection = {
     exitCode: 0,
     stdout: JSON.stringify([
@@ -34,7 +33,7 @@ function givenSuccessfulPodmanBuild(
   for (let build = 0; build < 3; build += 1) {
     app.processes
       .expectStart({ match: { command: "podman" } })
-      .resolveResult(missing);
+      .resolveResult(inspection);
     app.processes
       .expectStart({ match: { command: "podman" } })
       .resolveResult({ exitCode: 0, stdout: "", stderr: "" });
@@ -42,15 +41,33 @@ function givenSuccessfulPodmanBuild(
       .expectStart({ match: { command: "podman" } })
       .resolveResult(inspection);
   }
-  app.processes
-    .expectStart({ match: { command: "podman" } })
-    .resolveResult({ exitCode: 0, stdout: "", stderr: "" });
-  app.processes
-    .expectStart({ match: { command: "podman" } })
-    .resolveResult(inspection);
 }
 
 describe("sandbox build and upgrade", () => {
+  test.each(["build", "upgrade"])(
+    "%s validates strict Microsandbox policy before image access",
+    async (command) => {
+      await using app = await setupSandboxAppTest({ runtime: "microsandbox" });
+      app.global.writeConfig(
+        'runtime = "microsandbox"\n[runtimes.microsandbox]\nnet_strict = true\n',
+      );
+      app.project.writeConfig('allow_network = ["example.org:22"]\n', {
+        trusted: true,
+      });
+      const invalid = await app.cli.run(command);
+      expect(invalid.exitCode).toBe(1);
+      expect(invalid.stderr).toContain("net_strict");
+      expect(invalid.stderr).toContain("example.org");
+      expect(app.runtime.events()).toEqual([]);
+      app.project.writeConfig('allow_network = ["example.org:443"]\n', {
+        trusted: true,
+      });
+      const valid = await app.cli.run(command);
+      expect(valid.exitCode, valid.stderr).toBe(0);
+      expect(app.runtime.images.builds()).toHaveLength(1);
+    },
+  );
+
   test("builds full, user, and project targets through Commander", async () => {
     await using app = await setupSandboxAppTest({
       variables: { SANDBOX_HOST_UID: "1000", SANDBOX_HOST_GID: "1001" },
@@ -193,6 +210,7 @@ describe("sandbox build and upgrade", () => {
       runtimeBoundary: "process",
     });
     configured.global.writeConfig('runtime = "podman"\n');
+    await givenLayeredProject(configured);
     givenSuccessfulPodmanBuild(configured);
 
     const configuredResult = await configured.cli.run("--verbose", "build");
@@ -200,12 +218,12 @@ describe("sandbox build and upgrade", () => {
       (request) =>
         request.command === "podman" && request.args?.[0] === "build",
     );
-    expect(configuredResult.exitCode).toBe(0);
+    expect(configuredResult.exitCode, configuredResult.stderr).toBe(0);
     expect(
-      configuredBuilds.some((request) =>
+      configuredBuilds.map((request) =>
         request.args?.includes("id=GITHUB_TOKEN,env=GITHUB_TOKEN"),
       ),
-    ).toBe(true);
+    ).toEqual([false, true, true]);
     expect(configuredResult.stderr).toContain(
       "id=GITHUB_TOKEN,env=GITHUB_TOKEN",
     );
@@ -221,6 +239,7 @@ describe("sandbox build and upgrade", () => {
       runtimeBoundary: "process",
     });
     absent.global.writeConfig('runtime = "podman"\n');
+    await givenLayeredProject(absent);
     givenSuccessfulPodmanBuild(absent);
 
     const absentResult = await absent.cli.run("--verbose", "build");
@@ -363,6 +382,35 @@ describe("sandbox clean", () => {
     expect(app.runtime.images.find("sha256:used")).toBeDefined();
   });
 
+  test.each([false, true])(
+    "describes Microsandbox data cleanup with all=%s",
+    async (all) => {
+      await using app = await setupSandboxAppTest({ runtime: "microsandbox" });
+      app.global.writeConfig(
+        'runtime = "microsandbox"\npersist_paths = [{ path = "/work", use_named_volume = "work" }]\n',
+      );
+      const execution = app.cli.run(
+        "clean",
+        ...(all ? ["--all"] : []),
+        "--data",
+      );
+      await app.tui.waitForText("(y)es/(N)o");
+      const prompt = app.tui.screen();
+      await app.tui.user.enter();
+      expect((await execution).stderr).toContain("Cancelled");
+      expect(prompt).toContain(
+        all ? "stop running Sandbox VMs" : "only stopped Sandbox VMs",
+      );
+      expect(prompt).toContain(
+        "current project's persistent data from bind mounts",
+      );
+      expect(prompt).toContain("shared cache and configured named directories");
+      expect(prompt).toContain("other projects");
+      expect(prompt).toContain("Persistent engine disks will be kept");
+      expect(prompt).not.toContain("Docker volumes");
+    },
+  );
+
   test("accepts or rejects data deletion confirmation", async () => {
     await using accepted = await setupSandboxAppTest();
     accepted.global.writeConfig(
@@ -373,7 +421,7 @@ describe("sandbox clean", () => {
     accepted.runtime.storage.create({ name: "sandbox-work" });
     accepted.project.givenPersistentData({ "state.txt": "state" });
     const acceptedExecution = accepted.cli.run("clean", "--data");
-    await accepted.tui.waitForText("This will delete all sandbox containers");
+    await accepted.tui.waitForText("only stopped Sandbox containers");
     await accepted.tui.user.type("y");
     expect((await acceptedExecution).exitCode).toBe(0);
     expect(accepted.runtime.storage.find("sandbox-cache")).toBeUndefined();
@@ -389,7 +437,7 @@ describe("sandbox clean", () => {
     });
     rejected.project.givenPersistentData({ "state.txt": "state" });
     const rejectedExecution = rejected.cli.run("clean", "--data");
-    await rejected.tui.waitForText("This will delete all sandbox containers");
+    await rejected.tui.waitForText("only stopped Sandbox containers");
     await rejected.tui.user.enter();
     const rejectedResult = await rejectedExecution;
     expect(rejectedResult.stderr).toContain("Cancelled");
@@ -401,7 +449,7 @@ describe("sandbox clean", () => {
   test("returns cancellation and contains partial cleanup failures", async () => {
     await using cancelled = await setupSandboxAppTest();
     const cancellation = cancelled.cli.run("clean", "--data");
-    await cancelled.tui.waitForText("This will delete all sandbox containers");
+    await cancelled.tui.waitForText("only stopped Sandbox containers");
     cancelled.tui.cancel();
     expect((await cancellation).exitCode).toBe(1);
 

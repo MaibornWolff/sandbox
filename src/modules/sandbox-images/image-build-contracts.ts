@@ -30,6 +30,7 @@ export interface BuildCommandOptions extends ConfigOverrides {
  * Options for buildImages() function
  */
 export interface BuildImagesOptions {
+  noBuild?: boolean;
   targetLayer?: LayerType;
   buildTrigger?: BuildTrigger;
   cacheStrategy?: CacheStrategy;

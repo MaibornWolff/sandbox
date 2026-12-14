@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { cleanupProject, createTempProject } from "./utils/project.js";
-import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
+import { getE2eRuntime } from "./utils/runtime.js";
+import {
+  assertSandboxSuccess,
+  createSandbox,
+  type SandboxInstance,
+} from "./utils/sandbox.js";
 
 let projectDir: string;
 let sb: SandboxInstance;
@@ -8,6 +13,8 @@ let sb: SandboxInstance;
 beforeAll(async () => {
   projectDir = await createTempProject("stdin");
   sb = createSandbox({ cwd: projectDir });
+  if (getE2eRuntime() === "microsandbox")
+    assertSandboxSuccess(await sb.build());
 });
 
 afterAll(async () => {
@@ -22,7 +29,7 @@ describe("stdin forwarding", () => {
     expect(result.stdout).toContain("123");
   });
 
-  test("passes the host terminal descriptors to Docker for interactive exec", async () => {
+  test("passes the host terminal descriptors to interactive commands", async () => {
     const result = await sb.execTerminal([
       "run",
       "--",

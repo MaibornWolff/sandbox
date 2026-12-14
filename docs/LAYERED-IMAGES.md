@@ -6,6 +6,7 @@ Install tools in the scope where you need them:
 - User image: your agents and tools for all projects.
 - Project image: tools required by one repository.
 
+All runtimes use the same image sequence: `sandbox-base`, then `sandbox-user` if present, then the project image if present.
 A project inherits the user image when it exists.
 It cannot opt out of that image or select an unrelated base.
 
@@ -25,6 +26,48 @@ sandbox init --project
 For non-interactive project tool selection, use `sandbox init --project --tools <ids>`.
 For example, `sandbox init --project --tools node,mise-env`.
 Run `sandbox init --help` for available setup options.
+
+## Install guest tools
+
+In `sandbox init`, select **Tools > Container tools** to add Docker, Podman or Microsandbox to your user Dockerfile.
+For a fresh setup, only an explicit Microsandbox runtime choice preselects Docker.
+Other runtimes and automatic selection preselect none of these tools.
+If you already have generated tool selections, `init` restores those choices instead.
+Review the diff before replacing a customized file.
+Microsandbox starts the selected Docker and Podman engines in rootless mode.
+
+To edit the file yourself, keep the parent and existing tool steps in `{config}/docker/Dockerfile`.
+End the file with the following lines, using its existing final `USER root` if present.
+Keep only the names you need:
+
+```dockerfile
+USER root
+RUN sandbox-install-engines docker podman microsandbox
+```
+
+Bare names resolve versions when the installer runs on an uncached build:
+
+- `docker`: the current Docker CE stable package.
+- `podman`: the Debian trixie stable package, which can lag behind upstream Podman.
+- `microsandbox`: the `latest` npm package for the Linux architecture.
+
+A normal `sandbox build` can reuse a cached layer.
+Run `sandbox upgrade --user` on the host to refresh unpinned tools.
+To request specific versions instead, use `name@version` for any or all tools:
+
+```dockerfile
+USER root
+RUN sandbox-install-engines docker@29.9.3 podman@5.4.2 microsandbox@0.8.5
+```
+
+`sandbox-install-engines` is a build-time executable in the base image, not a `sandbox` subcommand.
+It installs tools without starting services, sharing host sockets or granting sudo.
+The `microsandbox` tool installs the standalone Linux `msb` CLI with matching `libkrunfw` firmware, not a daemon or the host runtime provider.
+Changing the guest CLI version does not change the pinned host SDK.
+
+For [rootful mode](MICROSANDBOX.md#select-guest-engines), use `docker-rootful` or `podman-rootful` in the same installer command.
+After editing the Dockerfile, run `sandbox build` on the host.
+Changing only `guest_root` or `nested_virtualization` in `config.toml` does not rebuild the image.
 
 ## JavaScript package managers
 

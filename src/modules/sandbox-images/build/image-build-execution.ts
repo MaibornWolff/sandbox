@@ -1,11 +1,8 @@
-import * as path from "node:path";
 import chalk from "chalk";
 import type {
   SandboxImage,
   SandboxRuntimeSelection,
 } from "#platform/container-runtime/index.js";
-import { getHostEnvironment } from "#platform/environment/index.js";
-import { listFilesRecursively } from "#platform/filesystem/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import { readState, writeState } from "#platform/state/index.js";
 import { getErrorMessage } from "#shared/errors/index.js";
@@ -16,12 +13,11 @@ import type {
   BuildTrigger,
   CacheStrategy,
 } from "../image-build-contracts.js";
-import {
-  removeUnusedManagedImages,
-  SANDBOX_MANAGED_IMAGE_LABEL,
-} from "../image-cleanup.js";
+import { removeUnusedManagedImages } from "../image-cleanup.js";
 import { getFinalImage } from "./final-image-selection.js";
+import { imageRequest, recordBuilderImage } from "./image-request.js";
 import { migrateLegacyDockerfiles } from "./legacy-dockerfile-migration.js";
+import { resolveTransferredImage } from "./transferred-images.js";
 
 type SandboxImageServices = SandboxRuntimeSelection;
 
@@ -64,78 +60,17 @@ function createBuildFailure(err: unknown, imageName: string): ImageBuildError {
  * Build from a Dockerfile on disk
  */
 async function buildFromDockerfilePath(
-  dockerfilePath: string,
-  imageName: string,
+  entry: BuildPlan["layers"][number],
   service: SandboxImageServices,
-  noCache: boolean,
-  dockerfileHash: string,
   silent: boolean,
 ): Promise<SandboxImage> {
-  const dockerfileDir = path.dirname(dockerfilePath);
-
+  const request = imageRequest(entry, silent);
   const logger = getLogger();
-  logger.debug(`Building from Dockerfile path: ${dockerfilePath}`);
-  logger.debug(`Build context directory: ${dockerfileDir}`);
-
-  try {
-    const contextFiles = listFilesRecursively(dockerfileDir);
-    logger.debug(`Build context contains ${contextFiles.length} files:`);
-    for (const file of contextFiles) {
-      logger.debug(
-        `  - ${file.relativePath} (${file.content.byteLength} bytes)`,
-      );
-    }
-  } catch (err) {
-    logger.debug(`Could not list build context: ${getErrorMessage(err)}`);
-  }
-
-  const buildArgs: Record<string, string> = {};
-  const environment = getHostEnvironment();
-  const configuredHostUid = environment.variables.SANDBOX_HOST_UID;
-  const configuredHostGid = environment.variables.SANDBOX_HOST_GID;
-  if (configuredHostUid && configuredHostGid) {
-    buildArgs.HOST_UID = configuredHostUid;
-    buildArgs.HOST_GID = configuredHostGid;
-  }
-
-  const githubToken = environment.variables.GITHUB_TOKEN;
-
-  const image = await service.imageBuilder.build({
-    tag: imageName,
-    dockerfilePath,
-    contextDirectory: dockerfileDir,
-    buildArguments: buildArgs,
-    labels: {
-      "dockerfile.hash": dockerfileHash,
-      [SANDBOX_MANAGED_IMAGE_LABEL]: "true",
-    },
-    secrets: githubToken
-      ? [{ id: "GITHUB_TOKEN", environmentVariable: "GITHUB_TOKEN" }]
-      : [],
-    cachePolicy: noCache ? "bypass" : "use",
-    output: silent ? "silent" : "interactive",
-  });
-
-  const state = readState();
-  const stateKey = `${service.imageOwnershipKey}:${imageName}`;
-  const previousImage = state.sandboxImages?.[stateKey];
-  const ownedDigests = new Set(previousImage?.ownedDigests ?? []);
-  if (previousImage && previousImage.digest !== image.digest) {
-    ownedDigests.add(previousImage.digest);
-  }
-  writeState({
-    sandboxImages: {
-      ...state.sandboxImages,
-      [stateKey]: {
-        ...image,
-        labels: {
-          "dockerfile.hash": dockerfileHash,
-          [SANDBOX_MANAGED_IMAGE_LABEL]: "true",
-        },
-        ...(ownedDigests.size > 0 ? { ownedDigests: [...ownedDigests] } : {}),
-      },
-    },
-  });
+  logger.debug(`Building from Dockerfile path: ${request.dockerfilePath}`);
+  const image = await service.imageBuilder.build(request);
+  const images = readState().sandboxImages ?? {};
+  recordBuilderImage(images, service.imageOwnershipKey, request, image);
+  writeState({ sandboxImages: images });
   logger.debug(`Successfully resolved immutable image ${image.digest}`);
   return image;
 }
@@ -152,10 +87,7 @@ async function executeBuildPlan(
   service: SandboxImageServices,
   silent: boolean,
 ): Promise<{ readonly image: SandboxImage; readonly builtAny: boolean }> {
-  const buildInputsChanged = plan.layers.some(
-    (entry) => entry.state.shouldBuild,
-  );
-  if (!buildInputsChanged && plan.finalImage) {
+  if (plan.finalImage && plan.layers.at(-1)?.state.shouldBuild === false) {
     getLogger().debug(
       `Checking local image ${chalk.cyan(plan.finalImage.reference)}`,
     );
@@ -171,14 +103,7 @@ async function executeBuildPlan(
   for (const entry of plan.layers) {
     const { layer, state } = entry;
     try {
-      finalImage = await buildFromDockerfilePath(
-        layer.dockerfilePath,
-        layer.imageName,
-        service,
-        state.forceNoCache,
-        state.expectedHash,
-        silent,
-      );
+      finalImage = await buildFromDockerfilePath(entry, service, silent);
       state.currentLabelHash = state.expectedHash;
       state.imageExists = true;
     } catch (err) {
@@ -224,8 +149,18 @@ export async function buildImages(
     projectRoot,
   } = options;
 
+  if (options.noBuild && !service.imageTransfer) {
+    const imageName = getFinalImage(projectRoot);
+    const image =
+      readState().sandboxImages?.[`${service.imageOwnershipKey}:${imageName}`];
+    if (!image || !/^sha256:[a-f0-9]+$/u.test(image.digest))
+      throw new Error(
+        `No complete image record exists for ${imageName}. Run sandbox build first or retry without --no-build.`,
+      );
+    return { imageName, image };
+  }
   const logger = getLogger();
-  logger.debug("Starting Docker image build process");
+  logger.debug("Resolving sandbox images");
   logger.startTiming("Build images");
 
   logger.debug(
@@ -233,14 +168,22 @@ export async function buildImages(
   );
   logger.debug(`Resolved project root: ${projectRoot}`);
 
-  migrateLegacyDockerfiles(projectRoot);
+  if (!options.noBuild) migrateLegacyDockerfiles(projectRoot);
   const plan = await planLayerBuilds(service.runtime, {
     projectRoot,
     targetLayer,
     buildTrigger,
     cacheStrategy,
   });
-  const execution = await executeBuildPlan(plan, service, silent);
+  const execution = service.imageTransfer
+    ? await resolveTransferredImage(
+        plan,
+        service.imageOwnershipKey,
+        service.imageTransfer,
+        options.noBuild === true,
+        silent,
+      )
+    : await executeBuildPlan(plan, service, silent);
 
   if (!silent && execution.builtAny && cacheStrategy === "none") {
     logger.success("All layers rebuilt with fresh packages");

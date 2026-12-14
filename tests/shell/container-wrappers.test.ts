@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { getRepoRootPath } from "#platform/git/index.js";
 import { cleanupTestDir, createTestDir } from "#test/utils.js";
 
 interface ProcessResult {
@@ -44,10 +43,12 @@ async function prepareNodeWrapper(
   readonly entryPath: string;
   readonly argumentsPath: string;
 }> {
-  const repoRoot = await getRepoRootPath(process.cwd());
   const directory = createTestDir(`sandbox-${sourceName}`);
   testDirectories.push(directory);
-  const sourcePath = path.join(repoRoot, "docker", "scripts", sourceName);
+  const sourcePath = new URL(
+    `../../docker/scripts/${sourceName}`,
+    import.meta.url,
+  );
   const wrapperPath = path.join(directory, sourceName);
   const entryPath = path.join(directory, "main.js");
   const nodePath = path.join(directory, "node");
@@ -58,7 +59,8 @@ async function prepareNodeWrapper(
       : "/opt/sandbox-cli/dist/apps/sandbox/main.js";
   const wrapper = (await readFile(sourcePath, "utf8"))
     .replace(imageEntry, entryPath)
-    .replace("/usr/local/bin/node", nodePath);
+    .replaceAll("/usr/local/bin/node", nodePath)
+    .replace("/usr/bin/tini", path.join(directory, "tini"));
 
   await Promise.all([
     writeFile(wrapperPath, wrapper),
@@ -74,6 +76,25 @@ async function prepareNodeWrapper(
 const wrappers = ["sandbox-container-tools", "sandbox-wrapper.sh"] as const;
 
 describe("container Node wrappers", () => {
+  test("only the Microsandbox supervisor starts through tini", async () => {
+    const fixture = await prepareNodeWrapper("sandbox-container-tools");
+    await writeFile(fixture.entryPath, "");
+    await writeFile(
+      path.join(fixture.directory, "tini"),
+      '#!/bin/sh\nprintf "%s\\n" "$@"\n',
+      { mode: 0o755 },
+    );
+    const args = ["microsandbox-entrypoint", "docker-podman", "--guest-root"];
+    const result = await runScript(fixture.wrapperPath, args, process.env);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.trim().split("\n")).toEqual([
+      "-s",
+      "--",
+      path.join(fixture.directory, "node"),
+      fixture.entryPath,
+      ...args,
+    ]);
+  });
   for (const wrapperName of wrappers) {
     test(`${wrapperName} reports an incomplete image`, async () => {
       const fixture = await prepareNodeWrapper(wrapperName);

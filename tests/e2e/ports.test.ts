@@ -5,7 +5,12 @@ import {
   createTempProject,
   writeProjectFile,
 } from "./utils/project.js";
-import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
+import { getE2eRuntime } from "./utils/runtime.js";
+import {
+  assertSandboxSuccess,
+  createSandbox,
+  type SandboxInstance,
+} from "./utils/sandbox.js";
 
 let projectDir: string;
 let sb: SandboxInstance;
@@ -43,6 +48,8 @@ beforeAll(async () => {
     "published-through-docker",
   );
   sb = createSandbox({ cwd: projectDir, timeoutSeconds: 60 });
+  if (getE2eRuntime() === "microsandbox")
+    assertSandboxSuccess(await sb.build());
 });
 
 afterAll(async () => {

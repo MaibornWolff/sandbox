@@ -103,12 +103,17 @@ export async function initializeUser(
     displaySeparator();
   }
   const runtime = runtimeSelection === "auto" ? undefined : runtimeSelection;
-  const { toolIds: restoredIds, hasToolComment } =
-    detectExistingTools(definitions);
+  const {
+    toolIds: restoredIds,
+    hasToolComment,
+    hasDockerfile,
+  } = detectExistingTools(definitions);
   const userRegistry = TOOL_REGISTRY.filter((tool) => !tool.projectOnly);
   const initialIds = hasToolComment
     ? restoredIds
     : await getNewUserSelections(userRegistry);
+
+  if (runtime === "microsandbox" && !hasDockerfile) initialIds.push("docker");
 
   const selectedAgentIds = await selectInitialAgents(initialIds, userRegistry);
   displaySeparator();

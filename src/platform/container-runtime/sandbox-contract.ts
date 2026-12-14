@@ -6,7 +6,8 @@ import type {
 
 export type { SandboxExecProcess } from "./container-contract.js";
 
-import type { Runtime } from "./runtime-types.js";
+import type { SandboxContainerEngine } from "./runtime-options.js";
+import type { RuntimeId } from "./runtime-types.js";
 
 export interface SandboxImageBuilder {
   isAvailable(image: SandboxImage): Promise<boolean>;
@@ -39,6 +40,7 @@ export interface SandboxImageBuildSecret {
 }
 
 export interface SandboxImageCleanupRequest {
+  readonly builder?: "docker" | "podman";
   readonly candidates: readonly string[];
   readonly managedLabel: { readonly key: string; readonly value: string };
 }
@@ -59,14 +61,23 @@ export interface SandboxImageCleanupSkip {
   readonly reason: "missing" | "unmanaged" | "tagged" | "in-use";
 }
 
+export interface SandboxRuntimeCapabilities {
+  readonly networkEnforcement: "host" | "guest";
+  readonly hostServices: "vsock" | "tcp";
+}
+
 export interface SandboxRuntime {
-  readonly runtime: Runtime;
+  readonly capabilities: SandboxRuntimeCapabilities;
+  readonly runtime: RuntimeId;
   readonly instances: SandboxInstanceOperations;
   readonly storage: SandboxStorageOperations;
   ensureHostReady(): Promise<SandboxRuntimeInfo>;
   getCompatibilityIdentity(): Promise<string>;
   /** Share discovery through hash, reuse, and creation. Await all startup work inside the callback, but keep attached sessions outside it. */
-  withInstanceStartup<T>(operation: () => Promise<T>): Promise<T>;
+  withInstanceStartup<T>(
+    operation: () => Promise<T>,
+    project?: string,
+  ): Promise<T>;
   getDiskSpaceAdvice(): string;
 }
 
@@ -105,6 +116,7 @@ export class SandboxInstanceNameConflictError extends Error {
 }
 
 export interface SandboxInstanceOperations {
+  reconcileOrphans?(): Promise<void>;
   list(query?: SandboxInstanceQuery): Promise<SandboxInstanceSummary[]>;
   inspect(id: string): Promise<SandboxInstanceDetails | null>;
   startDetached(spec: SandboxInstanceSpec): Promise<SandboxInstanceReference>;
@@ -139,8 +151,7 @@ export interface SandboxInstanceQuery {
   readonly states?: readonly SandboxInstanceState[];
 }
 
-export interface SandboxInstanceSummary {
-  readonly id: string;
+export interface SandboxInstanceSummary extends SandboxInstanceReference {
   readonly name: string;
   readonly image: SandboxImage;
   readonly labels: Readonly<Record<string, string>>;
@@ -149,10 +160,13 @@ export interface SandboxInstanceSummary {
 }
 
 export interface SandboxInstanceDetails extends SandboxInstanceSummary {
+  readonly vm?: SandboxVmSpec;
+  readonly ports?: readonly PublishedPort[];
   readonly mounts: readonly SandboxMount[];
 }
 
 export interface SandboxInstanceReference {
+  readonly physicalName?: string;
   readonly id: string;
 }
 
@@ -166,7 +180,45 @@ export type SandboxInstanceState =
   | "dead"
   | "unknown";
 
+interface SandboxTcpPermission {
+  readonly kind: "domain" | "suffix" | "ip";
+  readonly host: string;
+  readonly ports: readonly number[] | "*";
+}
+
+export type SandboxNetworkPolicy =
+  | { readonly mode: "full" }
+  | {
+      readonly mode: "dns-sni";
+      readonly allow: readonly SandboxTcpPermission[];
+    }
+  | {
+      readonly mode: "strict";
+      readonly interceptedPorts: readonly [443];
+      readonly allow: readonly SandboxTcpPermission[];
+    };
+
+export interface SandboxVmSpec {
+  readonly network: SandboxNetworkPolicy;
+  readonly cpus: number;
+  readonly memoryBytes: number;
+  readonly rootDiskBytes: number;
+  readonly guestRoot: boolean;
+  readonly nestedVirtualization: boolean;
+  readonly engines: {
+    readonly kinds: readonly SandboxContainerEngine[];
+    readonly diskBytes: number;
+    readonly persistent: boolean;
+    readonly storageKey?: string;
+  };
+  readonly hostEndpoints: readonly {
+    readonly guestPort: number;
+    readonly socketPath: string;
+  }[];
+}
+
 export interface SandboxInstanceSpec {
+  readonly vm?: SandboxVmSpec;
   readonly name: string;
   readonly image: SandboxImage;
   readonly labels: Readonly<Record<string, string>>;
@@ -244,7 +296,30 @@ export interface SandboxLogSubscription extends AsyncDisposable {
 
 export type CommandResult = ProcessResult;
 
+export interface BuilderImage extends SandboxImage {
+  readonly tag: string;
+}
+
+export interface SandboxImageTransfer {
+  readonly architecture: string;
+  withExclusiveAccess<T>(
+    operation: () => Promise<T>,
+    onWait?: () => void,
+  ): Promise<T>;
+  findImported(
+    image: SandboxImage,
+    hash?: string,
+  ): Promise<SandboxImage | null>;
+  buildAndImport(layers: readonly SandboxImageBuildRequest[]): Promise<{
+    readonly image: SandboxImage;
+    readonly builder: "docker" | "podman" | "vm";
+    readonly sources: readonly BuilderImage[];
+  }>;
+  removeObsolete(image: SandboxImage): Promise<boolean>;
+}
+
 export interface SandboxRuntimeSelection {
+  readonly imageTransfer?: SandboxImageTransfer;
   readonly runtime: SandboxRuntime;
   readonly imageBuilder: SandboxImageBuilder;
   readonly imageOwnershipKey: string;

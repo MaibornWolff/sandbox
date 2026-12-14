@@ -1,5 +1,5 @@
 import { splitColonString, windowsPathToDocker } from "#shared/text/index.js";
-import type { AllowedNetwork } from "./config.js";
+import type { AllowedNetwork, Config } from "./config.js";
 import {
   ALL_NETWORK_PORTS,
   isNetworkPort,
@@ -33,6 +33,39 @@ function parseNetworkPorts(value: string, input: string): NetworkPortSelection {
   const isPortSet = input.startsWith("{") && input.endsWith("}");
   if (!isPortSet) return [parseNetworkPort(value, input)];
   return parsePortSet(value, input.slice(1, -1).trim());
+}
+
+export function parseAllowedNetworks(
+  values: readonly string[],
+  runtime: Config["runtime"],
+): AllowedNetwork[] {
+  if (runtime !== "microsandbox") return values.map(parseAllowedNetwork);
+  return values.map((value) => {
+    const match = /^(?:\[([a-fA-F0-9:.]+)\]|([^:[\]]+))(?::(.*))?$/u.exec(
+      value,
+    );
+    if (!match || (match[1] && !match[1].includes(":"))) {
+      throw new Error(
+        `Invalid allow_network entry: ${value}. Put IPv6 addresses in brackets.`,
+      );
+    }
+    const ports = match[3];
+    if (
+      ports !== undefined &&
+      !/^(?:\*|\d+|\{\s*(?:\*|\d+(?:\s*,\s*\d+)*)\s*\})$/u.test(ports)
+    ) {
+      throw new Error(
+        `Invalid allow_network ports in ${value}. Use a number, a set such as {80,443}, or *.`,
+      );
+    }
+    if (!match[1]) return parseAllowedNetwork(value);
+    return {
+      host: match[1],
+      wildcard: false,
+      ports:
+        ports === undefined ? DEFAULT_PORTS : parseNetworkPorts(value, ports),
+    };
+  });
 }
 
 export function parseAllowedNetwork(value: string): AllowedNetwork {

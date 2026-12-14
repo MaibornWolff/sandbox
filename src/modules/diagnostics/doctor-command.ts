@@ -1,5 +1,8 @@
 import chalk from "chalk";
-import { getConfigurationService } from "#modules/configuration/index.js";
+import {
+  formatMicrosandboxOptions,
+  getConfigurationService,
+} from "#modules/configuration/index.js";
 import { getClock } from "#platform/clock/index.js";
 import { getTerminal } from "#platform/terminal/index.js";
 import { checkConfigurationDiagnostics } from "./configuration-diagnostics.js";
@@ -13,13 +16,20 @@ import {
 import { checkSettingsDiagnostics } from "./settings-diagnostics.js";
 
 export async function doctorCommand(): Promise<void> {
-  getConfigurationService();
+  const resolution = getConfigurationService().loadUserRuntimeResolution();
   getClock().now();
   getTerminal().stdout.write(`${chalk.bold("Sandbox Doctor\n")}\n`);
   const summary: DoctorSummary = { errors: 0, warnings: 0 };
 
-  const dockerResult = await checkDocker();
+  const dockerResult = await checkDocker(resolution);
   displayDockerStatus(dockerResult);
+  if (resolution.configuredRuntime === "microsandbox") {
+    for (const line of formatMicrosandboxOptions(
+      resolution.options.microsandbox,
+      resolution.fullNetwork ?? false,
+    ))
+      getTerminal().stdout.write(`  ${line}\n`);
+  }
   summary.errors += dockerResult.errors.length;
   summary.warnings += dockerResult.warnings.length;
 

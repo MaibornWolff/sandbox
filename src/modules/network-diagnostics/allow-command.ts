@@ -18,6 +18,7 @@ import {
 } from "#platform/terminal/index.js";
 import { generateProjectSlug } from "#shared/text/index.js";
 import { deriveAllowDomainChoices } from "./allow-domain-selection.js";
+import { HOST_LOGS_UNAVAILABLE } from "./network-diagnostics.js";
 import { collectContainerEntries } from "./network-log-collection.js";
 
 type ConfigTarget = "global" | "project";
@@ -34,6 +35,10 @@ export async function networkAllowCommand(
     await configuration.load(options);
   const { runtime } = await runtimeProvider.resolve(runtimeResolution);
 
+  if (runtime.capabilities.networkEnforcement === "host") {
+    logger.warn(HOST_LOGS_UNAVAILABLE);
+    return;
+  }
   const containers = await findSandboxContainers(runtime, {
     status: "running",
     projectSlug: generateProjectSlug(projectRoot),

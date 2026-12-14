@@ -173,6 +173,75 @@ const HOOKS_ENVIRONMENT = {
 };
 
 describe("container lifecycle hooks", () => {
+  test("VM init ignores guest firewall, SSH proxy and TCP bridge settings", async () => {
+    await using app = await setupContainerToolsAppTest({
+      variables: {
+        SANDBOX_HOST_ACCESS_NAME: "",
+        SANDBOX_GUEST_HOST_MAPPINGS: "invalid",
+        SANDBOX_FIREWALL: MANAGED_NETWORK,
+        CLAUDE_CODE_SSE_PORT: "12345",
+      },
+    });
+    app.processes
+      .expectStart({ match: { name: "guest-engine-prepare" } })
+      .exit();
+    const execution = app.cli.run("microsandbox-entrypoint", "none");
+    await app.entrypoint.waitForReady();
+    expect(app.settings.initialApplyRequests()).toBe(1);
+    expect(childEventLabels(app)).toEqual(["spawn:guest-engine-prepare"]);
+    expect(
+      app.files.exists("/etc/ssh/ssh_config.d/50-sandbox-proxy.conf"),
+    ).toBe(false);
+    expect(app.files.exists("/etc/squid/squid.conf")).toBe(false);
+    expect(app.files.exists("/etc/dnsmasq.d/sandbox.conf")).toBe(false);
+    expect((await stopReadyEntrypoint(app, execution)).exitCode).toBe(143);
+  });
+
+  test("keeps both guest engines ready throughout the hook lifecycle", async () => {
+    await using app = await setupContainerToolsAppTest({
+      variables: HOOKS_ENVIRONMENT,
+    });
+    const hooks = givenContainerHooks(app);
+    const engine = (name: string) =>
+      app.processes.expectStart({ match: { name: `guest-engine-${name}` } });
+    engine("prepare").exit();
+    const daemon = engine("start-docker");
+    daemon.exitOnSignal();
+    engine("probe-docker").exit();
+    const podman = engine("probe-podman");
+    const stop = engine("stop-podman");
+    const cleanup = engine("cleanup-docker");
+    const sync = app.processes.expectStart({
+      match: { command: "/usr/bin/sync" },
+    });
+    const execution = app.cli.run("microsandbox-entrypoint", "docker-podman");
+    await podman.waitForStart();
+    expect(hooks.start.pid).toBeUndefined();
+    podman.exit();
+    await hooks.start.waitForStart();
+    hooks.start.exit({ stdout: "ok\n" });
+    await app.entrypoint.waitForReady();
+    app.signals.send("SIGTERM");
+    await hooks.stop.waitForStart();
+    expect(stop.pid).toBeUndefined();
+    expect(daemon.signals).toEqual([]);
+    hooks.stop.exit({ stdout: "ok\n" });
+    await stop.waitForStart();
+    stop.exit();
+    await cleanup.waitForStart();
+    expect(sync.pid).toBeUndefined();
+    cleanup.exit();
+    expect((await sync.waitForStart()).args).toEqual([
+      "-f",
+      "/var/lib/sandbox-engine",
+    ]);
+    expect(app.settings.finalSyncRequests()).toBe(1);
+    sync.exit();
+    expect((await execution).exitCode).toBe(143);
+    expect(daemon.signals).toEqual(["SIGTERM"]);
+    expect(app.children.pending()).toBe(0);
+  });
+
   test("gates readiness and completes stop hooks before settings sync", async () => {
     await using app = await setupContainerToolsAppTest({
       variables: HOOKS_ENVIRONMENT,

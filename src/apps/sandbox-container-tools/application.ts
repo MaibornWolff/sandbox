@@ -1,4 +1,5 @@
 import type { Command } from "commander";
+import { reportSupervisorStatus } from "#platform/container-system/index.js";
 import { formatErrorDiagnostics, getLogger } from "#platform/logging/index.js";
 import { getTerminal, type Terminal } from "#platform/terminal/index.js";
 import { getErrorMessage } from "#shared/errors/index.js";
@@ -51,12 +52,22 @@ export async function runContainerToolsApplication(
     await program.parseAsync(argv.length === 0 ? ["--help"] : [...argv], {
       from: "user",
     });
-    return exitCode;
   } catch (error) {
     if (!isCommanderError(error)) {
       getLogger().debug(formatErrorDiagnostics(error));
       terminal.stderr.write(`${getErrorMessage(error)}\n`);
     }
-    return getErrorExitCode(error);
+    exitCode = getErrorExitCode(error);
   }
+  if (argv[0] === "microsandbox-entrypoint") {
+    try {
+      reportSupervisorStatus(exitCode);
+    } catch (error) {
+      terminal.stderr.write(
+        `Cannot report Microsandbox supervisor status: ${getErrorMessage(error)}\n`,
+      );
+      return 1;
+    }
+  }
+  return exitCode;
 }

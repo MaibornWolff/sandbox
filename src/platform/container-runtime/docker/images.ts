@@ -153,6 +153,10 @@ function parseImageInspection(output: string, reference: string): ImageDetails {
     references: parseReferences(record.RepoTags),
     labels,
     sizeBytes: record.Size,
+    ...(typeof record.Architecture === "string"
+      ? { architecture: record.Architecture }
+      : {}),
+    ...(typeof record.Os === "string" ? { os: record.Os } : {}),
   };
 }
 

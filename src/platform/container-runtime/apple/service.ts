@@ -6,7 +6,10 @@ import type { ContainerOperations } from "../container-contract.js";
 import type { RuntimeExecutor } from "../executor.js";
 import { RuntimeHostNotReadyError } from "../host-readiness.js";
 import type { ImageOperations } from "../image-contract.js";
-import type { RuntimeDefinition } from "../runtime-definition.js";
+import {
+  type RuntimeDefinition,
+  selectSharedImageStore,
+} from "../runtime-definition.js";
 import type { AppleContainerOptions } from "../runtime-options.js";
 import {
   createSandboxImageBuilder,
@@ -98,17 +101,19 @@ function parseServiceStatus(output: string): string {
   return parsed.status;
 }
 
-export class AppleContainerService
-  implements SandboxRuntime, SandboxImageBuilder
-{
+export class AppleContainerService implements SandboxRuntime {
   readonly runtime = "apple-container" as const;
+  readonly capabilities = {
+    networkEnforcement: "guest",
+    hostServices: "tcp",
+  } as const;
   private readonly binaryName = APPLE_BINARY_NAME;
   readonly instances: SandboxInstanceOperations;
   readonly storage: SandboxStorageOperations;
   private readonly containers: ContainerOperations;
   private readonly images: ImageOperations;
   private readonly volumes: VolumeOperations;
-  private readonly imageBuilder: SandboxImageBuilder;
+  readonly imageBuilder: SandboxImageBuilder;
   private readonly networking: AppleNetworking;
   private hostReadiness: Promise<SandboxRuntimeInfo> | undefined;
 
@@ -152,15 +157,6 @@ export class AppleContainerService
       "apple-container-volumes",
     );
   }
-
-  isAvailable: SandboxImageBuilder["isAvailable"] = (image) =>
-    this.imageBuilder.isAvailable(image);
-
-  build: SandboxImageBuilder["build"] = (request) =>
-    this.imageBuilder.build(request);
-
-  removeUnused: SandboxImageBuilder["removeUnused"] = (request) =>
-    this.imageBuilder.removeUnused(request);
 
   ensureHostReady(): Promise<SandboxRuntimeInfo> {
     this.hostReadiness ??= this.checkHostReadiness();
@@ -252,5 +248,7 @@ export const APPLE_CONTAINER_RUNTIME_DEFINITION: RuntimeDefinition = {
   binaryName: APPLE_BINARY_NAME,
   isSupportedOnHost: () => getHostEnvironment().platform === "darwin",
   create: (exec, options) =>
-    new AppleContainerService(exec, options["apple-container"]),
+    selectSharedImageStore(
+      new AppleContainerService(exec, options["apple-container"]),
+    ),
 };

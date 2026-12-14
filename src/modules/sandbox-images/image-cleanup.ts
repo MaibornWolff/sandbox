@@ -1,5 +1,8 @@
 import chalk from "chalk";
-import type { SandboxImageBuilder } from "#platform/container-runtime/index.js";
+import type {
+  SandboxImageBuilder,
+  SandboxImageTransfer,
+} from "#platform/container-runtime/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import { readState, writeState } from "#platform/state/index.js";
 
@@ -12,12 +15,94 @@ interface RemovalStats {
 
 interface SandboxImageCleanupServices {
   readonly imageBuilder: SandboxImageBuilder;
+  readonly imageTransfer?: SandboxImageTransfer;
   readonly imageOwnershipKey: string;
+}
+
+async function removeOldImports(
+  images: NonNullable<ReturnType<typeof readState>["sandboxImages"]>,
+  prefix: string,
+  transfer: SandboxImageTransfer,
+) {
+  let removed = 0;
+  for (const [key, image] of Object.entries(images)) {
+    if (
+      key !== `${prefix}obsolete:${image.reference}` ||
+      image.labels?.[SANDBOX_MANAGED_IMAGE_LABEL] !== "true"
+    )
+      continue;
+    if (
+      Object.entries(images).some(
+        ([other, record]) =>
+          other !== key && record.reference === image.reference,
+      )
+    )
+      continue;
+    try {
+      if (await transfer.removeObsolete(image)) {
+        delete images[key];
+        removed++;
+      }
+    } catch (error) {
+      getLogger().warn(`Kept Microsandbox image ${image.reference}: ${error}`);
+    }
+  }
+
+  return removed;
+}
+
+async function cleanTransferred(
+  services: SandboxImageCleanupServices,
+  transfer: SandboxImageTransfer,
+): Promise<RemovalStats> {
+  const prefix = `${services.imageOwnershipKey}:`;
+  const images = readState().sandboxImages ?? {};
+  let removed = await removeOldImports(images, prefix, transfer);
+  let bytes = 0;
+  for (const builder of ["podman", "docker"] as const) {
+    const records = Object.entries(images)
+      .filter(([key]) => key.startsWith(`${prefix}builder:${builder}:`))
+      .map(([, value]) => value);
+    const current = new Set(
+      Object.entries(images)
+        .filter(
+          ([key]) =>
+            key.startsWith(`${builder}:`) ||
+            key.includes(`:builder:${builder}:`),
+        )
+        .map(([, record]) => record.digest),
+    );
+    const candidates = [
+      ...new Set(records.flatMap((record) => record.ownedDigests ?? [])),
+    ].filter(
+      (digest) => !current.has(digest) && /^sha256:[a-f0-9]{64}$/u.test(digest),
+    );
+    if (!candidates.length) continue;
+    const result = await services.imageBuilder.removeUnused({
+      builder,
+      candidates,
+      managedLabel: { key: SANDBOX_MANAGED_IMAGE_LABEL, value: "true" },
+    });
+    const deleted = new Set(result.removed.map((item) => item.digest));
+    removed += deleted.size;
+    bytes += result.estimatedReclaimedBytes;
+    for (const record of records)
+      record.ownedDigests = record.ownedDigests?.filter(
+        (digest) => !deleted.has(digest),
+      );
+  }
+  if (removed) writeState({ sandboxImages: images });
+  return { removed, freedSpace: formatImageSize(bytes) };
 }
 
 export async function removeUnusedManagedImages(
   services: SandboxImageCleanupServices,
 ): Promise<RemovalStats> {
+  const transfer = services.imageTransfer;
+  if (transfer)
+    return transfer.withExclusiveAccess(() =>
+      cleanTransferred(services, transfer),
+    );
   const logger = getLogger();
   const prefix = `${services.imageOwnershipKey}:`;
   const state = readState();

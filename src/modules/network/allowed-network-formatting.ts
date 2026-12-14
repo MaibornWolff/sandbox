@@ -30,7 +30,11 @@ export function mergeAllowedNetworks(rules: AllowedNetwork[]): string[] {
   return [...merged.values()]
     .map((rule) =>
       formatNetworkDomain(
-        rule.wildcard ? `*.${rule.host}` : rule.host,
+        rule.wildcard
+          ? `*.${rule.host}`
+          : rule.host.includes(":")
+            ? `[${rule.host}]`
+            : rule.host,
         rule.ports,
       ),
     )

@@ -5,9 +5,9 @@ import {
   getProjectDockerfilePath,
   injectAllowedDomains,
   type PersistPathInput,
-  type RuntimeId,
 } from "#modules/configuration/index.js";
 import { BASE_IMAGE, USER_IMAGE } from "#modules/sandbox-resources/index.js";
+import type { RuntimeId } from "#platform/container-runtime/index.js";
 import { getHostEnvironment } from "#platform/environment/index.js";
 import { pathExists, readTextFile } from "#platform/filesystem/index.js";
 import {
@@ -15,6 +15,7 @@ import {
   validateToolIds,
 } from "../initialization/build-context-detection.js";
 import { generateDockerfile } from "../tools/dockerfile-generation.js";
+import { PROJECT_TOOL_REGISTRY } from "../tools/tool-registry.js";
 import { resolveTools } from "../tools/tool-resolution.js";
 import {
   injectNamedVolumePersistPaths,
@@ -187,7 +188,7 @@ export function getProjectFileDefinitions(): FileDefinition[] {
       getPath: () =>
         getProjectDockerfilePath(getHostEnvironment().currentWorkingDirectory),
       getTemplate: ({ toolIds }) => {
-        const resolved = resolveTools(toolIds);
+        const resolved = resolveTools(toolIds, PROJECT_TOOL_REGISTRY);
         return generateDockerfile({
           tools: resolved.dependencyClosure,
           baseImage: getProjectBaseImage(),

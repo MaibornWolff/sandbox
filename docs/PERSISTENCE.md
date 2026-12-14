@@ -48,11 +48,33 @@ persist_paths = [{ path = "/nix", use_named_volume = "nix" }]
 
 This storage is global across projects.
 Docker and Podman use named volumes.
-Apple uses runtime-owned host directories and initializes new storage from image contents.
+Apple and Microsandbox use runtime-managed directories and initialize new storage from image contents.
 
 Use an absolute or home-relative path.
 Do not combine `use_named_volume` with `default`, `only_if_exists`, or a glob.
 Use each volume name once.
+
+## Microsandbox engine data
+
+By default, removing the VM deletes its engine disk, including nested images, writable layers and volumes.
+Docker and Podman use separate stores on **one** ext4 disk.
+They can use the same volume name for different data, but either engine can fill the disk.
+This storage is independent of `persist_paths`, shared settings and the workspace image builder.
+
+To keep engine data, set `container_engine_persist = true` in `[runtimes.microsandbox]` in your user configuration before starting the VM.
+Treat retained layers and volumes as sensitive.
+Only one VM can write to a persistent disk at a time.
+Stop the previous VM before reusing it.
+
+Reuse depends on the project, approved access, network policy, engine modes, guest sudo, [nested virtualization](MICROSANDBOX.md#run-a-nested-vm) and user ID mapping.
+Reordering the engines does not select another disk.
+Changing permissions can select a different disk and leave the old data in storage.
+Changing `container_engine_disk` does not resize an existing disk.
+Restore its original size if Sandbox rejects the mismatch.
+
+Turning persistence off or running `sandbox clean --data` does **not** delete a retained engine disk.
+Sandbox has no command to delete it.
+Use disposable storage unless you need reuse and can manage the retained data separately.
 
 ## Remove data
 

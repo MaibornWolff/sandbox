@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   parseAllowedNetwork,
+  parseAllowedNetworks,
   parseMount,
   parsePort,
 } from "./config-value-parsing.js";
@@ -142,6 +143,36 @@ describe("parsePort", () => {
 
   test("specific interface: 192.168.1.1:8080:3000", async () => {
     expect(parsePort("192.168.1.1:8080:3000")).toBe("192.168.1.1:8080:3000");
+  });
+});
+
+describe("Microsandbox allow_network", () => {
+  test("accepts bracketed IPv6 and preserves default ports and port sets", () => {
+    expect(
+      parseAllowedNetworks(
+        ["[2001:db8::1]:{22, 443}", "*.example.org", "db.example.org:{*}"],
+        "microsandbox",
+      ),
+    ).toEqual([
+      { host: "2001:db8::1", wildcard: false, ports: [22, 443] },
+      { host: "example.org", wildcard: true, ports: [80, 443] },
+      { host: "db.example.org", wildcard: false, ports: "*" },
+    ]);
+  });
+  test.each([
+    "host:443:22",
+    "host:443/udp",
+    "host:{22,443x}",
+    "host:80.2",
+    "host:80-90",
+    "host:443,80",
+    "2001:db8::1",
+    "[example.org]:22",
+    "[::1]:80a",
+  ])("does not silently reinterpret %s", (value) => {
+    expect(() => parseAllowedNetworks([value], "microsandbox")).toThrow(
+      "allow_network",
+    );
   });
 });
 

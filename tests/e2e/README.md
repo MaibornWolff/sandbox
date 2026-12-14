@@ -1,12 +1,12 @@
-# Container-Backed End-to-End Tests
+# Workspace End-to-End Tests
 
-These tests verify behavior that requires a real container boundary. They do not repeat complete command or business-rule matrices.
+These tests verify behavior that requires a real container or VM boundary. They do not repeat complete command or business-rule matrices.
 
 ## Prerequisites
 
 Install these dependencies:
 
-- Docker, Podman, or Apple `container` 1.4.1 or newer
+- Docker, Podman, Apple `container` 1.4.1 or newer, or [Microsandbox](../../docs/MICROSANDBOX.md)
 - macOS 26 or newer for Apple `container`
 - Node.js 24.22.1 or a later Node.js 24 release
 - GNU `timeout` or `gtimeout`
@@ -42,10 +42,12 @@ SANDBOX_E2E_EXTENDED=1 bun test tests/e2e-extended/host-command-escape.test.ts \
 To test a standalone release, extract the full archive and pass `--binary /absolute/path/to/bin/sandbox` to `bun run test:e2e`.
 The executable must stay with its bundled files.
 The isolated clipboard fixture still uses the interpreted CLI to inject a test clipboard.
+For Microsandbox release archives, the runner installs the checkout's provider in the test data directory.
+The archive verifies the provider checksum.
 
 Tests use the runtime selected in your global user configuration by default. `SANDBOX_CONFIG_DIR` and platform config paths work as they do in the CLI. Only the runtime selection is copied into the isolated test configuration. Project configuration and other user settings are not copied. If no user runtime is selected, the CLI uses its normal runtime auto-detection.
 
-Select a runtime explicitly with `bun run test:e2e:docker`, `bun run test:e2e:podman`, or `bun run test:e2e:apple-container`.
+Select a runtime explicitly with `bun run test:e2e:docker`, `bun run test:e2e:podman`, `bun run test:e2e:apple-container` or `bun run test:e2e:microsandbox`.
 Use `--file` and `--test-name-pattern` to build a fresh snapshot and run a single case:
 
 ```bash
@@ -59,6 +61,36 @@ SANDBOX_BIN=/absolute/path/to/main.js bun test --timeout 30000 tests/e2e/
 ```
 
 Set `SANDBOX_TEST_TMP` to use another runtime-shared temporary directory. The default directory is `test-tmp/e2e` in the repository.
+
+## Microsandbox
+
+Run these commands on a host with hardware virtualization and the optional npm dependencies installed:
+
+```bash
+bun run test:e2e:microsandbox
+bun run test:e2e:microsandbox --file stdin.test.ts
+```
+
+The runner creates a private VM store and Sandbox data directory for each run.
+Use the runner instead of `bun test` so the tests cannot use your normal VM store.
+The [image builder](../../docs/MICROSANDBOX.md#choose-an-image-builder) can use your local Docker or Podman image cache.
+Allow space for [image transfers and VM disks](../../docs/MICROSANDBOX.md#plan-disk-space).
+The core suite tests the host network policy directly instead of looking for a guest proxy or DNS daemon.
+To check the installed SDK, trust and cold imports without starting a VM, use `--file microsandbox.test.ts`.
+
+The extended engine test uses a fresh store in `/tmp` and a 12 GiB engine disk.
+Sandbox checks free space before each build, transfer and VM start.
+Allow at least 21 GiB free after the image import for the workspace disks and reserve.
+The test builds an image in a disposable VM, runs Docker Compose and Podman together, and checks session isolation, persistence, network policy and shutdown.
+
+```bash
+bun run test:e2e:microsandbox --extended --file microsandbox.test.ts
+```
+
+For mixed modes, set `SANDBOX_TEST_ENGINES="docker podman-rootful"` before the command.
+Use `SANDBOX_TEST_NESTED=1` only on a host that supports nested virtualization.
+To test image reuse on Linux, set `SANDBOX_TEST_ISOLATED_PODMAN_SOCKET` to the absolute path of a disposable Podman socket with its own image store.
+Never use your normal socket for that test.
 
 ## GitHub Actions
 

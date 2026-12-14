@@ -1,7 +1,10 @@
 import chalk from "chalk";
 import { getConfigurationService } from "#modules/configuration/index.js";
 import { getClock } from "#platform/clock/index.js";
-import type { SandboxRuntime } from "#platform/container-runtime/index.js";
+import type {
+  RuntimeId,
+  SandboxRuntime,
+} from "#platform/container-runtime/index.js";
 import { getRuntimeProvider } from "#platform/container-runtime/index.js";
 import {
   buildSessionStatusCommand,
@@ -47,7 +50,7 @@ export interface SandboxStatus {
   projectSlug: string | null;
   /** Full ID of the looked-up session, or `null` without `--session`. */
   sessionId: string | null;
-  runtime: "apple-container" | "docker" | "podman";
+  runtime: RuntimeId;
   containers: ContainerStatusInfo[];
 }
 

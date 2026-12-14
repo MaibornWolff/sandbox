@@ -8,7 +8,10 @@ import { createDockerImageOperations } from "../docker/images.js";
 import { createDockerVolumeOperations } from "../docker/volumes.js";
 import type { RuntimeExecutor } from "../executor.js";
 import type { ImageOperations } from "../image-contract.js";
-import type { RuntimeDefinition } from "../runtime-definition.js";
+import {
+  type RuntimeDefinition,
+  selectSharedImageStore,
+} from "../runtime-definition.js";
 import {
   createSandboxImageBuilder,
   createSandboxInstanceOperations,
@@ -82,14 +85,18 @@ function limitPodmanContainerCommands(exec: RuntimeExecutor): RuntimeExecutor {
   };
 }
 
-export class PodmanService implements SandboxRuntime, SandboxImageBuilder {
+export class PodmanService implements SandboxRuntime {
   readonly runtime = "podman" as const;
+  readonly capabilities = {
+    networkEnforcement: "guest",
+    hostServices: "tcp",
+  } as const;
   readonly instances: SandboxInstanceOperations;
   readonly storage: SandboxStorageOperations;
   private readonly containers: ContainerOperations;
   private readonly images: ImageOperations;
   private readonly volumes: VolumeOperations;
-  private readonly imageBuilder: SandboxImageBuilder;
+  readonly imageBuilder: SandboxImageBuilder;
   private readonly host: ReturnType<typeof createPodmanHostOperations>;
 
   constructor(exec: RuntimeExecutor) {
@@ -116,15 +123,6 @@ export class PodmanService implements SandboxRuntime, SandboxImageBuilder {
     this.host = createPodmanHostOperations(exec);
   }
 
-  isAvailable: SandboxImageBuilder["isAvailable"] = (image) =>
-    this.imageBuilder.isAvailable(image);
-
-  build: SandboxImageBuilder["build"] = (request) =>
-    this.imageBuilder.build(request);
-
-  removeUnused: SandboxImageBuilder["removeUnused"] = (request) =>
-    this.imageBuilder.removeUnused(request);
-
   ensureHostReady(): Promise<SandboxRuntimeInfo> {
     return this.host.ensureReady();
   }
@@ -146,5 +144,5 @@ export const PODMAN_RUNTIME_DEFINITION: RuntimeDefinition = {
   runtime: "podman",
   binaryName: "podman",
   isSupportedOnHost: () => true,
-  create: (exec) => new PodmanService(exec),
+  create: (exec) => selectSharedImageStore(new PodmanService(exec)),
 };

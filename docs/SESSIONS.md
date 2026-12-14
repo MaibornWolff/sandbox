@@ -109,14 +109,14 @@ Document fields:
 | Field | Type | Meaning |
 |---|---|---|
 | `schemaVersion` | number | Version of the format, currently `1` |
-| `runtime` | string | The runtime that status used: `"docker"`, `"podman"`, or `"apple-container"` |
+| `runtime` | string | The runtime that status used: `"docker"`, `"podman"`, `"apple-container"`, or `"microsandbox"` |
 | `containers` | array | Running Sandbox containers of the current project, or of all projects with `--all`. With `--session`, only the container of that session, with only that session in `sessions`. |
 
 Container fields:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `containerId` | string | Container ID as the runtime reports it. Use it with the commands of the CLI that `runtime` names, for example `docker stats <containerId>`. With `apple-container`, the ID is equal to the container name. |
+| `containerId` | string | Container ID as the runtime reports it. Use it with the commands of the CLI that `runtime` names, for example `docker stats <containerId>`. With `apple-container`, the ID is equal to the container name. With `microsandbox`, the ID identifies the physical VM and `name` is its Sandbox alias. |
 | `name` | string | Container name |
 | `project.slug` | string | Project slug |
 | `project.dir` | string or `null` | Project folder on the host. `null` for containers from older Sandbox versions. |

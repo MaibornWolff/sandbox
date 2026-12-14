@@ -19,6 +19,7 @@ import {
   runSettingsApplyAsSandbox,
   runSettingsSyncAsSandbox,
   startIdeBridge,
+  syncGuestStorage,
   terminateContainerSessions,
 } from "#platform/container-system/index.js";
 import {
@@ -34,6 +35,7 @@ import {
 
 import { getErrorMessage } from "#shared/errors/index.js";
 import { runContainerHooks } from "./container-hooks.js";
+import { type GuestLaunch, startGuestEngines } from "./guest-engine.js";
 
 function idleTimeoutMilliseconds(value: string | undefined): number {
   if (value === undefined) return 5_000;
@@ -45,7 +47,7 @@ function idleTimeoutMilliseconds(value: string | undefined): number {
 }
 
 export async function runContainerEntrypoint(
-  _defaultCommand: readonly string[] = [],
+  guest?: GuestLaunch,
 ): Promise<number> {
   const environment = getSandboxEnvironment();
   const clock = getClock();
@@ -56,6 +58,7 @@ export async function runContainerEntrypoint(
   let ready = false;
   let graceful = false;
   let hookPlan: ReturnType<typeof parseBootHooks>;
+  const engineCleanup = new AsyncDisposableStack();
   const networkCancellation = new AbortController();
   const signalReceived = processes.termination;
   void signalReceived.then((signal) => {
@@ -72,10 +75,9 @@ export async function runContainerEntrypoint(
     hookPlan = parseBootHooks(environment.variables[HOOK_BOOT_ENV]);
     repairMountOwnership();
     logger.debug("mount ownership repaired");
-    const hostAccessName = environment.variables.SANDBOX_HOST_ACCESS_NAME;
-    if (!hostAccessName) {
-      throw new Error("SANDBOX_HOST_ACCESS_NAME is required");
-    }
+    const hostAccessName = guest
+      ? undefined
+      : requireHostAccessName(environment);
     const networkStartup = prepareNetworkStartup({
       environment,
       hostAccessName,
@@ -102,17 +104,29 @@ export async function runContainerEntrypoint(
       signalReceived,
     });
     if (startupSignal) return getExitCodeForSignal(startupSignal);
-    const idePort = parseIdeBridgePort(
-      environment.variables.CLAUDE_CODE_SSE_PORT,
-    );
-    const ideLifecycle =
-      idePort === undefined
-        ? undefined
-        : startIdeBridge(idePort, hostAccessName);
-
-    const ownerFailure = ideLifecycle
-      ? Promise.race([ideLifecycle.failure, startupResult.lifecycle.failure])
-      : startupResult.lifecycle.failure;
+    let ownerFailure = startupResult.lifecycle.failure;
+    if (hostAccessName) {
+      ownerFailure = monitorIdeBridge(
+        environment,
+        hostAccessName,
+        ownerFailure,
+      );
+    }
+    if (guest) {
+      try {
+        const engines = await startGuestEngines(
+          guest,
+          engineCleanup,
+          ownerFailure,
+        );
+        ownerFailure = engines.failure;
+      } catch (error) {
+        if (receivedSignal) return getExitCodeForSignal(receivedSignal);
+        logger.error(getErrorMessage(error));
+        markContainerStartupFailed();
+        return 1;
+      }
+    }
     const hookSignal = await waitForContainerStartHooks({
       hookPlan,
       signalReceived,
@@ -128,14 +142,18 @@ export async function runContainerEntrypoint(
       ownerFailure,
       signalReceived,
       () => receivedSignal !== undefined,
+      guest !== undefined &&
+        environment.variables.SANDBOX_SUPERVISOR_STATUS === undefined,
     );
     graceful = true;
   } finally {
     await finishContainer({
       processes,
+      engineCleanup,
       ready,
       signal: receivedSignal,
       hookPlan: graceful ? hookPlan : undefined,
+      guest,
     });
   }
   return receivedSignal ? getExitCodeForSignal(receivedSignal) : 0;
@@ -177,7 +195,9 @@ async function waitForContainerStartHooks(options: {
 
 async function finishContainer(options: {
   readonly processes: ProcessManager;
+  readonly engineCleanup: AsyncDisposableStack;
   readonly ready: boolean;
+  readonly guest: GuestLaunch | undefined;
   readonly signal: NodeJS.Signals | undefined;
   readonly hookPlan: ReturnType<typeof parseBootHooks>;
 }): Promise<void> {
@@ -187,52 +207,73 @@ async function finishContainer(options: {
   )
     ? hookPlan
     : undefined;
+  await using shutdown = new AsyncDisposableStack();
+  if (options.guest && options.guest.variant !== "none")
+    shutdown.defer(syncGuestStorage);
+  shutdown.defer(syncSettings);
+  const terminate = () => terminateContainerSessions(signal ?? "SIGTERM");
+  // Let pending session controls report the startup failure before shutdown signals them.
+  const terminateFirst =
+    ready && (stopPlan !== undefined || options.guest !== undefined);
+  if (!terminateFirst) shutdown.defer(terminate);
+  shutdown.defer(() => shutdownManagedChildren(processes, signal));
+  shutdown.use(options.engineCleanup);
+  if (stopPlan)
+    shutdown.defer(() =>
+      runContainerHooks({ plan: stopPlan, event: "container.stop" }),
+    );
+  if (terminateFirst) shutdown.defer(terminate);
+  if (ready) clearContainerReady();
+}
+
+async function syncSettings() {
+  const logger = getLogger();
+  logger.debug("syncing settings");
   try {
-    if (ready) clearContainerReady();
-    if (stopPlan) {
-      try {
-        await terminateContainerSessions(signal ?? "SIGTERM");
-      } finally {
-        await runContainerHooks({ plan: stopPlan, event: "container.stop" });
-      }
-    }
-  } finally {
-    try {
-      await shutdownManagedChildren(processes, signal);
-    } finally {
-      try {
-        if (!stopPlan) await terminateContainerSessions(signal ?? "SIGTERM");
-      } finally {
-        const logger = getLogger();
-        logger.debug("syncing settings");
-        try {
-          await runSettingsSyncAsSandbox();
-        } catch (error) {
-          logger.debug(
-            `settings sync failed (non-fatal): ${getErrorMessage(error)}`,
-          );
-        }
-      }
-    }
+    await runSettingsSyncAsSandbox();
+  } catch (error) {
+    logger.debug(`settings sync failed (non-fatal): ${getErrorMessage(error)}`);
   }
+}
+
+function requireHostAccessName(environment: SandboxEnvironment): string {
+  const name = environment.variables.SANDBOX_HOST_ACCESS_NAME;
+  if (!name) throw new Error("SANDBOX_HOST_ACCESS_NAME is required");
+  return name;
+}
+
+function monitorIdeBridge(
+  environment: SandboxEnvironment,
+  hostAccessName: string,
+  networkFailure: Promise<Error>,
+): Promise<Error> {
+  const port = parseIdeBridgePort(environment.variables.CLAUDE_CODE_SSE_PORT);
+  if (port === undefined) return networkFailure;
+  return Promise.race([
+    networkFailure,
+    startIdeBridge(port, hostAccessName).failure,
+  ]);
+}
+
+function inactiveNetwork(): ContainerNetworkLifecycle {
+  return {
+    readiness: Promise.resolve(),
+    failure: new Promise<Error>(() => undefined),
+  };
 }
 
 async function prepareNetworkStartup(options: {
   readonly environment: SandboxEnvironment;
-  readonly hostAccessName: string;
+  readonly hostAccessName: string | undefined;
   readonly signal: AbortSignal;
 }): Promise<ContainerNetworkLifecycle> {
   const { environment, hostAccessName, signal } = options;
+  if (!hostAccessName) return inactiveNetwork();
   const hostMappings = parseGuestHostMappings(
     environment.variables.SANDBOX_GUEST_HOST_MAPPINGS,
   );
   const serializedNetwork = environment.variables.SANDBOX_FIREWALL;
-  if (!serializedNetwork) {
-    return {
-      readiness: Promise.resolve(),
-      failure: new Promise<Error>(() => undefined),
-    };
-  }
+  if (!serializedNetwork) return inactiveNetwork();
   const lifecycle = await installContainerNetworkSecurity(
     parseNetworkBootstrapRequest(serializedNetwork),
     { signal, hostMappings, hostAccessName },
@@ -311,6 +352,7 @@ function updateIdleState(
 
 function shouldShutdownForIdle(options: {
   readonly state: IdleState;
+  readonly detachedGuest: boolean;
   readonly timeout: number;
   readonly now: number;
 }): boolean {
@@ -320,8 +362,10 @@ function shouldShutdownForIdle(options: {
   ) {
     return false;
   }
+  if (options.detachedGuest) clearContainerReady();
   const finalActivity = inspectSessionActivity();
   if (!finalActivity.active && !finalActivity.markerSeen) return true;
+  if (options.detachedGuest) markContainerReady();
   options.state.lastActivityAt = options.now;
   return false;
 }
@@ -359,12 +403,13 @@ async function waitForShutdown(
   ownerFailure: Promise<Error>,
   signalReceived: Promise<NodeJS.Signals>,
   signalWasReceived: () => boolean,
+  detachedGuest: boolean,
 ): Promise<void> {
   const timeout = idleTimeoutMilliseconds(
     environment.variables.SANDBOX_IDLE_TIMEOUT_SECONDS,
   );
   const state: IdleState = {
-    hadSessions: false,
+    hadSessions: detachedGuest,
     lastActivityAt: clock.now(),
   };
 
@@ -372,7 +417,7 @@ async function waitForShutdown(
     const now = clock.now();
     const activity = inspectSessionActivity();
     updateIdleState(state, activity, now);
-    if (shouldShutdownForIdle({ state, timeout, now })) return;
+    if (shouldShutdownForIdle({ state, timeout, now, detachedGuest })) return;
     const event = await waitForShutdownEvent(
       clock,
       ownerFailure,

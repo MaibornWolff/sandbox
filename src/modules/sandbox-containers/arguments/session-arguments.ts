@@ -1,6 +1,7 @@
 import { getNetworkSessionEnvironment } from "#modules/network/index.js";
 import type {
   SandboxExecSpec,
+  SandboxRuntimeCapabilities,
   TerminalSessionOptions,
 } from "#platform/container-runtime/index.js";
 import { getLogger } from "#platform/logging/index.js";
@@ -16,22 +17,40 @@ interface BuildSandboxExecSpecOptions {
   readonly stdin: boolean;
   readonly tty: boolean;
   readonly environment: readonly string[];
-  readonly proxyEnabled: boolean;
+  readonly networkEnforcement: SandboxRuntimeCapabilities["networkEnforcement"];
+  readonly noProxy: boolean;
+  readonly vmBootEnvironment?: Readonly<Record<string, string>>;
   readonly sessionEnvironment?: Readonly<Record<string, string>>;
   readonly verbose?: boolean;
+}
+
+function configuredEnvironment(options: BuildSandboxExecSpecOptions) {
+  const environment: Record<string, string> = {};
+  for (const assignment of options.environment) {
+    const separator = assignment.indexOf("=");
+    const name = assignment.slice(0, separator);
+    if (
+      options.networkEnforcement === "host" &&
+      /^(?:(?:https?|all|no|ftp)_proxy|node_use_env_proxy)$/iu.test(name)
+    )
+      continue;
+    environment[name] = assignment.slice(separator + 1);
+  }
+  if (options.vmBootEnvironment) {
+    for (const name of ["XDG_RUNTIME_DIR", "DOCKER_HOST", "DOCKER_BUILDKIT"]) {
+      const value = options.vmBootEnvironment[name];
+      if (value === undefined) delete environment[name];
+      else environment[name] = value;
+    }
+  }
+  return environment;
 }
 
 export function buildSandboxExecSpec(options: BuildSandboxExecSpecOptions): {
   readonly spec: SandboxExecSpec;
   readonly session: TerminalSessionOptions;
 } {
-  const environment: Record<string, string> = {};
-  for (const assignment of options.environment) {
-    const separator = assignment.indexOf("=");
-    environment[assignment.slice(0, separator)] = assignment.slice(
-      separator + 1,
-    );
-  }
+  const environment = configuredEnvironment(options);
   const passthroughVariables = getSessionEnvironmentVariables().filter(
     (entry): entry is { name: string; value: string } =>
       entry.value !== undefined && entry.value !== "",
@@ -41,7 +60,9 @@ export function buildSandboxExecSpec(options: BuildSandboxExecSpecOptions): {
   }
   Object.assign(
     environment,
-    getNetworkSessionEnvironment(options.proxyEnabled),
+    getNetworkSessionEnvironment(
+      options.networkEnforcement === "guest" && !options.noProxy,
+    ),
     options.sessionEnvironment ?? {},
   );
   if (options.verbose) environment.SANDBOX_DEBUG = "1";

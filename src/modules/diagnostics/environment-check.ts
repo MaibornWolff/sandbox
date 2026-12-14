@@ -52,7 +52,7 @@ async function checkDockerStatus(): Promise<DockerStatus> {
   } catch {
     return {
       available: false,
-      runtime: null,
+      runtime: resolution?.configuredRuntime ?? null,
       memoryOk: false,
       memoryGB: null,
       memoryScope: "unknown",
@@ -77,7 +77,9 @@ export function renderEnvironmentStatus(status: DockerStatus): string {
     lines.push(
       `  Runtime   ${chalk.red("✗")} Not available`,
       chalk.dim(
-        "            Install Docker, Podman, or Apple container to use sandbox",
+        status.runtime === "microsandbox"
+          ? "            Run sandbox doctor to check Microsandbox."
+          : "            Install Docker, Podman, or Apple container to use sandbox",
       ),
     );
   }

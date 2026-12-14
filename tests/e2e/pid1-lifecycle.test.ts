@@ -4,8 +4,14 @@ import {
   createTempProject,
   writeProjectFile,
 } from "./utils/project.js";
-import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
+import { getE2eRuntime } from "./utils/runtime.js";
+import {
+  assertSandboxSuccess,
+  createSandbox,
+  type SandboxInstance,
+} from "./utils/sandbox.js";
 
+const vm = getE2eRuntime() === "microsandbox";
 let projectDir: string;
 let sb: SandboxInstance;
 
@@ -59,6 +65,7 @@ beforeAll(async () => {
     "FROM sandbox-base:latest\nENV SANDBOX_IDLE_TIMEOUT_SECONDS=2\n",
   );
   sb = createSandbox({ cwd: projectDir, timeoutSeconds: 45 });
+  if (vm) assertSandboxSuccess(await sb.build());
 });
 
 afterAll(async () => {
@@ -75,10 +82,20 @@ describe("container PID 1 lifecycle", () => {
       "touch /tmp/pid1-session-marker; printf 'session-active\\n'; hostname; while [ ! -f /tmp/pid1-session-done ]; do sleep 0.05; done",
     ]);
     await longSession.waitForOutput("session-active");
-    const active = await sb.networkLogs("--raw");
-    expect(active.exitCode).toBe(0);
-    const originalRules = sessionFirewallRules(active.stdout);
-    expect(originalRules).toHaveLength(1);
+    const activeSession = async () => {
+      if (!vm) {
+        const logs = await sb.networkLogs("--raw");
+        assertSandboxSuccess(logs);
+        return sessionFirewallRules(logs.stdout);
+      }
+      const status = await sb.exec(["status", "--json"]);
+      assertSandboxSuccess(status);
+      const { containers } = JSON.parse(status.stdout);
+      expect(containers).toHaveLength(1);
+      return containers[0].sessions;
+    };
+    const original = await activeSession();
+    expect(original).toHaveLength(1);
 
     const shortSession = await sb.run(
       "sh",
@@ -86,11 +103,7 @@ describe("container PID 1 lifecycle", () => {
       "test -f /tmp/pid1-session-marker && hostname",
     );
     expect(shortSession.exitCode).toBe(0);
-    const afterShortSession = await sb.networkLogs("--raw");
-    expect(afterShortSession.exitCode).toBe(0);
-    expect(sessionFirewallRules(afterShortSession.stdout)).toEqual(
-      originalRules,
-    );
+    expect(await activeSession()).toEqual(original);
 
     expect((await sb.run("touch", "/tmp/pid1-session-done")).exitCode).toBe(0);
     const longResult = await longSession.result;

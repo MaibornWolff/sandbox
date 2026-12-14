@@ -29,9 +29,18 @@ export async function findSandboxContainers(
 ): Promise<SandboxContainer[]> {
   const { status = "all", projectSlug } = options;
   const entries = await service.instances.list({
-    all: status === "all",
+    all:
+      status === "all" ||
+      (status === "exited" && service.runtime === "microsandbox"),
     labels: { [SANDBOX_PROJECT_LABEL]: projectSlug ?? null },
-    ...(status === "all" ? {} : { states: [status] }),
+    ...(status === "all"
+      ? {}
+      : {
+          states:
+            status === "exited" && service.runtime === "microsandbox"
+              ? ["exited", "dead"]
+              : [status],
+        }),
   });
   return entries.map((entry) => ({
     id: entry.id,

@@ -213,6 +213,30 @@ describe("phased Dockerfile generation", () => {
 });
 
 describe("catalog Dockerfile behavior", () => {
+  test.each([
+    [["docker"], "docker"],
+    [["microsandbox"], "microsandbox"],
+    [["podman"], "podman"],
+    [["microsandbox", "docker"], "docker microsandbox"],
+    [
+      ["podman", "microsandbox", "docker", "podman"],
+      "docker podman microsandbox",
+    ],
+  ] as const)("installs %j once as root after user tools", (ids, expected) => {
+    const tools = resolveTools([...ids, "agent-browser"]).dependencyClosure;
+    const result = generateDockerfile({
+      tools,
+      baseImage: "sandbox-base:latest",
+    });
+    expect(result.match(/RUN sandbox-install-engines/g)).toHaveLength(1);
+    expect(position(result, "npm install -g")).toBeLessThan(
+      result.lastIndexOf("USER root"),
+    );
+    expect(result).toEndWith(
+      `USER root\n\nRUN sandbox-install-engines ${expected}\n`,
+    );
+  });
+
   test("installs Node and pnpm through mise without Corepack", () => {
     const resolved = resolveTools(["pnpm"]);
     const result = generateDockerfile({

@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { SandboxInstanceSpec } from "#platform/container-runtime/index.js";
+import type {
+  SandboxInstanceSpec,
+  SandboxVmSpec,
+} from "#platform/container-runtime/index.js";
 import {
   computeContainerHash,
   computeRuntimeContainerHash,
@@ -50,6 +53,61 @@ function hash(
 }
 
 describe("computeContainerHash", () => {
+  test("normalizes the guest engine set but separates engine modes, policy, trust, VM sizes and imports", () => {
+    const vm: SandboxVmSpec = {
+      network: { mode: "dns-sni", allow: [] },
+      cpus: 2,
+      memoryBytes: 2 ** 30,
+      rootDiskBytes: 2 ** 31,
+      guestRoot: true,
+      nestedVirtualization: false,
+      engines: {
+        kinds: ["docker", "podman"],
+        diskBytes: 2 ** 32,
+        persistent: true,
+        storageKey: "approved",
+      },
+      hostEndpoints: [{ guestPort: 49152, socketPath: "/tmp/a" }],
+    };
+    const vmHash = (changes: Partial<SandboxVmSpec> = {}) =>
+      hash(createSpec({ vm: { ...vm, ...changes } }));
+    expect(
+      vmHash({
+        engines: { ...vm.engines, kinds: ["podman", "docker"] },
+        hostEndpoints: [{ guestPort: 49152, socketPath: "/tmp/b" }],
+      }),
+    ).toBe(vmHash());
+    const hashes = [
+      vmHash(),
+      ...(
+        [
+          [],
+          ["docker"],
+          ["podman"],
+          ["docker-rootful", "podman"],
+          ["docker", "podman-rootful"],
+          ["docker-rootful", "podman-rootful"],
+        ] as const
+      ).map((kinds) => vmHash({ engines: { ...vm.engines, kinds } })),
+      vmHash({ engines: { ...vm.engines, persistent: false } }),
+      vmHash({ engines: { ...vm.engines, diskBytes: 2 ** 33 } }),
+      vmHash({ engines: { ...vm.engines, storageKey: "changed" } }),
+      vmHash({ cpus: 4 }),
+      vmHash({ memoryBytes: 2 ** 31 }),
+      vmHash({ rootDiskBytes: 2 ** 32 }),
+      vmHash({ guestRoot: false }),
+      vmHash({ nestedVirtualization: true }),
+      vmHash({ network: { mode: "full" } }),
+      vmHash({
+        network: { mode: "strict", allow: [], interceptedPorts: [443] },
+      }),
+      hash(
+        createSpec({ vm, image: { reference: "new", digest: "sha256:image" } }),
+      ),
+    ];
+    expect(new Set(hashes).size).toBe(hashes.length);
+  });
+
   test("is stable for equivalent map order", () => {
     const left = hash(createSpec());
     const right = hash(createSpec({ environment: { A: "1", B: "2" } }));

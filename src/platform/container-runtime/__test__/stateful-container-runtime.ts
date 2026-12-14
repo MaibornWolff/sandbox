@@ -13,7 +13,11 @@ import type {
   ImageOperations,
 } from "../image-contract.js";
 import type { SandboxRuntimeProvider } from "../index.js";
-import { RUNTIMES, type Runtime, type RuntimeProbe } from "../runtime-types.js";
+import {
+  AUTOMATIC_RUNTIMES,
+  type RuntimeId,
+  type RuntimeProbe,
+} from "../runtime-types.js";
 import {
   createSandboxImageBuilder,
   createSandboxInstanceOperations,
@@ -203,7 +207,7 @@ export interface StatefulContainerRuntimeHarness {
 }
 
 interface StatefulContainerRuntimeOptions {
-  readonly runtime?: Runtime;
+  readonly runtime?: RuntimeId;
 }
 
 interface LegacyContainerOperations {
@@ -306,7 +310,7 @@ function cloneRuntimeEvent(
 }
 
 class StatefulRuntimeWorld {
-  private readonly runtimeName: Runtime;
+  private readonly runtimeName: RuntimeId;
   private readonly recordedEvents: ContainerRuntimeEvent[] = [];
   private readonly configurations: Array<string | undefined> = [];
   private readonly containers = new Map<string, ManagedContainerState>();
@@ -330,6 +334,7 @@ class StatefulRuntimeWorld {
         docker: "Docker",
         podman: "Podman",
         "apple-container": "Apple container",
+        microsandbox: "Microsandbox",
       }[this.runtimeName]
     } version 24.0.0, build fixture`;
   }
@@ -888,6 +893,10 @@ class StatefulRuntimeWorld {
     const volumes = this.volumeOperations();
     const runtime: SandboxRuntime = {
       runtime: this.runtimeName,
+      capabilities:
+        this.runtimeName === "microsandbox"
+          ? { networkEnforcement: "host", hostServices: "vsock" }
+          : { networkEnforcement: "guest", hostServices: "tcp" },
       instances: createSandboxInstanceOperations(
         containers,
         resolveContentAddressedImage,
@@ -904,6 +913,7 @@ class StatefulRuntimeWorld {
             docker: "host.docker.internal",
             podman: "host.containers.internal",
             "apple-container": "host.container.internal",
+            microsandbox: "host.internal",
           }[this.runtimeName],
           memory:
             this.memoryBytes === null
@@ -955,7 +965,7 @@ class StatefulRuntimeWorld {
         },
         probe: async () =>
           this.probes ??
-          RUNTIMES.map((candidate) =>
+          AUTOMATIC_RUNTIMES.map((candidate) =>
             candidate === this.runtimeName
               ? {
                   runtime: candidate,

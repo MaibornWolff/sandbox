@@ -1,4 +1,5 @@
 import type * as http from "node:http";
+import { createConnection } from "node:net";
 import type { Duplex } from "node:stream";
 // `node-ws` aliases the npm `ws` package: under Bun the bare `ws` import resolves to a built-in shim that ignores the `ca` and `servername` pinning options.
 import WebSocket, {
@@ -322,8 +323,7 @@ async function authorizeAndUpgrade(options: {
 
 async function listen(
   server: http.Server,
-  host: string,
-  port: number,
+  options: StartWebSocketServerOptions,
 ): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const onError = (error: Error) => {
@@ -336,7 +336,8 @@ async function listen(
     };
     server.once("error", onError);
     server.once("listening", onListening);
-    server.listen(port, host);
+    if (options.socketPath !== undefined) server.listen(options.socketPath);
+    else server.listen(options.port, options.host);
   });
 }
 
@@ -382,6 +383,39 @@ async function startServer(
       });
       return;
     }
+    const tunnel = options.tunnel;
+    if (options.socketPath && tunnel && request.url === tunnel.path) {
+      if (
+        request.headers.upgrade !== "sandbox-stream" ||
+        head.length ||
+        !tunnel.authorize(request.headers)
+      ) {
+        rejectUpgrade(socket, {
+          accepted: false,
+          statusCode: 401,
+          reason: "Unauthorized",
+        });
+        return;
+      }
+      const target = createConnection({ host: "127.0.0.1", port: tunnel.port });
+      sockets.add(target);
+      target.on("error", () => socket.destroy());
+      socket.on("error", () => target.destroy());
+      target.once("close", () => {
+        sockets.delete(target);
+        socket.destroy();
+      });
+      socket.once("close", () => target.destroy());
+      target.once("connect", () => {
+        if (disposed || socket.destroyed) return target.destroy();
+        request.socket.setTimeout(0);
+        socket.write(
+          "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: sandbox-stream\r\n\r\n",
+        );
+        target.pipe(socket).pipe(target);
+      });
+      return;
+    }
     pendingUpgrades += 1;
     void authorizeAndUpgrade({
       request,
@@ -416,15 +450,23 @@ async function startServer(
         pendingUpgrades -= 1;
       });
   });
-  await listen(httpServer, options.host, options.port);
+  await listen(httpServer, options);
   const address = httpServer.address();
-  if (!address || typeof address === "string") {
+  if (
+    !address ||
+    (typeof address === "string"
+      ? address !== options.socketPath
+      : options.socketPath !== undefined)
+  ) {
     httpServer.close();
-    throw new Error("WebSocket server did not expose a TCP endpoint.");
+    throw new Error("WebSocket server did not expose the requested endpoint.");
   }
 
   const server: WebSocketServer = {
-    endpoint: { host: options.host, port: address.port },
+    endpoint: {
+      host: options.host,
+      port: typeof address === "string" ? options.port : address.port,
+    },
     certificate,
     connections,
     async [Symbol.asyncDispose]() {

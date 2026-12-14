@@ -7,6 +7,7 @@ import type {
   SettingsEntry,
 } from "#modules/configuration/index.js";
 import {
+  formatMicrosandboxOptions,
   getConfigurationService,
   getGlobalDockerfilePath,
   getProjectDockerfilePath,
@@ -221,6 +222,14 @@ function displayOptions(config: Config): void {
     );
   }
 
+  if (config.runtime === "microsandbox") {
+    for (const line of formatMicrosandboxOptions(
+      config.runtimes.microsandbox,
+      config.fullNetwork,
+    ))
+      writeLine(`  ${line}`);
+  }
+
   // Network settings
   if (config.fullNetwork) {
     writeLine(`  Full network: ${chalk.yellow("enabled")}`);
@@ -275,9 +284,9 @@ async function displaySettings(
 export async function showConfig(options: ConfigOverrides): Promise<void> {
   const { config, projectRoot, runtimeResolution } =
     await getConfigurationService().load(options);
-  config.runtime = (
-    await getRuntimeProvider().resolve(runtimeResolution)
-  ).runtime.runtime;
+  config.runtime =
+    runtimeResolution.configuredRuntime ??
+    (await getRuntimeProvider().resolve(runtimeResolution)).runtime.runtime;
 
   writeLine(chalk.bold("\nSandbox Configuration"));
   writeLine(chalk.bold("=====================\n"));

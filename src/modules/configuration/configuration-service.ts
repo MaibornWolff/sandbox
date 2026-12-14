@@ -14,10 +14,10 @@ import {
   readNetworkConfigFile,
   writeNetworkConfigFile,
 } from "./allowed-network-config-update.js";
-import type { ConfigOverrides, RuntimeId } from "./config.js";
+import type { ConfigOverrides } from "./config.js";
 import { applyCliOptions } from "./config-cli-overrides.js";
 import { createConfigFromDefaults } from "./config-defaults.js";
-import { applyTomlConfig } from "./config-merging.js";
+import { applyRuntimeConfig, applyTomlConfig } from "./config-merging.js";
 import { formatConfigPath } from "./config-path-display.js";
 import {
   getGlobalConfigPath,
@@ -35,8 +35,11 @@ type ConfigTarget = "global" | "project";
 
 interface ConfigurationService {
   load(options: ConfigOverrides): Promise<LoadConfigResult>;
+  verifyProjectTrust(projectRoot: string, expectedHash: string | null): void;
   /** Read runtime settings from the user config without project config or mounts. */
-  loadUserRuntimeResolution(): RuntimeResolutionRequest;
+  loadUserRuntimeResolution(): RuntimeResolutionRequest & {
+    readonly fullNetwork?: boolean;
+  };
   updateAllowedNetwork(options: {
     readonly target: ConfigTarget;
     readonly projectRoot: string;
@@ -100,7 +103,7 @@ export function createConfigurationService(): ConfigurationService {
     readonly sandboxDir: string;
     readonly mounts: readonly string[];
     readonly trust: boolean;
-  }): Promise<void> {
+  }): Promise<string | null> {
     const { projectRoot, sandboxDir, mounts } = options;
     const approval = inspectProjectTrust({
       projectRoot,
@@ -116,9 +119,9 @@ export function createConfigurationService(): ConfigurationService {
         new Date(clock.now()).toISOString(),
         resolveExistingMounts(mounts, projectRoot, true),
       );
-      return;
+      return approval.hash;
     }
-    if (approval.trusted) return;
+    if (approval.trusted) return approval.hash;
     if (!environment.interactive) {
       logger.error(
         `Untrusted project config at ${formatConfigPath(sandboxDir)}.\n  Use --trust or set SANDBOX_TRUST_ALL=1 to bypass.`,
@@ -139,6 +142,7 @@ export function createConfigurationService(): ConfigurationService {
       resolveExistingMounts(mounts, projectRoot, true),
     );
     logger.success("Project config trusted");
+    return approval.hash;
   }
 
   return {
@@ -151,12 +155,14 @@ export function createConfigurationService(): ConfigurationService {
       const globalConfig = loadTomlConfig(globalConfigPath);
       const sandboxDir = getProjectSandboxDir(projectRoot);
       const projectConfig = loadTomlConfig(getProjectConfigPath(projectRoot));
-      const configuredRuntime: RuntimeId | undefined =
-        projectConfig?.runtime ?? globalConfig?.runtime;
-      const config = createConfigFromDefaults(configuredRuntime ?? "docker");
+      const configuredRuntime = projectConfig?.runtime ?? globalConfig?.runtime;
+      const config = createConfigFromDefaults(
+        globalConfig?.runtime ?? "docker",
+      );
       const projectMounts = resolveTomlMounts(projectConfig, projectRoot, true);
+      let projectTrustHash: string | null = null;
       if (pathExists(sandboxDir)) {
-        await checkProjectTrust({
+        projectTrustHash = await checkProjectTrust({
           projectRoot,
           sandboxDir,
           mounts: projectMounts,
@@ -191,25 +197,43 @@ export function createConfigurationService(): ConfigurationService {
         config,
         projectRoot,
         repositoryRoots,
+        projectTrustHash,
         runtimeResolution: {
           ...(configuredRuntime ? { configuredRuntime } : {}),
           options: config.runtimes,
         },
       };
     },
+    verifyProjectTrust(projectRoot, expectedHash) {
+      const current = inspectProjectTrust({
+        projectRoot,
+        sandboxDir: getProjectSandboxDir(projectRoot),
+        mounts: resolveTomlMounts(
+          loadTomlConfig(getProjectConfigPath(projectRoot)),
+          projectRoot,
+          true,
+        ),
+        storePath: trustStorePath,
+      });
+      if (!current.trusted || current.hash !== expectedHash)
+        throw new ConfigurationExitError(
+          "Project trust or mount access changed. Run the command again to review it.",
+        );
+    },
     loadUserRuntimeResolution() {
       const globalConfig = loadTomlConfig(globalConfigPath);
       const configuredRuntime = globalConfig?.runtime;
-      const { runtimes } = createConfigFromDefaults(
-        configuredRuntime ?? "docker",
-      );
-      const dns = globalConfig?.runtimes?.["apple-container"]?.dns;
+      const config = createConfigFromDefaults(configuredRuntime ?? "docker");
+      if (globalConfig) applyRuntimeConfig(config, globalConfig, "global");
       logger.debug(
         `Runtime from user config: ${configuredRuntime ?? "auto-detect"}`,
       );
       return {
         ...(configuredRuntime ? { configuredRuntime } : {}),
-        options: dns === undefined ? runtimes : { "apple-container": { dns } },
+        ...(configuredRuntime === "microsandbox"
+          ? { fullNetwork: globalConfig?.full_network ?? false }
+          : {}),
+        options: config.runtimes,
       };
     },
     updateAllowedNetwork(options) {

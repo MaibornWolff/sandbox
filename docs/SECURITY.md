@@ -9,7 +9,8 @@ It does not make untrusted code safe or protect data from an agent you give acce
   The complete project is writable by default, including hidden files, `.git`, and project secrets.
   Starting in a subdirectory does not narrow that access.
 - **Network.** The [network allowlist](NETWORK-FIREWALL.md) limits where outbound connections can go.
-- **Privileges.** Sessions run as a non-root user after privileged startup configures the environment and firewall.
+- **Privileges.** Sessions start as a non-root user after privileged setup.
+  With Microsandbox, you can grant that user [passwordless sudo](#microsandbox-privileges).
 - **Project configuration.** [Project trust](PROJECTS.md) requires approval before Sandbox applies project settings or Dockerfiles.
 
 These controls reduce the reach of mistakes and prompt injection.
@@ -41,6 +42,34 @@ See [file mounts](MOUNTS.md#expose-another-host-path) for setup and review steps
   State what access the user approved and what extra access the agent received.
 - **Fix the boundary, not the feature.** Preserve approved external mounts when fixing an approval or isolation failure.
 
+## Microsandbox privileges
+
+[Microsandbox](MICROSANDBOX.md) runs the workspace in a local VM.
+The host enforces its [network policy](NETWORK-FIREWALL.md#microsandbox-network-access) and read-only host mounts outside the guest.
+Guest root can still change guest files, mounts and supervision.
+It can read exposed credentials, including files hidden by another guest mount.
+Keep sensitive data outside exposed host paths.
+
+The user Dockerfile selects which [guest engines](MICROSANDBOX.md#select-guest-engines) Microsandbox starts at VM startup.
+Installing tools does not grant passwordless sudo or share host engine sockets.
+`guest_root` defaults to `false`.
+Setting it to `true` lets agents, project scripts, hooks and package installers use passwordless sudo inside the VM.
+Access to a rootful engine also gives effective guest root.
+Rootless mode for the other engine does not isolate it from guest root.
+The [project configuration limits](CONFIGURATION.md#microsandbox-settings) restrict configuration overrides, not what privileged code can do after launch.
+Review Dockerfiles separately because they run during the build and can change the guest image.
+
+[Nested virtualization](MICROSANDBOX.md#run-a-nested-vm) is off by default and independent of sudo.
+Enabling it exposes the guest's `/dev/kvm` device to workspace code, including agents, scripts and hooks.
+They can create VMs, consume workspace resources and exercise more of the kernel and hypervisor.
+This permission is not limited to `msb`.
+Leave it off for projects that do not need it.
+
+Attached sessions have separate authenticated VSock routes, not separate users or process namespaces.
+The route does not grant general host network access.
+Host-command grants can still run code outside the VM and its network policy.
+Neither the VM nor engine storage separation protects one session's secrets from another.
+
 ## What remains exposed
 
 - **Secrets.** The agent can read secrets in project files, mounts, settings, persisted credentials, and forwarded environment variables.
@@ -69,7 +98,7 @@ See [file mounts](MOUNTS.md#expose-another-host-path) for setup and review steps
 - **Container escapes and root escalation.** Sandbox relies on the runtime and host for isolation.
   Kernel and runtime vulnerabilities can break that boundary.
   A container does not necessarily have a separate kernel or the same boundary as a dedicated microVM.
-  Container root can change protected state, including the firewall.
+  On Docker, Podman and Apple `container`, container root can change protected state, including the guest firewall.
 - **Image builds.** The session firewall does not protect builds that execute Dockerfile instructions and download third-party tools.
   Review project Dockerfiles, dependency sources, and tools before you trust them.
 - **Automatic approval.** An agent can edit the writable `.sandbox/` directory.

@@ -1,4 +1,5 @@
 import { getConfigurationService } from "#modules/configuration/index.js";
+import { compileHostNetworkPolicy } from "#modules/network/index.js";
 import { getRuntimeProvider } from "#platform/container-runtime/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import { buildImages } from "./build/image-build-execution.js";
@@ -43,9 +44,12 @@ async function runBuild(
       "Cannot specify both --user and --project flags",
     );
   }
-  const { projectRoot, runtimeResolution } =
+  const { config, projectRoot, runtimeResolution } =
     await getConfigurationService().load(options);
   const service = await getRuntimeProvider().resolve(runtimeResolution);
+  if (service.runtime.capabilities.networkEnforcement === "host") {
+    compileHostNetworkPolicy(config);
+  }
   await buildImages(service, {
     targetLayer,
     buildTrigger: noCache ? "always" : "if-needed",

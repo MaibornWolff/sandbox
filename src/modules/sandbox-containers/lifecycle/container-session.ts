@@ -181,6 +181,7 @@ export async function prepareContainerSession(options: {
   readonly containers: SandboxInstanceOperations;
   readonly containerId: string;
   readonly endpoint?: string;
+  readonly sessionId?: string;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
 }): Promise<AsyncDisposable> {
@@ -208,6 +209,7 @@ export async function prepareContainerSession(options: {
     containers,
     containerId,
     attempts,
+    sessionId: options.sessionId,
     timeoutMs,
     command: plan?.add ?? [],
     signal: options.signal,
@@ -224,7 +226,9 @@ export async function prepareContainerSession(options: {
     result.exitCode === CONTAINER_START_FAILED &&
     !result.stdout.split("\n").includes(ready)
   ) {
-    throw new Error(`Container ${containerId} failed during startup hooks.`);
+    throw new Error(
+      `Container ${containerId} failed during ${options.sessionId ? "guest startup" : "startup hooks"}.`,
+    );
   }
   if (result.exitCode !== 0) {
     if (result.stdout.split("\n").includes(ready)) {

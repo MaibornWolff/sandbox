@@ -58,6 +58,17 @@ Custom destinations might not exist on the host, so error paths can differ.
 Sandbox reserves `/run/sandbox/`, also available as `/var/run/sandbox/`.
 If a mount covers that directory, use a narrower destination such as `/run/<your-app>`.
 
+## Microsandbox mounts
+
+[Microsandbox](MICROSANDBOX.md) requires resolved host files or directories and distinct, normalized guest destinations.
+Keep mounts clear of `/dev/shm`, `/run/sandbox-engine`, `/var/lib/sandbox-engine` and the supervisor files `/run/sb-supervisor.log` and `/run/sb-supervisor.status`.
+Sandbox mirrors host file modes for the writable project tree, not for every additional mount.
+Do not share a host engine socket or a directory containing one.
+
+## Protect sensitive files
+
 A read-only mount still exposes its contents, including credentials.
+Keep secrets outside every exposed host directory.
+Mounting another path over a secret in the guest does not protect it from guest root.
 Do not mount your complete home directory or a container-runtime socket unless you accept the resulting access.
 See [security](SECURITY.md).

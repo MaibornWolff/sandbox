@@ -279,7 +279,8 @@ export async function planLayerBuilds(
       /^sha256:[a-f0-9]+$/u.test(recordedImage.digest) &&
       (service.runtime !== "apple-container" ||
         recordedImage.reference !== recordedImage.digest);
-    const forceSelectedBuild = buildTrigger === "always" && layer.selected;
+    const forceSelectedBuild =
+      layer.selected && (buildTrigger === "always" || cacheStrategy === "none");
     const state: LayerState = {
       localHash,
       currentLabelHash,
@@ -290,7 +291,7 @@ export async function planLayerBuilds(
         !/^[a-f0-9]{12}$/u.test(currentLabelHash ?? "") ||
         currentLabelHash !== expectedHash ||
         forceSelectedBuild,
-      forceNoCache: cacheStrategy === "none" || forceSelectedBuild,
+      forceNoCache: forceSelectedBuild,
     };
 
     states.set(layer.type, state);

@@ -1,11 +1,22 @@
 import { spawn } from "node:child_process";
-import { chmod, cp, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import {
+  chmod,
+  cp,
+  mkdir,
+  mkdtemp,
+  readdir,
+  realpath,
+  rm,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { getE2eRuntime } from "../tests/e2e/utils/runtime.js";
+
 const USAGE =
-  "Usage: bun scripts/run-e2e.ts [--extended] [--runtime docker|podman|apple-container] [--file NAME.test.ts] [--test-name-pattern REGEX] [--timeout MS] [--binary /path/to/bin/sandbox]";
+  "Usage: bun scripts/run-e2e.ts [--extended] [--runtime docker|podman|apple-container|microsandbox] [--file NAME.test.ts] [--test-name-pattern REGEX] [--timeout MS] [--binary /path/to/bin/sandbox]";
 
 interface E2eCommand {
   readonly args: readonly string[];
@@ -42,15 +53,24 @@ async function runCommand(command: E2eCommand): Promise<number> {
 
 async function createE2eRuntimeSnapshot(
   repoRoot: string,
+  vm: boolean,
 ): Promise<E2eRuntimeSnapshot> {
   const tempRoot = path.join(repoRoot, "test-tmp");
   await mkdir(tempRoot, { recursive: true });
   const root = await mkdtemp(path.join(tempRoot, "e2e-runtime-"));
+  const files = ["docker", "templates"];
+  if (vm)
+    files.push(
+      "node_modules/microsandbox",
+      "node_modules/@microsandbox/core",
+      "node_modules/@superradcompany",
+    );
   await Promise.all([
     chmod(root, 0o755),
-    ...["docker", "templates"].map((entry) =>
+    ...files.map((entry) =>
       cp(path.join(repoRoot, entry), path.join(root, entry), {
         recursive: true,
+        dereference: true,
       }),
     ),
     cp(path.join(repoRoot, "package.json"), path.join(root, "package.json")),
@@ -85,7 +105,31 @@ function testEnvironment(
   };
 }
 
+async function createVmStore() {
+  const base = process.platform === "win32" ? tmpdir() : "/tmp";
+  const root = await realpath(await mkdtemp(path.join(base, "sb-e2e-")));
+  const store = path.join(root, "msb");
+  return {
+    root,
+    async [Symbol.asyncDispose]() {
+      const guests = await readdir(path.join(store, "sandboxes")).catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return [];
+          throw error;
+        },
+      );
+      if (guests.length)
+        throw new Error(
+          `Microsandbox guests remain. Inspect the test store at ${root}.`,
+        );
+      await rm(root, { recursive: true, force: true });
+    },
+  };
+}
+
 async function runE2e(options: RunE2eOptions): Promise<number> {
+  const runtime = options.runtime ?? getE2eRuntime();
+  const vm = runtime === "microsandbox";
   const nativeBinary = options.binary
     ? await realpath(options.binary)
     : undefined;
@@ -93,7 +137,7 @@ async function runE2e(options: RunE2eOptions): Promise<number> {
   const needsSnapshot =
     !nativeBinary || !options.file || options.file === "clipboard.test.ts";
   await using snapshot = needsSnapshot
-    ? await createE2eRuntimeSnapshot(options.repoRoot)
+    ? await createE2eRuntimeSnapshot(options.repoRoot, vm)
     : undefined;
   if (snapshot) {
     const buildExitCode = await runCommand({
@@ -103,11 +147,12 @@ async function runE2e(options: RunE2eOptions): Promise<number> {
     });
     if (buildExitCode !== 0) return buildExitCode;
   }
+  await using store = vm ? await createVmStore() : undefined;
   const suitePath = options.suite === "extended" ? "e2e-extended" : "e2e";
   return await runCommand({
     args: [
       "test",
-      `--timeout=${options.timeout ?? "30000"}`,
+      `--timeout=${options.timeout ?? (vm ? "600000" : "30000")}`,
       ...(options.testNamePattern === undefined
         ? []
         : [`--test-name-pattern=${options.testNamePattern}`]),
@@ -115,9 +160,8 @@ async function runE2e(options: RunE2eOptions): Promise<number> {
     ],
     cwd: options.repoRoot,
     env: {
-      ...(options.runtime === undefined
-        ? {}
-        : { SANDBOX_TEST_RUNTIME: options.runtime }),
+      SANDBOX_TEST_RUNTIME: runtime,
+      SANDBOX_TEST_VM_ROOT: store?.root,
       ...testEnvironment(snapshot, nativeBinary),
       SANDBOX_E2E_EXTENDED: options.suite === "extended" ? "1" : "0",
     },
@@ -144,7 +188,7 @@ if (import.meta.main) {
     const { extended, runtime, file, timeout, binary } = values;
     if (
       runtime !== undefined &&
-      !["docker", "podman", "apple-container"].includes(runtime)
+      !["docker", "podman", "apple-container", "microsandbox"].includes(runtime)
     ) {
       throw new Error(`Unsupported end-to-end test runtime: ${runtime}`);
     }

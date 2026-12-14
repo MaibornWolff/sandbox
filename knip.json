@@ -1,6 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
+    "docker/scripts/sandbox-install-engines.cjs!",
     "src/apps/sandbox/main.ts!",
     "src/apps/sandbox/index.ts!",
     "src/apps/sandbox-container-tools/main.ts!",

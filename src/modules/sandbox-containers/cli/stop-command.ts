@@ -106,7 +106,8 @@ export async function stopContainers(
   let removed = 0;
   for (const { container, sessions } of containersWithSessions) {
     try {
-      await cancelContainerSessions(service, container.id, sessions ?? []);
+      if (service.runtime !== "microsandbox")
+        await cancelContainerSessions(service, container.id, sessions ?? []);
     } catch (error) {
       logger.warn(
         `Failed to cancel sessions in ${container.name} before stopping it: ${getErrorMessage(error)}`,

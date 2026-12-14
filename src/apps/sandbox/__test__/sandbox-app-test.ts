@@ -40,6 +40,7 @@ import {
 import {
   createProductionRuntimeProvider,
   provideRuntimeProvider,
+  type RuntimeId,
 } from "#platform/container-runtime/index.js";
 import {
   type DependencyBinding,
@@ -88,7 +89,7 @@ interface SandboxAppTestOptions {
   readonly variables?: Readonly<Record<string, string>>;
   readonly interactive?: boolean;
   readonly platform?: NodeJS.Platform;
-  readonly runtime?: "apple-container" | "docker" | "podman";
+  readonly runtime?: RuntimeId;
   readonly runtimeBoundary?: "stateful" | "process";
   readonly workspaceAtHome?: boolean;
 }
@@ -101,7 +102,7 @@ export interface SandboxAppTest {
     readonly root: string;
     givenConfig(config: {
       readonly allowNetwork: readonly AllowedNetwork[];
-      readonly runtime?: "apple-container" | "docker" | "podman";
+      readonly runtime?: RuntimeId;
     }): Promise<void>;
     writeConfig(
       content: string,

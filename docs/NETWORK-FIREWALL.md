@@ -31,7 +31,43 @@ Without a port, entries allow ports 80 and 443.
 Entries accumulate across configuration layers.
 Remove an unwanted entry from the file that defines it.
 
+## Microsandbox network access
+
+With [Microsandbox](MICROSANDBOX.md), the host applies one outbound policy to the whole workspace, including guest root and nested containers.
+Restricted mode denies outbound traffic by default and allows direct TCP connections under the merged rules.
+Use exact names, suffixes or individual IP addresses.
+Enclose IPv6 addresses in brackets, for example `[2001:db8::1]:443`.
+An IP rule grants address access without checking the hostname.
+There is no general UDP permission, managed proxy, SSH proxy configuration or per-user firewall.
+
+- **Default (`net_strict = false`):** The host checks DNS bindings, visible TLS server names (SNI) and recognized plain HTTP host names.
+  HTTPS stays encrypted end to end.
+  For opaque TCP such as SSH, an allowed IP address can serve more than one name.
+  Allow the required TCP port explicitly.
+- **Strict (`net_strict = true` under `[runtimes.microsandbox]`):** The host intercepts HTTPS on port 443, verifies the upstream certificate and can read decrypted requests to check their destination.
+  Only HTTP on 80 and HTTPS on 443 are eligible.
+  Remove wildcard ports and other ports, including port 22 in the user template, from all configuration layers before building or starting.
+  Use HTTPS instead of SSH.
+  Nested clients may not trust the VM certificate authority.
+  Keep certificate verification enabled.
+- **`--full-network`:** This bypasses the allowlist and TLS inspection, including for host and private destinations.
+  DNS rebinding protection remains enabled in all modes.
+
+Published ports are independent of outbound rules.
+Set fixed, nonzero ports before startup, for example `ports = ["127.0.0.1:8080:80"]` at the top level of `config.toml`.
+The default host bind address is `127.0.0.1`.
+For a nested service, also publish its port to the corresponding guest port.
+Start a new VM to change ports or network policy.
+
+`sandbox network logs` and `sandbox network allow` cannot use request logs in this mode.
+Check the failing client's destination, ports and redirects against `sandbox config`.
+Edit `allow_network` for the next VM.
+[Image builds](MICROSANDBOX.md#choose-an-image-builder) use a separate network policy.
+
 ## Find a blocked request
+
+For Microsandbox, use the [VM network checks](#microsandbox-network-access) instead.
+The rest of this guide applies to Docker, Podman and Apple `container` workspaces.
 
 While the affected container is running:
 
@@ -75,10 +111,10 @@ sandbox --full-network run claude
 ```
 
 This disables domain filtering.
-The proxy remains active unless you also use `--no-proxy`.
+On Docker, Podman and Apple `container`, the proxy remains active unless you also use `--no-proxy`.
 Use unrestricted access only when you accept the wider network access.
 Prefer logs over disabling restrictions to diagnose a missing domain.
 
-The agent user cannot change the firewall after startup, but container root can.
+Container root can change the guest firewall, but not the Microsandbox host policy.
 Allowed domains can still receive project data.
 See [security limits](SECURITY.md).

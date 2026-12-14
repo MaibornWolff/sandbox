@@ -2,8 +2,8 @@ import { parse as parseToml } from "smol-toml";
 import {
   CONFIG_FIELD_CATALOG,
   type PersistPathInput,
-  type RuntimeId,
 } from "#modules/configuration/index.js";
+import type { RuntimeId } from "#platform/container-runtime/index.js";
 
 function stripInlineComment(line: string): string {
   return line.replace(/#.*$/, "").trimEnd();

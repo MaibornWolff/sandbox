@@ -1,6 +1,6 @@
-# Container runtimes
+# Workspace runtimes
 
-Sandbox supports [Docker](https://docs.docker.com/engine/install/), [Podman](https://podman.io/docs/installation), and [Apple `container`](https://github.com/apple/container).
+Sandbox supports [Docker](https://docs.docker.com/engine/install/), [Podman](https://podman.io/docs/installation), [Apple `container`](https://github.com/apple/container) and [Microsandbox](MICROSANDBOX.md).
 
 Install and start one supported runtime before running `sandbox doctor`.
 
@@ -21,7 +21,7 @@ You can also add this to your user configuration:
 runtime = "podman"
 ```
 
-Allowed values are `"docker"`, `"podman"`, and `"apple-container"`.
+The runtime IDs are `"docker"`, `"podman"`, `"apple-container"` and `"microsandbox"`.
 Docker-compatible tools still use Dockerfile syntax when the selected runtime is not Docker.
 
 `sandbox status` uses only the runtime from your user configuration.
@@ -30,6 +30,13 @@ If you set `runtime` only in a project configuration, also set it in your user c
 
 Run `sandbox doctor` to check runtime availability and configuration.
 See [Apple runtime settings](APPLE-CONTAINER.md) for DNS and resource defaults.
+
+## Local VM
+
+[Microsandbox](MICROSANDBOX.md) requires hardware virtualization and a [host provider](MICROSANDBOX.md#install-the-host-provider).
+Use `sandbox init --runtime microsandbox` or set `runtime = "microsandbox"` in your user configuration.
+A project cannot switch to or from this runtime.
+Sandbox does not check it during automatic selection or switch to another runtime if the VM fails.
 
 ## Windows paths
 

@@ -1,6 +1,8 @@
 export { hashDirectoryContents } from "./directory-snapshot.js";
 export type { FileResult } from "./file.js";
 export {
+  allocationInfo,
+  availableBytes,
   copyDirectory,
   copyFile,
   copyPathFollowingLinks,
@@ -11,6 +13,7 @@ export {
   ensureDirectory,
   ensurePath,
   exists,
+  fileSizeBytes,
   getPathModifiedTime,
   getPathType,
   isDirectoryPath,
@@ -43,3 +46,8 @@ export {
   isStandaloneInstallation,
   readPackageVersion,
 } from "./package-root.js";
+export {
+  claimSocketDirectory,
+  releaseSocketDirectory,
+  socketOwner,
+} from "./socket-directory.js";

@@ -39,7 +39,7 @@ export async function checkDocker(
     warnings: string[];
   } = {
     available: false,
-    runtime: null,
+    runtime: runtimeResolution?.configuredRuntime ?? null,
     version: null,
     memoryGB: null,
     memoryOk: false,
@@ -79,6 +79,18 @@ export async function checkDocker(
   return result;
 }
 
+function unavailableRuntimeLines(result: DockerCheckResult): string[] {
+  return [
+    `  ${chalk.red("✗")} Not available`,
+    ...result.errors.flatMap((error) =>
+      error.split("\n").map((line) => chalk.dim(`    → ${line}`)),
+    ),
+    ...(result.runtime === "microsandbox"
+      ? []
+      : [chalk.dim("    → Install Docker, Podman, or Apple container")]),
+  ];
+}
+
 function renderDockerStatus(result: DockerCheckResult): string {
   const lines = [chalk.bold("Container Runtime")];
   if (result.available) {
@@ -94,13 +106,7 @@ function renderDockerStatus(result: DockerCheckResult): string {
       );
     }
   } else {
-    lines.push(
-      `  ${chalk.red("✗")} Not available`,
-      ...result.errors.flatMap((error) =>
-        error.split("\n").map((line) => chalk.dim(`    → ${line}`)),
-      ),
-      chalk.dim("    → Install Docker, Podman, or Apple container"),
-    );
+    lines.push(...unavailableRuntimeLines(result));
   }
   return lines.join("\n");
 }

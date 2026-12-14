@@ -127,11 +127,7 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
 
 function decodeMessage(data: RawData, isBinary: boolean): WebSocketMessage {
   const bytes = new Uint8Array(
-    data instanceof ArrayBuffer
-      ? data
-      : Buffer.isBuffer(data)
-        ? data
-        : Buffer.concat(data),
+    Array.isArray(data) ? Buffer.concat(data) : data,
   );
   return isBinary
     ? { type: "binary", data: bytes }

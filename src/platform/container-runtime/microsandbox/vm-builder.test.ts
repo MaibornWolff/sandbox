@@ -322,7 +322,8 @@ async function scenario(failure?: Failure, auto = false, silent = false) {
   expect(JSON.stringify(commands)).not.toContain("SECRET_VARIABLE");
   expect(stderr).not.toContain("binary archive");
   if (!failure || failure === "cancel" || failure === "build") {
-    const count = silent ? 0 : failure ? 1 : 2;
+    const builds = failure ? 1 : 2;
+    const count = silent ? 0 : builds;
     expect(stdout).toBe("build output\n".repeat(count));
     expect(stderr.match(/build progress/g) ?? []).toHaveLength(count);
     expect(stderr).not.toContain("build output");

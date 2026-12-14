@@ -7,6 +7,11 @@ import {
   networkPortSelectionIncludes,
 } from "#modules/configuration/index.js";
 
+function displayHost(host: string, wildcard: boolean) {
+  if (wildcard) return `*.${host}`;
+  return host.includes(":") ? `[${host}]` : host;
+}
+
 /**
  * Deduplicate and format allowed network rules for display.
  * Merges ports across duplicate (wildcard, host) entries.
@@ -29,14 +34,7 @@ export function mergeAllowedNetworks(rules: AllowedNetwork[]): string[] {
   }
   return [...merged.values()]
     .map((rule) =>
-      formatNetworkDomain(
-        rule.wildcard
-          ? `*.${rule.host}`
-          : rule.host.includes(":")
-            ? `[${rule.host}]`
-            : rule.host,
-        rule.ports,
-      ),
+      formatNetworkDomain(displayHost(rule.host, rule.wildcard), rule.ports),
     )
     .sort((left, right) => left.localeCompare(right));
 }

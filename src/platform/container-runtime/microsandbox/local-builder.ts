@@ -90,6 +90,7 @@ export async function readyBuilder(
   const signal = AbortSignal.timeout(5000);
   try {
     const args = await localArguments(engine, exec, signal);
+    const builderArgs = engine === "docker" ? ["--builder", "default"] : [];
     const run: RuntimeExecutor = (command, commandArgs, options) => {
       const pinned =
         commandArgs?.[0] === "build"
@@ -97,7 +98,7 @@ export async function readyBuilder(
               "build",
               "--platform",
               `linux/${architecture}`,
-              ...(engine === "docker" ? ["--builder", "default"] : []),
+              ...builderArgs,
               ...commandArgs.slice(1),
             ]
           : (commandArgs ?? []);

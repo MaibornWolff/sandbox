@@ -315,17 +315,16 @@ function instances(exec: RuntimeExecutor): SandboxInstanceOperations {
     ) {
       return null;
     }
-    return state === "running"
-      ? await inspect(guest, plan, root)
-      : {
-          id: guest.id,
-          physicalName: guest.name,
-          name: plan.name,
-          state,
-          labels: plan.labels,
-          image: plan.image,
-          startedAt: info.createdAt ? new Date(info.createdAt) : null,
-        };
+    if (state === "running") return inspect(guest, plan, root);
+    return {
+      id: guest.id,
+      physicalName: guest.name,
+      name: plan.name,
+      state,
+      labels: plan.labels,
+      image: plan.image,
+      startedAt: info.createdAt ? new Date(info.createdAt) : null,
+    };
   }
   return {
     async reconcileOrphans() {

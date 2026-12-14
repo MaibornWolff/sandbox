@@ -13,6 +13,11 @@ export interface GuestLaunch {
   readonly podman: boolean;
 }
 
+function dockerMode(variant: string): GuestLaunch["docker"] {
+  if (!variant.startsWith("docker")) return undefined;
+  return variant.startsWith("docker-rootful") ? "rootful" : "rootless";
+}
+
 export function guestLaunch(variant: string, guestRoot: boolean): GuestLaunch {
   if (
     !/^(?:none|docker(?:-rootful)?(?:-podman(?:-rootful)?)?|podman(?:-rootful)?)$/u.test(
@@ -28,11 +33,7 @@ export function guestLaunch(variant: string, guestRoot: boolean): GuestLaunch {
     variant,
     guestRoot,
     podman: variant.includes("podman"),
-    docker: variant.startsWith("docker-rootful")
-      ? "rootful"
-      : variant.startsWith("docker")
-        ? "rootless"
-        : undefined,
+    docker: dockerMode(variant),
   };
 }
 
@@ -49,6 +50,7 @@ function launch(
   operation: Operation,
   onStderr?: (chunk: Buffer) => void,
 ) {
+  const privilege = guest.guestRoot ? "sudo" : "unprivileged";
   const root =
     operation === "prepare" ||
     ((operation === "start-docker" || operation === "cleanup-docker") &&
@@ -66,9 +68,7 @@ function launch(
       "/usr/local/lib/sandbox/engine.sh",
       guest.variant,
       operation,
-      ...(operation === "prepare"
-        ? [guest.guestRoot ? "sudo" : "unprivileged"]
-        : []),
+      ...(operation === "prepare" ? [privilege] : []),
     ],
     cwd: "/",
     lifetime: "application",

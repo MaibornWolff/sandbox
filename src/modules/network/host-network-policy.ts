@@ -9,6 +9,11 @@ import { deduplicateAllowedNetworks } from "./allowed-network-formatting.js";
 
 const label = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/u;
 
+function hostKind(host: string, wildcard: boolean): "suffix" | "ip" | "domain" {
+  if (wildcard) return "suffix";
+  return isIpAddress(host) ? "ip" : "domain";
+}
+
 function validateRule(rule: AllowedNetwork, strict: boolean): void {
   const { ports, wildcard } = rule;
   const host = rule.host.replace(/\.$/u, "");
@@ -46,11 +51,7 @@ export function compileHostNetworkPolicy(config: Config): SandboxNetworkPolicy {
   }
   const allow = deduplicateAllowedNetworks(config.allowNetwork).map(
     ({ host, wildcard, ports }) => ({
-      kind: wildcard
-        ? ("suffix" as const)
-        : isIpAddress(host)
-          ? ("ip" as const)
-          : ("domain" as const),
+      kind: hostKind(host, wildcard),
       host,
       ports,
     }),

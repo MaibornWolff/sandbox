@@ -12,11 +12,12 @@ import { consume } from "./execution.js";
 import { loadMicrosandbox } from "./sdk.js";
 import { catalog, MiB, size } from "./storage.js";
 
-const bootstrap = {
+// Microsandbox reports the platform manifest digest, not the multi-platform index digest.
+const builderImages = {
   amd64:
-    "sha256:9a06753d2401cd049b34cd27dbbc3e0db717d4c1db7bc7f2efad1c187e00bf5a",
+    "docker.io/library/docker:28.5.2-dind@sha256:9a06753d2401cd049b34cd27dbbc3e0db717d4c1db7bc7f2efad1c187e00bf5a",
   arm64:
-    "sha256:145184796e8717376e73eaf29e16ede8ede2fd75e947a3fae7c05298e5e20d28",
+    "docker.io/library/docker:28.5.2-dind@sha256:145184796e8717376e73eaf29e16ede8ede2fd75e947a3fae7c05298e5e20d28",
 };
 const owner = "sb.builder.v1";
 export const data = "/var/lib/docker";
@@ -58,8 +59,8 @@ export async function builderHost(
       `Unsupported Microsandbox builder architecture: ${architecture}`,
     );
   }
-  const digest = bootstrap[architecture];
-  const image = `docker.io/library/docker@${digest}`;
+  const image = builderImages[architecture];
+  const digest = image.split("@")[1];
   const { context, sdk } = await loadMicrosandbox();
   const metadata = await catalog(context);
   const root = path.join(metadata, "builders");
@@ -128,7 +129,7 @@ export async function builderHost(
       );
       if (cached && cached.manifestDigest !== digest) {
         throw new Error(
-          "Cached Docker 28.5.2-dind manifest does not match the builder pin.",
+          `Cached manifest does not match the builder image ${image}.`,
         );
       }
       check(0, cached ? 0 : 1536 * MiB);

@@ -92,17 +92,18 @@ async function includeBunNotices(stage: string): Promise<void> {
   );
 }
 
+function providerTarget(target: NativeTarget) {
+  if (target.platform === "win32") return "win32-x64-msvc";
+  if (target.platform === "linux") return `${target.id}-gnu`;
+  return target.id;
+}
+
 async function includeMicrosandbox(
   target: NativeTarget,
   stage: string,
   testData?: string,
 ) {
-  const triple =
-    target.platform === "win32"
-      ? "win32-x64-msvc"
-      : target.platform === "linux"
-        ? `${target.id}-gnu`
-        : target.id;
+  const triple = providerTarget(target);
   const modules = path.join(repoRoot, "node_modules");
   const destination = path.join(stage, "native/microsandbox");
   await mkdir(path.dirname(destination), { recursive: true });

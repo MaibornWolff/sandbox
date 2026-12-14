@@ -141,14 +141,14 @@ export async function removeUnusedManagedImages(
           const retainedOwnedDigests = (image.ownedDigests ?? []).filter(
             (digest) => !removed.has(digest),
           );
-          const updatedImage =
-            retainedOwnedDigests.length > 0
-              ? { ...image, ownedDigests: retainedOwnedDigests }
-              : {
-                  reference: image.reference,
-                  digest: image.digest,
-                  ...(image.labels ? { labels: image.labels } : {}),
-                };
+          if (retainedOwnedDigests.length > 0) {
+            return [[key, { ...image, ownedDigests: retainedOwnedDigests }]];
+          }
+          const updatedImage = {
+            reference: image.reference,
+            digest: image.digest,
+            ...(image.labels ? { labels: image.labels } : {}),
+          };
           return [[key, updatedImage]];
         }),
       ),

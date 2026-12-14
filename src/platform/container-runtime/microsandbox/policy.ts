@@ -45,6 +45,17 @@ export function networkPolicy(
     ],
   };
 }
+type Destination = NetworkPolicy["rules"][number]["destination"];
+
+function egressDestination(
+  kind: "domain" | "suffix" | "ip",
+  host: string,
+): Destination {
+  if (kind === "domain") return { kind, domain: host };
+  if (kind === "suffix") return { kind: "domainSuffix", suffix: host };
+  return { kind: "cidr", cidr: `${host}/${host.includes(":") ? 128 : 32}` };
+}
+
 function egress(policy: SandboxNetworkPolicy): NetworkPolicy {
   if (policy.mode === "full") {
     return { defaultEgress: "allow", defaultIngress: "deny", rules: [] };
@@ -75,15 +86,7 @@ function egress(policy: SandboxNetworkPolicy): NetworkPolicy {
         action: "allow",
         direction: "egress",
         protocols: ["tcp"],
-        destination:
-          kind === "domain"
-            ? { kind, domain: host }
-            : kind === "suffix"
-              ? { kind: "domainSuffix", suffix: host }
-              : {
-                  kind: "cidr",
-                  cidr: `${host}/${host.includes(":") ? 128 : 32}`,
-                },
+        destination: egressDestination(kind, host),
         ports:
           ports === "*"
             ? []
@@ -124,6 +127,19 @@ export function configureNetwork(
   });
 }
 
+function serializedDestination(destination: Destination) {
+  switch (destination.kind) {
+    case "domain":
+      return { domain: destination.domain };
+    case "domainSuffix":
+      return { domain_suffix: destination.suffix };
+    case "cidr":
+      return { cidr: destination.cidr };
+    default:
+      return "any";
+  }
+}
+
 export function verifyNetwork(
   actual: unknown,
   policy: SandboxNetworkPolicy,
@@ -135,14 +151,7 @@ export function verifyNetwork(
     default_egress: rules.defaultEgress,
     default_ingress: rules.defaultIngress,
     rules: rules.rules.map(({ destination, ...rule }) => {
-      const target =
-        destination.kind === "domain"
-          ? { domain: destination.domain }
-          : destination.kind === "domainSuffix"
-            ? { domain_suffix: destination.suffix }
-            : destination.kind === "cidr"
-              ? { cidr: destination.cidr }
-              : "any";
+      const target = serializedDestination(destination);
       return { ...rule, destination: target };
     }),
   };

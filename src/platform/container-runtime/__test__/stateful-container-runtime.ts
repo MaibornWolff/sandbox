@@ -887,6 +887,18 @@ class StatefulRuntimeWorld {
     };
   }
 
+  private hostMemory() {
+    if (this.memoryBytes === null)
+      return { bytes: null, scope: "unknown" } as const;
+    return {
+      bytes: this.memoryBytes,
+      scope:
+        this.runtimeName === "apple-container"
+          ? "per-instance-default"
+          : "shared-runtime-vm",
+    } as const;
+  }
+
   private createRuntime(): SandboxRuntimeSelection {
     const legacyContainers = this.containerOperations();
     const containers = this.groupedContainerOperations(legacyContainers);
@@ -913,16 +925,7 @@ class StatefulRuntimeWorld {
             "apple-container": "host.container.internal",
             microsandbox: "host.internal",
           }[this.runtimeName],
-          memory:
-            this.memoryBytes === null
-              ? { bytes: null, scope: "unknown" }
-              : {
-                  bytes: this.memoryBytes,
-                  scope:
-                    this.runtimeName === "apple-container"
-                      ? "per-instance-default"
-                      : "shared-runtime-vm",
-                },
+          memory: this.hostMemory(),
         } as const;
       },
       withInstanceStartup: (operation) => operation(),

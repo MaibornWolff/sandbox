@@ -169,6 +169,24 @@ async function releaseProvider(
   return directory;
 }
 
+function providerDirectory(
+  root: string,
+  standalone: boolean,
+  name: string,
+  dataHome: string,
+) {
+  if (!standalone) return dependency(root, name);
+  const manifest = path.join(root, "provider.json");
+  if (getPathType(manifest) === null) return path.join(root, "provider");
+  return releaseProvider(manifest, dataHome, name);
+}
+
+function firmwareName(platform: NodeJS.Platform) {
+  if (platform === "darwin") return "libkrunfw.5.dylib";
+  if (platform === "win32") return "libkrunfw.dll";
+  return "libkrunfw.so.5.6.1";
+}
+
 export async function resolveMicrosandboxAssets(
   root: string,
   standalone: boolean,
@@ -179,19 +197,13 @@ export async function resolveMicrosandboxAssets(
   const target = targetFor(platform, cpu);
   const providerName = `@superradcompany/microsandbox-${target}`;
   const full = sdkRoot(root, standalone);
-  const manifest = path.join(full, "provider.json");
-  const provider = !standalone
-    ? dependency(full, providerName)
-    : getPathType(manifest) !== null
-      ? await releaseProvider(manifest, dataHome, providerName)
-      : path.join(full, "provider");
+  const provider = await providerDirectory(
+    full,
+    standalone,
+    providerName,
+    dataHome,
+  );
   await verifyPackage(provider, providerName);
-  const firmware =
-    platform === "darwin"
-      ? "libkrunfw.5.dylib"
-      : platform === "win32"
-        ? "libkrunfw.dll"
-        : "libkrunfw.so.5.6.1";
   const msbPath = await asset(
     path.join(provider, "bin", platform === "win32" ? "msb.exe" : "msb"),
   );
@@ -202,7 +214,9 @@ export async function resolveMicrosandboxAssets(
   }
   return {
     addon: await asset(path.join(provider, `microsandbox.${target}.node`)),
-    libkrunfwPath: await asset(path.join(provider, "lib", firmware)),
+    libkrunfwPath: await asset(
+      path.join(provider, "lib", firmwareName(platform)),
+    ),
     msbPath,
     version,
   };

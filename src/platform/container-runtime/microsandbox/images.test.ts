@@ -204,18 +204,19 @@ test.each(["podman", "docker"] as const)(
     }),
 );
 
-test.each(["build", "export", "import", "stale", "space", "cancel"])(
+test.each([
+  ["build", "build failed"],
+  ["export", "export failed"],
+  ["import", "import failed"],
+  ["stale", "Cannot verify"],
+  ["space", "free space"],
+  ["cancel", "cancel failed"],
+] as const)(
   "%s failure does not retry or leave an archive or temporary builder tag",
-  async (failure) =>
+  async (failure, message) =>
     runFixture(async () => {
       const f = fixture("auto", failure);
-      await expect(f.transfer.buildAndImport(layers)).rejects.toThrow(
-        failure === "space"
-          ? "free space"
-          : failure === "stale"
-            ? "Cannot verify"
-            : `${failure} failed`,
-      );
+      await expect(f.transfer.buildAndImport(layers)).rejects.toThrow(message);
       expect(
         f.commands.filter(
           (c) => c.startsWith("docker") && c.includes(" build "),

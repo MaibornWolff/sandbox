@@ -362,6 +362,26 @@ function visualSymbol(state: SelectionState): string {
   }
 }
 
+function rowExpander(row: CapabilityRow, state: EditorState) {
+  if (row.kind === "tool") return "";
+  return state.expanded.has(row.id) || state.searchText.length > 0
+    ? "− "
+    : "+ ";
+}
+
+function selectionDetail(
+  row: CapabilityRow,
+  state: EditorState,
+  model: CapabilityTreeModel,
+  selection: ReturnType<typeof selectionState>,
+) {
+  if (row.kind === "tool")
+    return dependencyDetail(row.tool as ToolDefinition, state, model);
+  if (row.kind === "category")
+    return `${selection.selected} of ${selection.total} selected`;
+  return `${selection.selected} selected`;
+}
+
 function rowLabel(
   row: CapabilityRow,
   state: EditorState,
@@ -369,19 +389,13 @@ function rowLabel(
 ): string {
   if (row.kind === "review") return "[ Continue ]";
   const selection = selectionState(row, state, model);
-  const expanded = state.expanded.has(row.id) || state.searchText.length > 0;
-  const expander = row.kind === "tool" ? "" : expanded ? "− " : "+ ";
+  const expander = rowExpander(row, state);
   const name =
     row.tool?.name ??
     row.category?.name ??
     model.sections.find((section) => section.id === row.sectionId)?.name ??
     "";
-  const detail =
-    row.kind === "tool"
-      ? dependencyDetail(row.tool as ToolDefinition, state, model)
-      : row.kind === "category"
-        ? `${selection.selected} of ${selection.total} selected`
-        : `${selection.selected} selected`;
+  const detail = selectionDetail(row, state, model, selection);
   const indentLevel = row.level + (row.kind === "tool" ? 1 : 0);
   return `${"  ".repeat(indentLevel)}${expander}${visualSymbol(selection.state)} ${name}${detail ? chalk.dim(`  ${detail}`) : ""}`;
 }
@@ -399,6 +413,14 @@ function dependencyDetail(
   return reasons.length > 0
     ? `required by ${reasons.map((reason) => reason.name).join(", ")}`
     : "";
+}
+
+function toolNote(
+  tool: CapabilityRow["tool"],
+  hyperlink: (url: string) => string,
+) {
+  if (tool?.imageSetup?.engine) return ENGINE_NOTE;
+  return tool?.url ? `Docs: ${hyperlink(tool.url)}` : " ";
 }
 
 function focusedDescription(
@@ -421,15 +443,7 @@ function focusedDescription(
     row.tool?.description ??
     row.category?.description ??
     `${name} capabilities`;
-  return [
-    chalk.bold(name),
-    description,
-    row.tool?.imageSetup?.engine
-      ? ENGINE_NOTE
-      : row.tool?.url
-        ? `Docs: ${hyperlink(row.tool.url)}`
-        : " ",
-  ];
+  return [chalk.bold(name), description, toolNote(row.tool, hyperlink)];
 }
 
 function pageRows(
@@ -448,6 +462,13 @@ function pageRows(
   return rows.slice(start, start + pageSize);
 }
 
+function searchPrompt(state: EditorState) {
+  if (state.searchMode === "inactive") return "";
+  const editing = state.searchMode === "editing";
+  const label = editing ? chalk.cyan("Search:") : chalk.dim("Search:");
+  return `${label} ${state.searchText}${editing ? "▏" : ""}`;
+}
+
 function renderTree(state: EditorState, config: PromptConfig): string {
   const rows = visibleRows(config.model, state.expanded, state.searchText);
   const activeId = rows.some((row) => row.id === state.activeId)
@@ -460,10 +481,7 @@ function renderTree(state: EditorState, config: PromptConfig): string {
       return row.id === activeId ? chalk.cyan(`┃ ${label}`) : `  ${label}`;
     })
     .join("\n");
-  const search =
-    state.searchMode === "inactive"
-      ? ""
-      : `${state.searchMode === "editing" ? chalk.cyan("Search:") : chalk.dim("Search:")} ${state.searchText}${state.searchMode === "editing" ? "▏" : ""}`;
+  const search = searchPrompt(state);
   const panel = focusedDescription(
     config.model.rowsById.get(activeId),
     config.model,

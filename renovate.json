@@ -15,7 +15,23 @@
   },
   "semanticCommitType": "chore",
   "semanticCommitScope": null,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["src/platform/container-runtime/microsandbox/builder-host.ts"],
+      "matchStrings": [
+        "(?<depName>amd64|arm64):\\s*\"(?<packageName>docker.io/library/docker):(?<currentValue>[^@\"]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    }
+  ],
   "packageRules": [
+    {
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["docker.io/library/docker"],
+      "groupName": "Microsandbox builder images"
+    },
     {
       "matchManagers": ["npm"],
       "matchUpdateTypes": ["minor", "patch", "pin", "digest"],

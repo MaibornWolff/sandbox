@@ -140,6 +140,11 @@ export function mergeMicrosandboxOptions(
   return next;
 }
 
+function networkMode(fullNetwork: boolean, strict: boolean) {
+  if (fullNetwork) return "full network";
+  return strict ? "strict (TLS inspection)" : "DNS/SNI";
+}
+
 export function formatRuntimeOptions(
   runtime: RuntimeId | undefined,
   runtimes: ContainerRuntimeOptions,
@@ -150,11 +155,10 @@ export function formatRuntimeOptions(
   const engines = options.containerEngines.map((engine) =>
     engine.endsWith("-rootful") ? engine : `rootless ${engine}`,
   );
-  const mode = fullNetwork
-    ? "full network"
-    : options.netStrict
-      ? "strict (TLS inspection)"
-      : "DNS/SNI";
+  const mode = networkMode(fullNetwork, options.netStrict);
+  const persistence = options.containerEnginePersist
+    ? "persistent"
+    : "disposable";
   const mib = (bytes: number) => `${bytes / 1024 ** 2} MiB`;
   return [
     `Builder: ${options.builder}`,
@@ -171,7 +175,7 @@ export function formatRuntimeOptions(
     ...(engines.length === 0
       ? []
       : [
-          `Engine disk: ${mib(options.containerEngineDiskBytes)} (${options.containerEnginePersist ? "persistent" : "disposable"})`,
+          `Engine disk: ${mib(options.containerEngineDiskBytes)} (${persistence})`,
         ]),
   ];
 }

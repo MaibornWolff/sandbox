@@ -48,8 +48,9 @@ beforeAll(async () => {
     "published-through-docker",
   );
   sb = createSandbox({ cwd: projectDir, timeoutSeconds: 60 });
-  if (getE2eRuntime() === "microsandbox")
+  if (getE2eRuntime() === "microsandbox") {
     assertSandboxSuccess(await sb.build());
+  }
 });
 
 afterAll(async () => {

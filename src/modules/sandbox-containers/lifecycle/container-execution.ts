@@ -157,18 +157,20 @@ async function prepareResolvedSession(
   await using resources = new AsyncDisposableStack();
   let logCapture: ReturnType<typeof captureStartupLogs> | undefined;
   try {
-    if (options.created)
+    if (options.created) {
       logCapture = resources.use(
         captureStartupLogs(service, options.containerId),
       );
-    const startupTimeout = service.runtime === "microsandbox" ? 90_000 : 30_000;
+    }
     resources.use(
       await prepareContainerSession({
         containers: service.instances,
         containerId: options.containerId,
         endpoint: options.endpoint,
         sessionId: options.sessionId,
-        timeoutMs: options.created ? startupTimeout : 5_000,
+        timeoutMs: options.created
+          ? service.capabilities.startupTimeoutMs
+          : 5_000,
         signal: options.signal,
       }),
     );
@@ -181,14 +183,16 @@ async function prepareResolvedSession(
     };
   } catch (error) {
     await logCapture?.stop();
-    if (!options.signal.aborted) logCapture?.reportFailure();
-    if (options.created && service.runtime === "microsandbox") {
+    if (!options.signal.aborted) {
+      logCapture?.reportFailure();
+    }
+    if (options.created && service.capabilities.kind === "vm") {
       try {
         await service.instances.stopAndRemove(options.containerId);
       } catch (cleanup) {
         throw new AggregateError(
           [error, cleanup],
-          `Microsandbox startup and cleanup failed for ${options.containerId}: ${getErrorMessage(error)}. ${getErrorMessage(cleanup)}`,
+          `${service.runtime} startup and cleanup failed for ${options.containerId}: ${getErrorMessage(error)}. ${getErrorMessage(cleanup)}`,
         );
       }
     }
@@ -411,11 +415,12 @@ async function openWorkspace(
   const { containerSpec, sessionId, skipReuse, sessionResources, signal } =
     options;
   return service.withInstanceStartup(async () => {
-    if (containerSpec.vm)
+    if (containerSpec.vm) {
       getConfigurationService().verifyProjectTrust(
         projectRoot,
         ctx.projectTrustHash,
       );
+    }
     signal.throwIfAborted();
     await service.instances.reconcileOrphans?.();
     const resolved = await resolveExecutionContainer(service, {
@@ -519,11 +524,12 @@ async function execute(
     if (executorOptions.timingLabel && verbose) {
       logger.endTiming(executorOptions.timingLabel);
     }
-    if (containerSpec.vm)
+    if (containerSpec.vm) {
       getConfigurationService().verifyProjectTrust(
         projectRoot,
         ctx.projectTrustHash,
       );
+    }
     await runForegroundContainer(service, { containerSpec, projectSlug });
     return;
   }

@@ -29,15 +29,17 @@ async function removeOldImports(
     if (
       key !== `${prefix}obsolete:${image.reference}` ||
       image.labels?.[SANDBOX_MANAGED_IMAGE_LABEL] !== "true"
-    )
+    ) {
       continue;
+    }
     if (
       Object.entries(images).some(
         ([other, record]) =>
           other !== key && record.reference === image.reference,
       )
-    )
+    ) {
       continue;
+    }
     try {
       if (await transfer.removeObsolete(image)) {
         delete images[key];
@@ -86,12 +88,15 @@ async function cleanTransferred(
     const deleted = new Set(result.removed.map((item) => item.digest));
     removed += deleted.size;
     bytes += result.estimatedReclaimedBytes;
-    for (const record of records)
+    for (const record of records) {
       record.ownedDigests = record.ownedDigests?.filter(
         (digest) => !deleted.has(digest),
       );
+    }
   }
-  if (removed) writeState({ sandboxImages: images });
+  if (removed) {
+    writeState({ sandboxImages: images });
+  }
   return { removed, freedSpace: formatImageSize(bytes) };
 }
 
@@ -99,10 +104,11 @@ export async function removeUnusedManagedImages(
   services: SandboxImageCleanupServices,
 ): Promise<RemovalStats> {
   const transfer = services.imageTransfer;
-  if (transfer)
+  if (transfer) {
     return transfer.withExclusiveAccess(() =>
       cleanTransferred(services, transfer),
     );
+  }
   const logger = getLogger();
   const prefix = `${services.imageOwnershipKey}:`;
   const state = readState();

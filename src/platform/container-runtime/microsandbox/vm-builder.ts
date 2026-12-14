@@ -43,8 +43,9 @@ async function removeOwned(
 ) {
   const guest = await host.lookup(name);
   if (!guest) return;
-  if (guest.token !== token || (id !== undefined && guest.id !== id))
+  if (guest.token !== token || (id !== undefined && guest.id !== id)) {
     throw new Error(`Cannot verify ownership of builder ${name}.`);
+  }
   await guest.destroy();
 }
 async function recover(host: BuilderHost) {
@@ -53,12 +54,14 @@ async function recover(host: BuilderHost) {
     const dir = path.join(host.root, name);
     const marker = path.join(dir, "owner");
     const id = path.join(dir, "id");
-    if (getPathType(dir) !== "directory" || getPathType(marker) !== "file")
+    if (getPathType(dir) !== "directory" || getPathType(marker) !== "file") {
       continue;
+    }
     const token = readTextFile(marker);
     if (!uuid.test(token)) continue;
-    if (getPathType(id) !== null && getPathType(id) !== "file")
+    if (getPathType(id) !== null && getPathType(id) !== "file") {
       throw new Error("Invalid builder identity record.");
+    }
     await removeOwned(
       host,
       name,
@@ -77,8 +80,9 @@ async function inputs(layers: readonly SandboxImageBuildRequest[]) {
     target: string,
     type: "file" | "directory",
   ) {
-    if (!path.isAbsolute(source) || getPathType(source) !== type)
+    if (!path.isAbsolute(source) || getPathType(source) !== type) {
       throw new Error(`Expected an approved build ${type} at ${source}.`);
+    }
     mounts.set(target, await resolveRealPath(source));
   }
   for (const [index, layer] of layers.entries()) {
@@ -87,8 +91,9 @@ async function inputs(layers: readonly SandboxImageBuildRequest[]) {
     await bind(layer.contextDirectory, contextDirectory, "directory");
     await bind(layer.dockerfilePath, dockerfilePath, "file");
     const ignore = `${layer.dockerfilePath}.dockerignore`;
-    if (getPathType(ignore) !== null)
+    if (getPathType(ignore) !== null) {
       await bind(ignore, `${dockerfilePath}.dockerignore`, "file");
+    }
     requests.push({ ...layer, contextDirectory, dockerfilePath });
   }
   return { mounts, requests };
@@ -101,11 +106,12 @@ async function command(
   ...args: string[]
 ) {
   const result = await vm.run(["-c", script, "builder", ...args], null);
-  if (result.code !== 0)
+  if (result.code !== 0) {
     throw new ExecError(
       `${task} failed in the Microsandbox builder (exit ${result.code}).`,
       result.code,
     );
+  }
   return result.stdout.trim();
 }
 
@@ -128,8 +134,9 @@ async function build(
   ];
   for (const [index, secret] of request.secrets.entries()) {
     const value = getHostEnvironment().variables[secret.environmentVariable];
-    if (!/^[\w.-]+$/u.test(secret.id) || value === undefined)
+    if (!/^[\w.-]+$/u.test(secret.id) || value === undefined) {
       throw new Error("Invalid or missing Microsandbox build secret.");
+    }
     const source = `${secrets}/${index}`;
     await vm.fs.write(source, value);
     cleanup.defer(() => vm.fs.remove(source));
@@ -142,7 +149,9 @@ async function build(
     ).slice(1),
   );
   const stream = output === "interactive" && !request.secrets.length;
-  if (stream) getLogger().info(`${message}...`);
+  if (stream) {
+    getLogger().info(`${message}...`);
+  }
   const result = stream
     ? await vm.run(
         ["-c", 'exec docker "$@"', "builder", ...args],
@@ -158,11 +167,12 @@ async function build(
           ),
       );
   signal.throwIfAborted();
-  if (result.code !== 0)
+  if (result.code !== 0) {
     throw new ExecError(
       `Build of ${tag} failed (exit ${result.code}). The VM permits only public TCP ports 80 and 443. For private registries or other ports, select a ready local builder.`,
       result.code,
     );
+  }
 }
 
 async function finalImage(
@@ -170,6 +180,7 @@ async function finalImage(
   host: BuilderHost,
   layer: SandboxImageBuildRequest,
   architecture: string,
+  stop: () => Promise<void>,
 ) {
   const details = await command(
     vm,
@@ -188,8 +199,9 @@ async function finalImage(
     platform !== `linux/${architecture}` ||
     managed !== "true" ||
     hash !== layer.labels["dockerfile.hash"]
-  )
+  ) {
     throw new Error("Cannot verify the final VM builder image.");
+  }
   return {
     image: { reference: layer.tag, digest },
     sizeBytes,
@@ -203,33 +215,27 @@ async function finalImage(
         digest,
         reference,
       );
-      try {
-        await command(
-          vm,
-          "Image export",
-          'exec docker save --output "$1" "$2"',
-          file,
-          reference,
-        );
-        const info = await vm.fs.stat(file);
-        if (
-          info.kind !== "file" ||
-          !Number.isSafeInteger(info.size) ||
-          info.size <= 0
-        )
-          throw new Error("Invalid VM builder archive.");
-        host.check(info.size);
-        await vm.fs.copyToHost(file, archive);
-        if (fileSizeBytes(archive) !== info.size)
-          throw new Error("Incomplete VM builder archive.");
-      } finally {
-        await command(
-          vm,
-          "Removing the export tag",
-          'exec docker rmi "$1"',
-          reference,
-        );
+      await command(
+        vm,
+        "Image export",
+        'exec docker save --output "$1" "$2"',
+        file,
+        reference,
+      );
+      const info = await vm.fs.stat(file);
+      if (
+        info.kind !== "file" ||
+        !Number.isSafeInteger(info.size) ||
+        info.size <= 0
+      ) {
+        throw new Error("Invalid VM builder archive.");
       }
+      host.check(info.size);
+      await vm.fs.copyToHost(file, archive);
+      if (fileSizeBytes(archive) !== info.size) {
+        throw new Error("Incomplete VM builder archive.");
+      }
+      await stop();
     },
   };
 }
@@ -244,27 +250,31 @@ export async function withBuilderVm(
   getTerminal().signal.throwIfAborted();
   const { requests, mounts } = await inputs(layers);
   const last = requests.at(-1);
-  if (!last) throw new Error("Missing builder layers.");
+  if (!last) {
+    throw new Error("Missing builder layers.");
+  }
   const host = await open(options, architecture);
   using _lock = await lock(host.root);
   await recover(host);
   const name = `sb-build-${randomUUID()}`;
   const token = randomUUID();
   const dir = path.join(host.root, name);
-  if (!tryCreateDirectory(dir))
+  if (!tryCreateDirectory(dir)) {
     throw new Error("Microsandbox builder directory already exists.");
+  }
   writeTextFile(path.join(dir, "owner"), token);
   let vm: BuilderGuest | undefined;
   let stopping: Promise<void> | undefined;
   const controller = new AbortController();
   const stop = async (signal?: NodeJS.Signals) => {
-    if (signal)
+    if (signal) {
       controller.abort(
         new ExecError(
           "Microsandbox build cancelled.",
           getExitCodeForSignal(signal),
         ),
       );
+    }
     if (vm) {
       stopping ??= vm.destroy();
       await stopping;
@@ -291,7 +301,7 @@ export async function withBuilderVm(
       controller.signal.throwIfAborted();
       await build(vm, request, architecture, controller.signal);
     }
-    const final = await finalImage(vm, host, last, architecture);
+    const final = await finalImage(vm, host, last, architecture, stop);
     const image = await transfer({
       builder: "vm",
       sources: [],
@@ -304,8 +314,11 @@ export async function withBuilderVm(
     controller.signal.throwIfAborted();
     throw error;
   } finally {
-    if (vm) await stop();
-    else await removeOwned(host, name, token);
+    if (vm) {
+      await stop();
+    } else {
+      await removeOwned(host, name, token);
+    }
     removeDirectory(dir);
   }
 }

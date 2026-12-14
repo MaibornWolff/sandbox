@@ -65,7 +65,9 @@ beforeAll(async () => {
     "FROM sandbox-base:latest\nENV SANDBOX_IDLE_TIMEOUT_SECONDS=2\n",
   );
   sb = createSandbox({ cwd: projectDir, timeoutSeconds: 45 });
-  if (vm) assertSandboxSuccess(await sb.build());
+  if (vm) {
+    assertSandboxSuccess(await sb.build());
+  }
 });
 
 afterAll(async () => {

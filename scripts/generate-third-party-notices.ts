@@ -40,13 +40,16 @@ async function parseReport(value: unknown): Promise<LicenseRecord[]> {
       const version = readString(raw.version);
       const licenses = readString(raw.licenses);
       // These packages ship no license file. The scanner returns a README or empty text.
+      const repository = readString(raw.repository);
       const microsandbox =
-        version === "0.8.5" &&
         licenses === "Apache-2.0" &&
-        raw.repository === "https://github.com/superradcompany/microsandbox";
+        repository === "https://github.com/superradcompany/microsandbox";
       const licenseText = microsandbox
         ? await readFile(
-            new URL("./licenses/microsandbox-0.8.5.txt", import.meta.url),
+            new URL(
+              `./licenses/microsandbox-${encodeURIComponent(version)}.txt`,
+              import.meta.url,
+            ),
             "utf8",
           )
         : readString(raw.licenseText);
@@ -60,7 +63,7 @@ async function parseReport(value: unknown): Promise<LicenseRecord[]> {
         name,
         version,
         licenses,
-        repository: readString(raw.repository),
+        repository,
         copyright: readString(raw.copyright),
         licenseText,
         path: packagePath,

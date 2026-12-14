@@ -16,6 +16,7 @@ import { getTerminal } from "#platform/terminal/index.js";
 import type { RuntimeExecutor } from "../executor.js";
 import { cleanupHostEndpoints } from "../host-endpoints.js";
 import type { MicrosandboxOptions } from "../runtime-options.js";
+import { runtimeCapabilities } from "../runtime-types.js";
 import {
   SandboxInstanceNameConflictError,
   type SandboxInstanceOperations,
@@ -76,8 +77,9 @@ async function owned(context: LocalContext, root: string, guest: Sandbox) {
     config.spec.labels[managed] !== "v1" ||
     config.spec.labels["sb.alias"] !== plan.name ||
     config.spec.name !== guest.name
-  )
+  ) {
     throw new Error("Unverified Microsandbox ownership.");
+  }
   return { guest, plan, context, root };
 }
 async function lookup(id: string) {
@@ -93,8 +95,9 @@ async function lookup(id: string) {
 }
 async function running(id: string) {
   const item = await lookup(id);
-  if (!item || (await item.guest.status()) !== "running")
+  if (!item || (await item.guest.status()) !== "running") {
     throw new Error(`Microsandbox VM is not running: ${id}`);
+  }
   return item.guest;
 }
 async function destroy(guest: Sandbox, root: string, force: boolean) {
@@ -102,7 +105,9 @@ async function destroy(guest: Sandbox, root: string, force: boolean) {
   try {
     await guest.destroy({ force, timeoutMs: 10000 });
   } catch (error) {
-    if (!(error instanceof sdk.SandboxNotFoundError)) throw error;
+    if (!(error instanceof sdk.SandboxNotFoundError)) {
+      throw error;
+    }
   }
   discardLaunch(root, guest.name);
 }
@@ -119,8 +124,9 @@ async function remove(id: string, force: boolean) {
   if (
     !force &&
     !["created", "stopped", "crashed"].includes(await guest.status())
-  )
+  ) {
     throw new Error(`Microsandbox VM is still active: ${id}`);
+  }
   await destroy(guest, root, force);
 }
 
@@ -157,7 +163,9 @@ async function stopAndRemove(id: string) {
     );
     await destroy(guest, root, true);
   } catch (error) {
-    if (!(error instanceof sdk.SandboxNotFoundError)) throw error;
+    if (!(error instanceof sdk.SandboxNotFoundError)) {
+      throw error;
+    }
     await destroy(guest, root, false);
   }
 }
@@ -174,16 +182,20 @@ async function reconcile(
       await destroy(guest, root, false);
       continue;
     }
-    if (plan.name === name) throw new SandboxInstanceNameConflictError(name);
-    if (disk && diskName(plan.vm, plan.owner) === disk)
+    if (plan.name === name) {
+      throw new SandboxInstanceNameConflictError(name);
+    }
+    if (disk && diskName(plan.vm, plan.owner) === disk) {
       throw new Error(`Microsandbox engine disk is in use by ${plan.name}.`);
+    }
   }
   for (const entry of listDirectory(root)) {
     if (
       /^sb-[0-9a-f-]{36}\.json$/u.test(entry) &&
       !guests.some((g) => `${g.name}.json` === entry)
-    )
+    ) {
       discardLaunch(root, entry.slice(0, -5));
+    }
   }
 }
 async function boot(
@@ -197,10 +209,11 @@ async function boot(
   if (
     image.manifestDigest !== spec.image.digest ||
     image.reference !== spec.image.reference
-  )
+  ) {
     throw new Error(
       "Cached Microsandbox image changed. Rebuild the workspace.",
     );
+  }
   const root = await catalog(context);
   using _lock = await lock(root);
   await reconcile(context, root, spec.name, diskName(vm));
@@ -227,7 +240,9 @@ async function boot(
       if (created) {
         await owned(context, root, created);
         await destroy(created, root, true);
-      } else removePath(recordPath(root, name));
+      } else {
+        removePath(recordPath(root, name));
+      }
     } catch (cleanup) {
       throw new AggregateError(
         [error, cleanup],
@@ -257,10 +272,11 @@ async function signal(id: string, sig: NodeJS.Signals) {
     },
     5_000,
   );
-  if (result.exitCode !== 0)
+  if (result.exitCode !== 0) {
     throw new Error(
       `Cannot send ${sig} to Microsandbox init: ${result.stderr}`,
     );
+  }
 }
 function instances(exec: RuntimeExecutor): SandboxInstanceOperations {
   const inspect = async (guest: Sandbox, plan: Launch, root: string) => {
@@ -278,8 +294,9 @@ function instances(exec: RuntimeExecutor): SandboxInstanceOperations {
       !Object.entries(query.labels ?? {}).every(([k, v]) =>
         v === null ? Object.hasOwn(plan.labels, k) : plan.labels[k] === v,
       )
-    )
+    ) {
       return null;
+    }
     const info = await guest.info();
     const state = (
       {
@@ -295,8 +312,9 @@ function instances(exec: RuntimeExecutor): SandboxInstanceOperations {
     if (
       (!query.all && state !== "running") ||
       (query.states?.length && !query.states.includes(state))
-    )
+    ) {
       return null;
+    }
     return state === "running"
       ? await inspect(guest, plan, root)
       : {
@@ -325,9 +343,13 @@ function instances(exec: RuntimeExecutor): SandboxInstanceOperations {
       for (const guest of guests) {
         try {
           const item = await summary(context, root, guest, query);
-          if (item) entries.push(item);
+          if (item) {
+            entries.push(item);
+          }
         } catch (error) {
-          if (!(error instanceof sdk.SandboxNotFoundError)) throw error;
+          if (!(error instanceof sdk.SandboxNotFoundError)) {
+            throw error;
+          }
         }
       }
       return entries;
@@ -341,10 +363,11 @@ function instances(exec: RuntimeExecutor): SandboxInstanceOperations {
       return { id: guest.id, physicalName: guest.name };
     },
     async runAttached(spec, session) {
-      if (session.attachStdin || session.allocateTerminal)
+      if (session.attachStdin || session.allocateTerminal) {
         throw new Error(
           "Use an attached exec session for interactive Microsandbox commands.",
         );
+      }
       const { context } = await loadMicrosandbox();
       const root = await catalog(context);
       const dir = createTemporaryDirectoryIn(root, "foreground-");
@@ -362,17 +385,18 @@ function instances(exec: RuntimeExecutor): SandboxInstanceOperations {
           failure.reject,
         );
         await using _logs = follow(Promise.resolve(guest), {
-          onOutput: (b) => terminal.stdout.write(b),
+          onOutput: (b) => terminal.stderr.write(b),
           onError: (b) => terminal.stderr.write(b),
         });
         await Promise.race([guest.waitUntilStopped(), failure.promise]);
         const value =
           getPathType(file) === "file" ? readTextFile(file).trim() : "";
         const exitCode = Number(value);
-        if (!/^\d{1,3}$/u.test(value) || exitCode > 255)
+        if (!/^\d{1,3}$/u.test(value) || exitCode > 255) {
           throw new Error(
             "Microsandbox stopped without a verified supervisor exit status.",
           );
+        }
         return { exitCode, stdout: "", stderr: "" };
       } finally {
         await remove(guest.id, true);
@@ -396,10 +420,11 @@ function instances(exec: RuntimeExecutor): SandboxInstanceOperations {
         await running(id),
         logCommand(query?.tail, false),
       );
-      if (result.exitCode !== 0)
+      if (result.exitCode !== 0) {
         throw new Error(
           `Cannot read Microsandbox supervisor log: ${result.stderr}`,
         );
+      }
       return result.stdout;
     },
     followLogs: (id, request) => follow(running(id), request),
@@ -412,27 +437,30 @@ export function createMicrosandboxRuntime(
   const operations = instances(exec);
   return {
     runtime: "microsandbox",
-    capabilities: { networkEnforcement: "host", hostServices: "vsock" },
+    capabilities: runtimeCapabilities("microsandbox"),
     instances: operations,
     storage: storageOperations(async (id) => {
       const { context } = await loadMicrosandbox();
       const root = await catalog(context);
-      for (const guest of await all(context))
+      for (const guest of await all(context)) {
         if (
           (await owned(context, root, guest)).plan.mounts.some(
             ({ mount }) => mount.type === "storage" && mount.storage.id === id,
           )
-        )
+        ) {
           return true;
+        }
+      }
       return false;
     }),
     async ensureHostReady() {
       const { version, msbPath } = await loadMicrosandbox();
       const home = getHostEnvironment().variables.MSB_HOME;
-      if (home && (!path.isAbsolute(home) || Buffer.byteLength(home) > 52))
+      if (home && (!path.isAbsolute(home) || Buffer.byteLength(home) > 52)) {
         throw new Error(
           "Use a short absolute MSB_HOME for Microsandbox sockets.",
         );
+      }
       await exec(msbPath, ["doctor"]);
       return {
         version,
@@ -445,7 +473,9 @@ export function createMicrosandboxRuntime(
       return `microsandbox:${(await loadMicrosandbox()).version}:${mapping.uid}:${mapping.gid}`;
     },
     async withInstanceStartup(operation, project) {
-      if (!project) throw new Error("Missing Microsandbox workspace identity.");
+      if (!project) {
+        throw new Error("Missing Microsandbox workspace identity.");
+      }
       const { context } = await loadMicrosandbox();
       using _workspace = await lock(await catalog(context), project);
       return await operation();

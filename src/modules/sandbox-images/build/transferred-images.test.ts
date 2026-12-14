@@ -70,8 +70,9 @@ async function scenario(
 ) {
   const harness = createStatefulContainerRuntimeHarness({ runtime });
   const shared = await harness.provider.resolve();
-  for (let n = 1; n < 10; n++)
+  for (let n = 1; n < 10; n++) {
     harness.images.givenNextBuild({ id: `sha256:${String(n).repeat(64)}` });
+  }
   const plans: (readonly SandboxImageBuildRequest[])[] = [];
   const removed: SandboxImage[] = [];
   const imports = new Map<string, string>();
@@ -245,7 +246,7 @@ test("project changes preserve all parent hashes and only replaced imports are c
   }));
 
 for (const runtime of ["docker", "podman"] as const) {
-  for (const withUser of [false, true])
+  for (const withUser of [false, true]) {
     for (const withProject of [false, true]) {
       const name = `${runtime} (user=${withUser}, project=${withProject})`;
       test(`Microsandbox reuses ${name} with identical build inputs`, () =>
@@ -271,7 +272,9 @@ for (const runtime of ["docker", "podman"] as const) {
             const imported = await buildImages(service, { projectRoot });
             const count = harness.images.builds().length;
             const local = harness.images.find(imported.imageName);
-            if (!local) throw new Error("Missing local builder image");
+            if (!local) {
+              throw new Error("Missing local builder image");
+            }
             for (const noBuild of [true, false]) {
               const ordinary = await buildImages(shared, {
                 projectRoot,
@@ -287,6 +290,7 @@ for (const runtime of ["docker", "podman"] as const) {
           withProject,
         ));
     }
+  }
 }
 
 test("a verified cached final image does not require records or tags for intermediate layers", () =>
@@ -294,7 +298,9 @@ test("a verified cached final image does not require records or tags for interme
     const built = await buildImages(service, { projectRoot });
     const key = `podman:${built.imageName}`;
     const final = readState().sandboxImages?.[key];
-    if (!final) throw new Error("Expected recorded builder image");
+    if (!final) {
+      throw new Error("Expected recorded builder image");
+    }
     writeState({ sandboxImages: { [key]: final } });
     const before = harness.events().length;
     const local = await buildImages(shared, { projectRoot });

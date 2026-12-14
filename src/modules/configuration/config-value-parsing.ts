@@ -1,3 +1,5 @@
+import { z } from "zod/v4";
+import { runtimeCapabilities } from "#platform/container-runtime/index.js";
 import { splitColonString, windowsPathToDocker } from "#shared/text/index.js";
 import type { AllowedNetwork, Config } from "./config.js";
 import {
@@ -7,11 +9,14 @@ import {
 } from "./network-port-selection.js";
 
 const DEFAULT_PORTS = [80, 443];
+const ipv6 = z.ipv6();
 
 function parseNetworkPort(value: string, input: string): number {
-  const port = Number.parseInt(input, 10);
-  if (!isNetworkPort(port)) {
-    throw new Error(`Invalid port number in '${value}': ${input}`);
+  const port = Number(input);
+  if (!/^\d+$/u.test(input) || !isNetworkPort(port)) {
+    throw new Error(
+      `Invalid port number in allow_network '${value}': ${input}`,
+    );
   }
   return port;
 }
@@ -39,56 +44,41 @@ export function parseAllowedNetworks(
   values: readonly string[],
   runtime: Config["runtime"],
 ): AllowedNetwork[] {
-  if (runtime !== "microsandbox") return values.map(parseAllowedNetwork);
   return values.map((value) => {
-    const match = /^(?:\[([a-fA-F0-9:.]+)\]|([^:[\]]+))(?::(.*))?$/u.exec(
-      value,
-    );
-    if (!match || (match[1] && !match[1].includes(":"))) {
-      throw new Error(
-        `Invalid allow_network entry: ${value}. Put IPv6 addresses in brackets.`,
-      );
-    }
-    const ports = match[3];
+    const rule = parseAllowedNetwork(value);
     if (
-      ports !== undefined &&
-      !/^(?:\*|\d+|\{\s*(?:\*|\d+(?:\s*,\s*\d+)*)\s*\})$/u.test(ports)
+      rule.host.includes(":") &&
+      runtimeCapabilities(runtime).networkEnforcement !== "host"
     ) {
       throw new Error(
-        `Invalid allow_network ports in ${value}. Use a number, a set such as {80,443}, or *.`,
+        "IPv6 in allow_network requires host network enforcement.",
       );
     }
-    if (!match[1]) return parseAllowedNetwork(value);
-    return {
-      host: match[1],
-      wildcard: false,
-      ports:
-        ports === undefined ? DEFAULT_PORTS : parseNetworkPorts(value, ports),
-    };
+    return rule;
   });
 }
 
 export function parseAllowedNetwork(value: string): AllowedNetwork {
-  let wildcard = false;
-  let input = value;
-  if (input.startsWith("*.")) {
-    wildcard = true;
-    input = input.slice(2);
+  const match = /^(?:\[([a-fA-F0-9:.]+)\]|([^:[\]]+))(?::(.*))?$/u.exec(value);
+  if (!match || (match[1] && !ipv6.safeParse(match[1]).success)) {
+    throw new Error(
+      `Invalid allow_network entry: ${value}. Put IPv6 addresses in brackets.`,
+    );
   }
-
-  const colonIndex = input.indexOf(":");
-  const host = colonIndex === -1 ? input : input.slice(0, colonIndex);
+  const [, address, name, ports] = match;
+  const wildcard = name?.startsWith("*.") ?? false;
+  const host = address ?? (name ?? "").replace(/^\*\./u, "");
   if (host.includes("*")) {
     throw new Error(
       `Invalid wildcard in '${value}': wildcards are only supported as a '*.domain.com' prefix`,
     );
   }
-  if (colonIndex === -1) {
-    return { host, ports: DEFAULT_PORTS, wildcard };
-  }
-
-  const portPart = input.slice(colonIndex + 1);
-  return { host, ports: parseNetworkPorts(value, portPart), wildcard };
+  return {
+    host,
+    wildcard,
+    ports:
+      ports === undefined ? DEFAULT_PORTS : parseNetworkPorts(value, ports),
+  };
 }
 
 export function parseMount(value: string): string {

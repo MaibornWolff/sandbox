@@ -336,8 +336,11 @@ async function listen(
     };
     server.once("error", onError);
     server.once("listening", onListening);
-    if (options.socketPath !== undefined) server.listen(options.socketPath);
-    else server.listen(options.port, options.host);
+    if (options.socketPath !== undefined) {
+      server.listen(options.socketPath);
+    } else {
+      server.listen(options.port, options.host);
+    }
   });
 }
 

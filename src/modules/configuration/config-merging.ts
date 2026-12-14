@@ -1,64 +1,50 @@
 import { deduplicateCommandPatterns } from "#modules/host-command-escape/index.js";
+import { runtimeCapabilities } from "#platform/container-runtime/index.js";
 import { parseEnvList } from "#platform/environment/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import type { Config } from "./config.js";
 import { parseAllowedNetworks, parsePort } from "./config-value-parsing.js";
-import {
-  mergeMicrosandboxOptions,
-  userImageEngines,
-} from "./microsandbox-options.js";
+import { mergeMicrosandboxOptions } from "./microsandbox-options.js";
 import {
   normalizePersistPath,
   normalizeSettingsEntry,
   type TomlConfig,
 } from "./toml-config-schema.js";
 
-function checkProjectRuntime(config: Config, toml: TomlConfig): void {
-  if (
-    toml.runtime &&
-    toml.runtime !== config.runtime &&
-    (toml.runtime === "microsandbox" || config.runtime === "microsandbox")
-  ) {
-    throw new Error("Only the user config can switch to or from Microsandbox.");
-  }
-  if (
-    config.runtime === "microsandbox" &&
-    toml.full_network &&
-    !config.fullNetwork
-  ) {
-    throw new Error(
-      "Project full_network cannot disable Microsandbox network enforcement.",
-    );
-  }
-}
-
 export function applyRuntimeConfig(
   config: Config,
   toml: TomlConfig,
   source: "global" | "project",
 ): void {
-  if (source === "project") checkProjectRuntime(config, toml);
-  const vm = config.runtimes.microsandbox;
-  config.runtimes.microsandbox = mergeMicrosandboxOptions(
-    source === "global" && toml.runtime === "microsandbox"
-      ? { ...vm, containerEngines: userImageEngines() }
-      : vm,
-    toml.runtimes?.microsandbox ?? {},
+  const runtime = toml.runtime ?? config.runtime;
+  if (source === "project") {
+    const capabilities = runtimeCapabilities(runtime);
+    if (capabilities.kind !== runtimeCapabilities(config.runtime).kind) {
+      throw new Error(
+        "Only the user config can switch to or from Microsandbox.",
+      );
+    }
+    if (
+      capabilities.networkEnforcement === "host" &&
+      toml.full_network &&
+      !config.fullNetwork
+    ) {
+      throw new Error(
+        "Project full_network cannot disable Microsandbox network enforcement.",
+      );
+    }
+  }
+  config.runtime = runtime;
+  const { runtimes } = config;
+  const dns = toml.runtimes?.["apple-container"]?.dns;
+  if (dns) {
+    runtimes["apple-container"] = { dns };
+  }
+  runtimes.microsandbox = mergeMicrosandboxOptions(
+    runtimes.microsandbox,
+    toml.runtimes?.microsandbox,
     source,
   );
-
-  // Runtime (override)
-  if (toml.runtime !== undefined) {
-    config.runtime = toml.runtime;
-    getLogger().debug(`  Runtime: ${toml.runtime}`);
-  }
-
-  // Runtime-specific options (override supplied values)
-  const appleContainerOptions = toml.runtimes?.["apple-container"];
-  if (appleContainerOptions?.dns !== undefined) {
-    config.runtimes["apple-container"] = { dns: appleContainerOptions.dns };
-    getLogger().debug(`  Apple container DNS: ${appleContainerOptions.dns}`);
-  }
 }
 
 function applySessionWrapperOverride(

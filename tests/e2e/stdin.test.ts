@@ -13,8 +13,9 @@ let sb: SandboxInstance;
 beforeAll(async () => {
   projectDir = await createTempProject("stdin");
   sb = createSandbox({ cwd: projectDir });
-  if (getE2eRuntime() === "microsandbox")
+  if (getE2eRuntime() === "microsandbox") {
     assertSandboxSuccess(await sb.build());
+  }
 });
 
 afterAll(async () => {

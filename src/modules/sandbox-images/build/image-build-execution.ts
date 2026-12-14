@@ -15,17 +15,11 @@ import type {
 } from "../image-build-contracts.js";
 import { removeUnusedManagedImages } from "../image-cleanup.js";
 import { getFinalImage } from "./final-image-selection.js";
+import { type BuildPlan, planLayerBuilds } from "./image-build-planning.js";
 import { imageRequest, recordBuilderImage } from "./image-request.js";
 import { migrateLegacyDockerfiles } from "./legacy-dockerfile-migration.js";
 import { resolveTransferredImage } from "./transferred-images.js";
 
-type SandboxImageServices = SandboxRuntimeSelection;
-
-import { type BuildPlan, planLayerBuilds } from "./image-build-planning.js";
-
-/**
- * Layer build order - used to determine which layers to build
- */
 class ImageBuildError extends Error {
   constructor(
     message: string,
@@ -61,7 +55,7 @@ function createBuildFailure(err: unknown, imageName: string): ImageBuildError {
  */
 async function buildFromDockerfilePath(
   entry: BuildPlan["layers"][number],
-  service: SandboxImageServices,
+  service: SandboxRuntimeSelection,
   silent: boolean,
 ): Promise<SandboxImage> {
   const request = imageRequest(entry, silent);
@@ -84,7 +78,7 @@ function getBuildPolicyLog(
 
 async function executeBuildPlan(
   plan: BuildPlan,
-  service: SandboxImageServices,
+  service: SandboxRuntimeSelection,
   silent: boolean,
 ): Promise<{ readonly image: SandboxImage; readonly builtAny: boolean }> {
   if (plan.finalImage && plan.layers.at(-1)?.state.shouldBuild === false) {
@@ -121,7 +115,7 @@ async function executeBuildPlan(
  * Non-fatal - logs warning but doesn't block build
  */
 async function cleanupDanglingImagesAfterBuild(
-  service: SandboxImageServices,
+  service: SandboxRuntimeSelection,
 ): Promise<void> {
   const logger = getLogger();
   try {
@@ -138,7 +132,7 @@ async function cleanupDanglingImagesAfterBuild(
  * Build all image layers (base → user → project)
  */
 export async function buildImages(
-  service: SandboxImageServices,
+  service: SandboxRuntimeSelection,
   options: BuildImagesOptions,
   silent = false,
 ): Promise<BuildImagesResult> {
@@ -153,10 +147,11 @@ export async function buildImages(
     const imageName = getFinalImage(projectRoot);
     const image =
       readState().sandboxImages?.[`${service.imageOwnershipKey}:${imageName}`];
-    if (!image || !/^sha256:[a-f0-9]+$/u.test(image.digest))
+    if (!image || !/^sha256:[a-f0-9]+$/u.test(image.digest)) {
       throw new Error(
         `No complete image record exists for ${imageName}. Run sandbox build first or retry without --no-build.`,
       );
+    }
     return { imageName, image };
   }
   const logger = getLogger();
@@ -168,7 +163,9 @@ export async function buildImages(
   );
   logger.debug(`Resolved project root: ${projectRoot}`);
 
-  if (!options.noBuild) migrateLegacyDockerfiles(projectRoot);
+  if (!options.noBuild) {
+    migrateLegacyDockerfiles(projectRoot);
+  }
   const plan = await planLayerBuilds(service.runtime, {
     projectRoot,
     targetLayer,

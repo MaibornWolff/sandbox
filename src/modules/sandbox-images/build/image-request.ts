@@ -17,7 +17,9 @@ export function recordBuilderImage(
   const key = `${owner}:${request.tag}`;
   const previous = images[key];
   const owned = new Set(previous?.ownedDigests);
-  if (previous) owned.add(previous.digest);
+  if (previous) {
+    owned.add(previous.digest);
+  }
   owned.delete(image.digest);
   images[key] = {
     ...image,

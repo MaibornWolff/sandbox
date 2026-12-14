@@ -13,6 +13,7 @@ import { getProjectPersistDir } from "#modules/storage/index.js";
 import {
   getRuntimeProvider,
   type RuntimeId,
+  runtimeCapabilities,
   type SandboxRuntime,
   type SandboxRuntimeSelection,
 } from "#platform/container-runtime/index.js";
@@ -33,9 +34,11 @@ async function removeContainers(
   const logger = getLogger();
   for (const id of containerIds) {
     try {
-      if (service.runtime === "microsandbox")
+      if (service.capabilities.kind === "vm") {
         await service.instances.stopAndRemove(id);
-      else await service.instances.remove(id, { force: true });
+      } else {
+        await service.instances.remove(id, { force: true });
+      }
       logger.success(`Removed container: ${id.substring(0, 12)}`);
     } catch (err) {
       logger.error(`Failed to remove container ${id}: ${getErrorMessage(err)}`);
@@ -111,7 +114,7 @@ export function buildConfirmationMessage(
   runtime: RuntimeId,
   projectRoot: string,
 ): string {
-  const vm = runtime === "microsandbox";
+  const vm = runtimeCapabilities(runtime).kind === "vm";
   const instances = vm ? "Sandbox VMs" : "Sandbox containers";
   const removal = options.all
     ? `This will stop running ${instances} and remove all ${instances} across projects.`

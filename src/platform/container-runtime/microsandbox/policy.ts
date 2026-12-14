@@ -28,10 +28,11 @@ export function networkPolicy(
           protocol,
           hostPort,
         }): NetworkPolicy["rules"][number] => {
-          if (!validPorts([hostPort, instancePort]))
+          if (!validPorts([hostPort, instancePort])) {
             throw new Error(
               "Microsandbox requires fixed, nonzero published ports.",
             );
+          }
           return {
             action: "allow",
             direction: "ingress",
@@ -45,10 +46,12 @@ export function networkPolicy(
   };
 }
 function egress(policy: SandboxNetworkPolicy): NetworkPolicy {
-  if (policy.mode === "full")
+  if (policy.mode === "full") {
     return { defaultEgress: "allow", defaultIngress: "deny", rules: [] };
-  if (policy.mode !== "strict" && policy.mode !== "dns-sni")
+  }
+  if (policy.mode !== "strict" && policy.mode !== "dns-sni") {
     throw new Error("Unsupported Microsandbox network policy.");
+  }
   if (
     policy.mode === "strict" &&
     (!isDeepStrictEqual(policy.interceptedPorts, [443]) ||
@@ -56,16 +59,18 @@ function egress(policy: SandboxNetworkPolicy): NetworkPolicy {
         ({ ports }) =>
           ports === "*" || ports.some((p) => p !== 443 && p !== 80),
       ))
-  )
+  ) {
     throw new Error(
       "Strict Microsandbox networking requires HTTP on 80 and intercepted HTTPS on 443.",
     );
+  }
   return {
     defaultEgress: "deny",
     defaultIngress: "deny",
     rules: policy.allow.map(({ kind, host, ports }) => {
-      if (!host || !validPorts(ports))
+      if (!host || !validPorts(ports)) {
         throw new Error("Invalid Microsandbox TCP permission.");
+      }
       return {
         action: "allow",
         direction: "egress",
@@ -100,13 +105,14 @@ export function configureNetwork(
       .strict(policy.mode === "strict")
       .dns((d) => d.rebindProtection(policy.dnsRebindProtection))
       .policy(rules);
-    if (policy.mode === "strict")
+    if (policy.mode === "strict") {
       n = n.tls((t) =>
         t
           .interceptedPorts([...policy.interceptedPorts])
           .verifyUpstream(true)
           .blockQuic(true),
       );
+    }
     for (const p of ports) {
       const address = p.hostAddress ?? "127.0.0.1";
       n =
@@ -142,10 +148,11 @@ export function verifyNetwork(
   };
   const strict = policy.mode === "strict";
   const localId = /^local:(\d+)$/u.exec(identity.id)?.[1];
-  if (!localId)
+  if (!localId) {
     throw new Error(
       "Cannot verify Microsandbox network policy without a local VM ID.",
     );
+  }
   const ca = path.join(identity.home, "sandbox-tls", localId);
   // Compare the complete 0.8.5 active policy. An unknown override must not pass reuse checks.
   if (
@@ -186,8 +193,9 @@ export function verifyNetwork(
         protocol: p.protocol,
       })),
     })
-  )
+  ) {
     throw new Error(
       "Microsandbox active network policy or published ports do not match.",
     );
+  }
 }

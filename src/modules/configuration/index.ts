@@ -42,7 +42,7 @@ export {
   getConfigurationService,
   provideConfigurationService,
 } from "./configuration-service.js";
-export { formatMicrosandboxOptions } from "./microsandbox-options.js";
+export { formatRuntimeOptions } from "./microsandbox-options.js";
 /** @lintignore Public network port selection contract. */
 export {
   ALL_NETWORK_PORTS,

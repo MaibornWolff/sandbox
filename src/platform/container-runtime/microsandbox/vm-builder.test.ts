@@ -53,8 +53,9 @@ async function scenario(failure?: Failure, auto = false, silent = false) {
   const dockerfilePath = path.join(root, "Dockerfile");
   writeFileSync(dockerfilePath, "FROM scratch");
   writeFileSync(`${dockerfilePath}.dockerignore`, "private");
-  if (failure === "symlink")
+  if (failure === "symlink") {
     symlinkSync(dockerfilePath, path.join(root, "link"));
+  }
   const layers: SandboxImageBuildRequest[] = [
     "sandbox-base:latest",
     "sandbox-user:latest",
@@ -96,10 +97,12 @@ async function scenario(failure?: Failure, auto = false, silent = false) {
       const host: BuilderHost = {
         root: work,
         check(bytes) {
-          if (failure === "space" && bytes > 0) throw new Error("low space");
+          if (failure === "space" && bytes > 0) {
+            throw new Error("low space");
+          }
         },
         async lookup(name) {
-          if (name === oldName)
+          if (name === oldName) {
             return {
               token: oldToken,
               id: failure === "changed" ? "local:3" : "local:1",
@@ -107,6 +110,7 @@ async function scenario(failure?: Failure, auto = false, silent = false) {
                 expect(failure).not.toBe("changed");
               },
             };
+          }
           expect(failure).toBe("boot");
           return {
             id: "local:2",
@@ -125,11 +129,14 @@ async function scenario(failure?: Failure, auto = false, silent = false) {
           );
           creates++;
           live = true;
-          if (failure === "boot") throw new Error("boot failed");
+          if (failure === "boot") {
+            throw new Error("boot failed");
+          }
           return {
             id: "local:2",
             async destroy() {
               live = false;
+              tag = "";
               destroys++;
             },
             fs: {
@@ -150,6 +157,7 @@ async function scenario(failure?: Failure, auto = false, silent = false) {
                 };
               },
               async copyToHost(_file, dest) {
+                expect(live).toBe(true);
                 archive = dest;
                 writeFileSync(dest, failure === "copy" ? "short" : exported);
               },
@@ -161,7 +169,9 @@ async function scenario(failure?: Failure, auto = false, silent = false) {
               if (args[3] === "build") {
                 builds.push(args);
                 expect(files.size).toBe(builds.length === 2 ? 1 : 0);
-                if (files.size) expect([...files.values()]).toEqual([secret]);
+                if (files.size) {
+                  expect([...files.values()]).toEqual([secret]);
+                }
                 if (files.size || silent) {
                   expect(script).toContain(">/dev/null");
                   expect(output).toBeNull();
@@ -177,11 +187,12 @@ async function scenario(failure?: Failure, auto = false, silent = false) {
                   throw new Error("exec session ended without exit event");
                 }
               }
-              if (script.includes("image inspect"))
+              if (script.includes("image inspect")) {
                 return {
                   code: 0,
                   stdout: `${digest} 100 linux/${transfer.architecture} true sandbox-project:latest`,
                 };
+              }
               if (script.includes("docker tag")) {
                 expect(args[3]).toBe(digest);
                 tag = args[4] ?? "";
@@ -189,10 +200,10 @@ async function scenario(failure?: Failure, auto = false, silent = false) {
               if (script.includes("docker save")) {
                 expect(args.at(-1)).toBe(tag);
                 exported = tag;
-                if (failure === "export")
+                if (failure === "export") {
                   return { code: 19, stdout: "binary archive" };
+                }
               }
-              if (script.includes("docker rmi")) tag = "";
               return { code: 0, stdout: "" };
             },
           };
@@ -203,11 +214,14 @@ async function scenario(failure?: Failure, auto = false, silent = false) {
           return loads ? [{ reference: exported, manifestDigest }] : [];
         },
         async load(file: string) {
-          expect(live).toBe(true);
+          expect(live).toBe(false);
+          expect(destroys).toBe(1);
           expect(files.size).toBe(0);
           expect(readFileSync(file, "utf8")).toBe(exported);
           loads++;
-          if (failure === "import") throw new Error("import failed");
+          if (failure === "import") {
+            throw new Error("import failed");
+          }
           return this.list();
         },
         async inspect(reference: string) {
@@ -244,7 +258,9 @@ async function scenario(failure?: Failure, auto = false, silent = false) {
             withBuilderVm(options, layers, transfer, async () => host),
         },
       );
-      if (!imageTransfer) throw new Error("Missing transfer");
+      if (!imageTransfer) {
+        throw new Error("Missing transfer");
+      }
       const transfer = imageTransfer;
       const result = transfer.buildAndImport(layers);
       if (failure) {
@@ -263,8 +279,9 @@ async function scenario(failure?: Failure, auto = false, silent = false) {
         await expect(result).rejects.toThrow(
           new RegExp(messages[failure], "i"),
         );
-        if (failure === "cancel")
+        if (failure === "cancel") {
           await expect(result).rejects.toMatchObject({ exitCode: 130 });
+        }
       } else {
         const built = await result;
         expect(built).toEqual({
@@ -294,7 +311,9 @@ async function scenario(failure?: Failure, auto = false, silent = false) {
   expect(loads).toBe(
     !failure || failure === "import" || failure === "stale" ? 1 : 0,
   );
-  if (archive) expect(existsSync(archive)).toBe(false);
+  if (archive) {
+    expect(existsSync(archive)).toBe(false);
+  }
   expect(existsSync(foreign)).toBe(true);
   expect(
     readdirSync(work).filter((n) => n.startsWith("sb-build-")).length,

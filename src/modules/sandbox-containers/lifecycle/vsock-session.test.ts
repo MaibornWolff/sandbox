@@ -80,14 +80,18 @@ function vm() {
       expect(spec.user).toBe("sandbox");
       const port = spec.command.at(-1) ?? "";
       const route = hostEndpoints.find((r) => r.guestPort === Number(port));
-      if (!route) throw new Error("Unknown route");
+      if (!route) {
+        throw new Error("Unknown route");
+      }
       const script = spec.command
         .at(-2)
         ?.replace(
           "/opt/sandbox-cli/src/",
           fileURLToPath(new URL("../../../", import.meta.url)),
         );
-      if (!script) throw new Error("Missing relay");
+      if (!script) {
+        throw new Error("Missing relay");
+      }
       const child = spawn(
         "python3",
         ["-I", "-S", "-u", "-c", relayTest, script, route.socketPath, port],
@@ -170,10 +174,11 @@ test("keeps pinned command and clipboard sessions independent across loss and sl
         for (const key of [
           HOST_BRIDGE_TOKEN_VARIABLE,
           HOST_BRIDGE_CERTIFICATE_VARIABLE,
-        ])
+        ]) {
           await expect(
             connect({ ...env, [key]: first.clientEnvironment[key] ?? "" }),
           ).rejects.toThrow();
+        }
         await using active = await connect(env);
         await first[Symbol.asyncDispose]();
         expect(containers.children[0]?.exitCode).toBe(0);
@@ -242,8 +247,9 @@ test("keeps pinned command and clipboard sessions independent across loss and sl
         return [env, first.clientEnvironment, third.clientEnvironment];
       }),
   );
-  for (const route of containers.hostEndpoints)
+  for (const route of containers.hostEndpoints) {
     expect(existsSync(path.dirname(route.socketPath))).toBe(false);
+  }
   for (const env of result) {
     for (const key of [
       HOST_BRIDGE_TOKEN_VARIABLE,
@@ -276,8 +282,9 @@ test("forwards IDE streams only to the independently authorized host loopback po
     await closed;
   });
   const address = host.address();
-  if (!address || typeof address === "string")
+  if (!address || typeof address === "string") {
     throw new Error("Missing IDE address");
+  }
   const containers = vm();
   const { stderr } = await runInHostTestScope(
     {
@@ -372,6 +379,7 @@ test("removes a bound route after malformed guest readiness without logging gues
   );
   expect(stopped).toBe(true);
   expect(stderr).not.toContain("private-output");
-  for (const route of hostEndpoints)
+  for (const route of hostEndpoints) {
     expect(existsSync(path.dirname(route.socketPath))).toBe(false);
+  }
 });

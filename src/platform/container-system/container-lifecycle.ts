@@ -42,16 +42,18 @@ export function reportSupervisorStatus(code: number): void {
     !Number.isInteger(code) ||
     code < 0 ||
     code > 255
-  )
+  ) {
     throw new Error("Invalid Microsandbox supervisor status.");
+  }
   const fd = fs.openSync(
     containerPath(target),
     fs.constants.O_WRONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
   );
   try {
     const file = fs.fstatSync(fd);
-    if (!file.isFile() || file.size !== 0)
+    if (!file.isFile() || file.size !== 0) {
       throw new Error("Expected an empty Microsandbox supervisor status file.");
+    }
     fs.writeFileSync(fd, String(code));
   } finally {
     fs.closeSync(fd);

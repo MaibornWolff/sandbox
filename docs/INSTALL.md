@@ -1,7 +1,6 @@
 # Install a standalone release
 
 Standalone Sandbox needs a [workspace runtime](RUNTIMES.md), but not Node.js or Bun to run.
-For Microsandbox, [install the host provider](MICROSANDBOX.md#install-the-host-provider) separately.
 On macOS or Linux with glibc, you can also [install with Homebrew](../README.md#2-install-and-configure-sandbox).
 
 1. Download `SHA256SUMS` and the archive for your system from the latest [release](https://github.com/MaibornWolff/sandbox/releases/latest):

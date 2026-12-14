@@ -7,7 +7,7 @@ import type {
   SettingsEntry,
 } from "#modules/configuration/index.js";
 import {
-  formatMicrosandboxOptions,
+  formatRuntimeOptions,
   getConfigurationService,
   getGlobalDockerfilePath,
   getProjectDockerfilePath,
@@ -222,12 +222,12 @@ function displayOptions(config: Config): void {
     );
   }
 
-  if (config.runtime === "microsandbox") {
-    for (const line of formatMicrosandboxOptions(
-      config.runtimes.microsandbox,
-      config.fullNetwork,
-    ))
-      writeLine(`  ${line}`);
+  for (const line of formatRuntimeOptions(
+    config.runtime,
+    config.runtimes,
+    config.fullNetwork,
+  )) {
+    writeLine(`  ${line}`);
   }
 
   // Network settings

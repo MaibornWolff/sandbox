@@ -151,8 +151,9 @@ export function tryCreateHardLink(
 
 export function allocationInfo(target: string) {
   const stats = fs.lstatSync(target);
-  if (!stats.isFile() && !stats.isDirectory())
+  if (!stats.isFile() && !stats.isDirectory()) {
     throw new Error(`Not a regular file or directory: ${target}`);
+  }
   const bytes = stats.blocks * 512;
   return {
     device: stats.dev,

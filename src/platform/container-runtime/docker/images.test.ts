@@ -7,7 +7,7 @@ import {
 import { createLogger, provideLogger } from "#platform/logging/index.js";
 import { ExecError } from "#platform/process/index.js";
 import { createStatefulRuntimeCommandExecutor } from "../__test__/index.js";
-import type { ImageBuildSpec, ImageOperations } from "../image-contract.js";
+import type { ImageBuildSpec } from "../image-contract.js";
 import { createDockerImageOperations } from "./images.js";
 
 function imageJson(options: {
@@ -99,42 +99,20 @@ async function runWithLogger<T>(callback: () => Promise<T>): Promise<{
   return { result, output: messages.join("\n") };
 }
 
-const runtimes: readonly {
-  readonly name: string;
-  readonly binary: "docker" | "podman";
-  readonly create: (
-    executor: Parameters<typeof createDockerImageOperations>[1],
-  ) => { readonly images: ImageOperations };
-  readonly loadArgs: readonly string[];
-  readonly buildEnvironment: Readonly<Record<string, string>>;
-}[] = [
+const runtimes = [
   {
     name: "Docker",
-    binary: "docker" as const,
-    create: (executor) => ({
-      images: createDockerImageOperations("docker", executor, {
-        loadResult: true,
-        environment: { DOCKER_BUILDKIT: "1" },
-      }),
-    }),
+    binary: "docker",
     loadArgs: ["--load"],
     buildEnvironment: { DOCKER_BUILDKIT: "1" },
   },
-  {
-    name: "Podman",
-    binary: "podman" as const,
-    create: (executor) => ({
-      images: createDockerImageOperations("podman", executor, {
-        loadResult: false,
-        environment: {},
-      }),
-    }),
-    loadArgs: [],
-    buildEnvironment: {},
-  },
-];
+  { name: "Podman", binary: "podman", loadArgs: [], buildEnvironment: {} },
+] as const;
 
 for (const runtimeCase of runtimes) {
+  const images = (
+    executor: Parameters<typeof createDockerImageOperations>[1],
+  ) => createDockerImageOperations(runtimeCase.binary, executor);
   describe(`${runtimeCase.name} image operations`, () => {
     test("returns complete image inspection data", async () => {
       const commands = createStatefulRuntimeCommandExecutor();
@@ -150,9 +128,9 @@ for (const runtimeCase of runtimes) {
           size: 1_500,
         }),
       );
-      const service = runtimeCase.create(commands.executor);
+      const service = images(commands.executor);
 
-      await expect(service.images.inspect("sha256:managed")).resolves.toEqual({
+      await expect(service.inspect("sha256:managed")).resolves.toEqual({
         id: "sha256:managed",
         references: [],
         labels: { "sandbox.managed": "true", other: "value" },
@@ -174,7 +152,7 @@ for (const runtimeCase of runtimes) {
       );
       givenImageAbsence(missing, runtimeCase.binary, "missing");
       await expect(
-        runtimeCase.create(missing.executor).images.inspect("missing"),
+        images(missing.executor).inspect("missing"),
       ).resolves.toBeNull();
 
       const unavailable = createStatefulRuntimeCommandExecutor();
@@ -192,9 +170,9 @@ for (const runtimeCase of runtimes) {
         absenceCommand(runtimeCase.binary, "image"),
         failure,
       );
-      await expect(
-        runtimeCase.create(unavailable.executor).images.inspect("image"),
-      ).rejects.toBe(failure);
+      await expect(images(unavailable.executor).inspect("image")).rejects.toBe(
+        failure,
+      );
 
       const malformed = createStatefulRuntimeCommandExecutor();
       malformed.givenOutput(
@@ -204,9 +182,9 @@ for (const runtimeCase of runtimes) {
         },
         "not-json",
       );
-      await expect(
-        runtimeCase.create(malformed.executor).images.inspect("image"),
-      ).rejects.toThrow("invalid image inspection JSON");
+      await expect(images(malformed.executor).inspect("image")).rejects.toThrow(
+        "invalid image inspection JSON",
+      );
     });
 
     test("preserves inspection errors for an image confirmed present", async () => {
@@ -231,7 +209,7 @@ for (const runtimeCase of runtimes) {
             }),
       );
       await expect(
-        runtimeCase.create(commands.executor).images.inspect("image:latest"),
+        images(commands.executor).inspect("image:latest"),
       ).rejects.toBe(failure);
     });
 
@@ -269,11 +247,9 @@ for (const runtimeCase of runtimes) {
           labels: spec.labels,
         }),
       );
-      const service = runtimeCase.create(commands.executor);
+      const service = images(commands.executor);
 
-      const { result, output } = await runWithLogger(() =>
-        service.images.build(spec),
-      );
+      const { result, output } = await runWithLogger(() => service.build(spec));
 
       expect(result.id).toBe("sha256:built");
       expect(commands.events()[0]?.options).toEqual({
@@ -312,9 +288,7 @@ for (const runtimeCase of runtimes) {
       );
 
       await expect(
-        runWithLogger(() =>
-          runtimeCase.create(commands.executor).images.build(spec),
-        ),
+        runWithLogger(() => images(commands.executor).build(spec)),
       ).rejects.toBe(failure);
       expect(failure.exitCode).toBe(37);
     });
@@ -379,7 +353,7 @@ for (const runtimeCase of runtimes) {
       );
 
       await expect(
-        runtimeCase.create(commands.executor).images.removeUnused({
+        images(commands.executor).removeUnused({
           candidates,
           managedLabel: { key: "sandbox.managed", value: "true" },
         }),
@@ -428,7 +402,7 @@ for (const runtimeCase of runtimes) {
         unavailable,
       );
       await expect(
-        runtimeCase.create(usageFailure.executor).images.removeUnused({
+        images(usageFailure.executor).removeUnused({
           candidates: ["candidate"],
           managedLabel: { key: "sandbox.managed", value: "true" },
         }),
@@ -462,7 +436,7 @@ for (const runtimeCase of runtimes) {
         conflict,
       );
       await expect(
-        runtimeCase.create(removalFailure.executor).images.removeUnused({
+        images(removalFailure.executor).removeUnused({
           candidates: ["candidate"],
           managedLabel: { key: "sandbox.managed", value: "true" },
         }),
@@ -485,10 +459,7 @@ describe("Docker image inventory fallback", () => {
         new ExecError("lookup failed", 1),
       );
       commands.givenOutput(absenceCommand("docker", "missing"), output);
-      const images = createDockerImageOperations("docker", commands.executor, {
-        loadResult: true,
-        environment: {},
-      });
+      const images = createDockerImageOperations("docker", commands.executor);
       await expect(images.inspect("missing")).rejects.toThrow(message);
     },
   );
@@ -515,10 +486,7 @@ describe("Docker image inventory fallback", () => {
         }),
       ].join("\r\n"),
     );
-    const images = createDockerImageOperations("docker", commands.executor, {
-      loadResult: true,
-      environment: {},
-    });
+    const images = createDockerImageOperations("docker", commands.executor);
     for (const reference of [id, `alpine@${digest}`]) {
       commands.givenFailure(
         { command: "docker", args: ["image", "inspect", reference] },

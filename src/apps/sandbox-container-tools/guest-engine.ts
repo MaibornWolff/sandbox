@@ -90,7 +90,9 @@ async function runOperation(
   const deadline =
     clock.now() + (operation === "probe-docker" ? 30_000 : 10_000);
   const interruptions: Promise<Error>[] = [];
-  if (failure) interruptions.push(failure);
+  if (failure) {
+    interruptions.push(failure);
+  }
   if (operation !== "stop-podman" && operation !== "cleanup-docker") {
     interruptions.push(
       getProcessManager().termination.then(
@@ -106,15 +108,21 @@ async function runOperation(
       { clock, milliseconds: deadline - clock.now() },
     );
     if (!outcome.completed) break;
-    if (outcome.value instanceof Error) throw outcome.value;
+    if (outcome.value instanceof Error) {
+      throw outcome.value;
+    }
     if (outcome.value.exitCode === 0) return;
     detail = failureMessage(operation, outcome.value);
-    if (operation !== "probe-docker") throw new Error(detail);
+    if (operation !== "probe-docker") {
+      throw new Error(detail);
+    }
     const interrupted = await waitWithTimeout(Promise.race(interruptions), {
       clock,
       milliseconds: 200,
     });
-    if (interrupted.completed) throw interrupted.value;
+    if (interrupted.completed) {
+      throw interrupted.value;
+    }
   } while (clock.now() < deadline);
   throw new Error(`Guest engine ${operation} timed out. ${detail}`);
 }

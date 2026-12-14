@@ -12,11 +12,6 @@ import {
 import { matchesImageReference } from "../image-reference.js";
 import { parseRuntimeJsonArray } from "../json-parsing.js";
 
-interface DockerImageBuildConfig {
-  readonly loadResult: boolean;
-  readonly environment: Readonly<Record<string, string>>;
-}
-
 function validateLabelKey(key: string): void {
   if (!/^[A-Za-z0-9._-]+$/u.test(key)) {
     throw new Error(`Invalid image label key: ${key}`);
@@ -163,7 +158,6 @@ function parseImageInspection(output: string, reference: string): ImageDetails {
 export function createDockerImageOperations(
   binaryName: "docker" | "podman",
   exec: RuntimeExecutor,
-  buildConfig: DockerImageBuildConfig,
 ): ImageOperations {
   const inspect = (reference: string): Promise<ImageDetails | null> =>
     inspectImage({
@@ -191,13 +185,13 @@ export function createDockerImageOperations(
     inspect,
     async build(spec) {
       const args = buildImageArguments(spec, {
-        loadResult: buildConfig.loadResult,
+        loadResult: binaryName === "docker",
       });
       getLogger().debug(
         `${binaryName} build command: ${redactCommandForDisplay(binaryName, args)}`,
       );
       await exec(binaryName, args, {
-        env: buildConfig.environment,
+        env: binaryName === "docker" ? { DOCKER_BUILDKIT: "1" } : {},
         interactive: spec.output === "interactive",
       });
       return inspectBuiltImage(inspect, spec.tag);

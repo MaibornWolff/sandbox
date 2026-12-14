@@ -88,8 +88,9 @@ describe.skipIf(getE2eRuntime() !== "microsandbox")(
         "Nested virtualization: disabled",
         "strict (TLS inspection)",
         "example.org:443",
-      ])
+      ]) {
         assert(effective.includes(setting), effective);
+      }
       await project('allow_network = ["example.org:22"]');
       assert.match(
         await cli(["run", "true"], 1, true),
@@ -156,7 +157,9 @@ describe.skipIf(getE2eRuntime() !== "microsandbox")(
       await cli(["--trust", "config"]);
       expectMiss(await cli(["--no-build", "run", "true"], 1), projectImage);
       const guests = join(store, "sandboxes");
-      if (existsSync(guests)) assert.deepEqual(await readdir(guests), []);
+      if (existsSync(guests)) {
+        assert.deepEqual(await readdir(guests), []);
+      }
       expect(JSON.parse(await cli(["status", "--json"]))).toMatchObject({
         runtime: "microsandbox",
         containers: [],

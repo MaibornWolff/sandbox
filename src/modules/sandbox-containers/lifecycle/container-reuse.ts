@@ -95,9 +95,10 @@ async function removeIdleObsoleteContainer(
   if (
     container.hash === expectedHash ||
     container.state !== "running" ||
-    (service.runtime === "microsandbox" && !container.hash)
-  )
+    (service.capabilities.kind === "vm" && !container.hash)
+  ) {
     return container;
+  }
   const logger = getLogger();
   if (!(await isContainerIdle(service, container.id))) {
     logger.debug(
@@ -106,9 +107,11 @@ async function removeIdleObsoleteContainer(
     return container;
   }
   try {
-    if (service.runtime === "microsandbox")
+    if (service.capabilities.kind === "vm") {
       await service.instances.stopAndRemove(container.id);
-    else await service.instances.remove(container.id, { force: true });
+    } else {
+      await service.instances.remove(container.id, { force: true });
+    }
     logger.debug(`Removed idle obsolete container: ${container.name}`);
     return null;
   } catch (error) {
@@ -229,10 +232,11 @@ async function verifyVm(
     !isDeepStrictEqual(active.ports, spec.ports) ||
     !isDeepStrictEqual(active.image, spec.image) ||
     !isDeepStrictEqual(comparableVm(active.vm), comparableVm(spec.vm))
-  )
+  ) {
     throw new Error(
       `Cannot verify approved Microsandbox workspace: ${matching.name}.`,
     );
+  }
   return true;
 }
 
@@ -247,12 +251,14 @@ async function reuseMatching(
   if (
     matching.state === "created" &&
     !(await waitForContainerStart(service, matching.id))
-  )
+  ) {
     return;
+  }
 
   if (spec.vm && !(await verifyVm(service, matching, spec, hash))) {
-    if (clock.now() >= retryDeadline)
+    if (clock.now() >= retryDeadline) {
       throw new Error("Microsandbox workspace disappeared during inspection.");
+    }
     await clock.sleep(NAME_CONFLICT_RETRY_DELAY_MS);
     return;
   }

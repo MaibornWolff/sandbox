@@ -59,12 +59,9 @@ async function createE2eRuntimeSnapshot(
   await mkdir(tempRoot, { recursive: true });
   const root = await mkdtemp(path.join(tempRoot, "e2e-runtime-"));
   const files = ["docker", "templates"];
-  if (vm)
-    files.push(
-      "node_modules/microsandbox",
-      "node_modules/@microsandbox/core",
-      "node_modules/@superradcompany",
-    );
+  if (vm) {
+    files.push("node_modules/microsandbox", "node_modules/@superradcompany");
+  }
   await Promise.all([
     chmod(root, 0o755),
     ...files.map((entry) =>
@@ -118,10 +115,11 @@ async function createVmStore() {
           throw error;
         },
       );
-      if (guests.length)
+      if (guests.length) {
         throw new Error(
           `Microsandbox guests remain. Inspect the test store at ${root}.`,
         );
+      }
       await rm(root, { recursive: true, force: true });
     },
   };

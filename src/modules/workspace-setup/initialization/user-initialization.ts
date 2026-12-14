@@ -1,4 +1,5 @@
 import chalk from "chalk";
+import { runtimeCapabilities } from "#platform/container-runtime/index.js";
 import {
   selectCheckbox,
   writeStandardOutput,
@@ -113,7 +114,9 @@ export async function initializeUser(
     ? restoredIds
     : await getNewUserSelections(userRegistry);
 
-  if (runtime === "microsandbox" && !hasDockerfile) initialIds.push("docker");
+  if (runtime && runtimeCapabilities(runtime).kind === "vm" && !hasDockerfile) {
+    initialIds.push("docker");
+  }
 
   const selectedAgentIds = await selectInitialAgents(initialIds, userRegistry);
   displaySeparator();

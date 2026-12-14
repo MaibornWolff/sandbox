@@ -56,20 +56,24 @@ export function validate(spec: SandboxInstanceSpec) {
     spec.resources.memoryBytes !== undefined ||
     !spec.name ||
     Object.hasOwn(spec.environment, "SANDBOX_SUPERVISOR_STATUS")
-  )
+  ) {
     throw new Error(
       "Microsandbox requires ephemeral VM init and VM resources without container security options.",
     );
+  }
   if (
     !/^sha256:[a-f0-9]{64}$/u.test(spec.image.digest) ||
     !/^localhost\/sandbox-msb:[a-z0-9-]+$/u.test(spec.image.reference)
-  )
+  ) {
     throw new Error("Expected a verified local Microsandbox image.");
+  }
   const vm = canonicalVm(spec.vm);
   networkPolicy(vm.network, spec.ports);
   size(vm.memoryBytes);
   size(vm.rootDiskBytes);
-  if (vm.engines.kinds.length) size(vm.engines.diskBytes);
+  if (vm.engines.kinds.length) {
+    size(vm.engines.diskBytes);
+  }
   const targets = new Set<string>();
   for (const { targetPath } of spec.mounts) {
     const target = targetPath.replace(/^\/var\/run(?=\/|$)/u, "/run");
@@ -85,8 +89,9 @@ export function validate(spec: SandboxInstanceSpec) {
           target.startsWith(`${p}/`) ||
           p.startsWith(`${target}/`),
       )
-    )
+    ) {
       throw new Error(`Invalid or reserved Microsandbox mount: ${target}`);
+    }
     targets.add(target);
   }
   for (const { socketPath, guestPort } of vm.hostEndpoints) {
@@ -96,17 +101,20 @@ export function validate(spec: SandboxInstanceSpec) {
       !Number.isInteger(guestPort) ||
       guestPort < 1024 ||
       guestPort > 4294967294
-    )
+    ) {
       throw new Error(
         "Microsandbox needs a short absolute VSock socket path and an unreserved guest port.",
       );
+    }
   }
   return vm;
 }
 function sharedMemory(value: string | undefined) {
   if (value === undefined) return undefined;
   const m = /^(\d+)([kmg]?)i?b?$/iu.exec(value);
-  if (!m) throw new Error("Invalid Microsandbox shared memory size.");
+  if (!m) {
+    throw new Error("Invalid Microsandbox shared memory size.");
+  }
   return size(
     Number(m[1]) *
       1024 ** ["", "k", "m", "g"].indexOf((m[2] ?? "").toLowerCase()),
@@ -162,8 +170,9 @@ export type Launch = Awaited<ReturnType<typeof planLaunch>> & {
   readonly id?: string;
 };
 export function recordPath(root: string, name: string) {
-  if (!/^sb-[a-f0-9-]{36}$/u.test(name))
+  if (!/^sb-[a-f0-9-]{36}$/u.test(name)) {
     throw new Error("Invalid Microsandbox physical name.");
+  }
   return path.join(root, `${name}.json`);
 }
 export function record(root: string, plan: Launch) {
@@ -175,11 +184,13 @@ export function record(root: string, plan: Launch) {
 }
 export function loadLaunch(root: string, name: string): Launch {
   const file = recordPath(root, name);
-  if (getPathType(file) !== "file")
+  if (getPathType(file) !== "file") {
     throw new Error(`Missing ownership record for ${name}.`);
+  }
   const plan: Launch = JSON.parse(readTextFile(file));
-  if (plan.physicalName !== name)
+  if (plan.physicalName !== name) {
     throw new Error(`Unexpected Microsandbox owner: ${name}`);
+  }
   return plan;
 }
 export function createBuilder(
@@ -203,9 +214,10 @@ export function createBuilder(
     .ephemeral(true)
     .detached(true);
   configureNetwork(b, vm.network, plan.ports);
-  for (const { socketPath, guestPort } of vm.hostEndpoints)
+  for (const { socketPath, guestPort } of vm.hostEndpoints) {
     b.vsock(socketPath, guestPort);
-  for (const { mount, source, mirror } of plan.mounts)
+  }
+  for (const { mount, source, mirror } of plan.mounts) {
     b.volume(mount.targetPath, (m) => {
       const bind = m
         .bind(source)
@@ -213,20 +225,25 @@ export function createBuilder(
         .hostPermissions(mirror ? "mirror" : "private");
       return mount.readOnly ? bind.readonly() : bind;
     });
+  }
   const shm = plan.shm;
-  if (shm) b.volume("/dev/shm", (m) => m.tmpfs().size(shm));
+  if (shm) {
+    b.volume("/dev/shm", (m) => m.tmpfs().size(shm));
+  }
   const disk = diskName(vm);
-  if (vm.engines.kinds.length)
+  if (vm.engines.kinds.length) {
     b.volume(enginePath, (m) =>
       disk
         ? m.namedWith(disk, "existing", "disk")
         : m.owned({ kind: "disk", sizeMib: size(vm.engines.diskBytes) }),
     );
+  }
   const status = plan.status;
-  if (status)
+  if (status) {
     b.env("SANDBOX_SUPERVISOR_STATUS", statusFile).volume(statusFile, (m) =>
       m.bind(status),
     );
+  }
   return b;
 }
 function expectedMounts(plan: Launch) {
@@ -261,17 +278,19 @@ function expectedMounts(plan: Launch) {
       },
     }),
   );
-  if (plan.shm)
+  if (plan.shm) {
     mounts.push({
       type: "Tmpfs",
       guest: "/dev/shm",
       size_mib: plan.shm,
       options,
     });
-  if (plan.status)
+  }
+  if (plan.status) {
     mounts.push({ ...bind, host: plan.status, guest: statusFile });
+  }
   const disk = diskName(plan.vm, plan.owner);
-  if (plan.vm.engines.kinds.length)
+  if (plan.vm.engines.kinds.length) {
     mounts.push({
       ...common,
       guest: enginePath,
@@ -285,6 +304,7 @@ function expectedMounts(plan: Launch) {
             },
           }),
     });
+  }
   return mounts;
 }
 function matchesMounts(plan: Launch, mounts: unknown) {
@@ -305,8 +325,9 @@ function matchesEnvironment(
   if (
     plan.status !== undefined &&
     env.get("SANDBOX_SUPERVISOR_STATUS") !== statusFile
-  )
+  ) {
     return false;
+  }
   return Object.entries(plan.env).every(([key, hash]) => {
     const value = env.get(key);
     return value !== undefined && digest(value) === hash;
@@ -331,28 +352,33 @@ export function verifyActive(
     !isDeepStrictEqual(report.pending_changes, []) ||
     !active ||
     active.name !== plan.physicalName
-  )
+  ) {
     mismatch("instance identity or status");
+  }
   if (
     active.manifest_digest !== plan.image.digest ||
     active.pull_policy !== "Never"
-  )
+  ) {
     mismatch("image digest or pull policy");
+  }
   if (
     active.lifecycle?.ephemeral !== true ||
     active.security_profile !== "default" ||
     active.runtime?.user !== "root" ||
     active.external_mount_policy !== "strict" ||
     !isDeepStrictEqual(active.patches, [])
-  )
+  ) {
     mismatch("lifecycle or security settings");
+  }
   const sandboxLabels = Object.fromEntries(
     Object.entries(active.labels ?? {}).filter(([key]) =>
       key.startsWith("sb."),
     ),
   );
   function check(section: string, actual: unknown, expected: unknown) {
-    if (!isDeepStrictEqual(actual, expected)) mismatch(section);
+    if (!isDeepStrictEqual(actual, expected)) {
+      mismatch(section);
+    }
   }
   check("labels", sandboxLabels, labels(plan));
   check("init command", active.init, {
@@ -382,8 +408,12 @@ export function verifyActive(
       socket_type: "stream",
     })),
   );
-  if (!matchesMounts(plan, active.mounts)) mismatch("mounts");
-  if (!matchesEnvironment(plan, active.env ?? [])) mismatch("environment");
+  if (!matchesMounts(plan, active.mounts)) {
+    mismatch("mounts");
+  }
+  if (!matchesEnvironment(plan, active.env ?? [])) {
+    mismatch("environment");
+  }
   verifyNetwork(active.network, vm.network, plan.ports, identity);
 }
 export async function inspectRunning(
@@ -417,8 +447,9 @@ export async function inspectRunning(
     info.status !== "running" ||
     info.id !== guest.id ||
     info.name !== plan.physicalName
-  )
+  ) {
     throw new Error("Microsandbox instance changed during inspection.");
+  }
   return {
     id: guest.id,
     physicalName: guest.name,

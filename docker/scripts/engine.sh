@@ -28,7 +28,7 @@ require_tools() {
 }
 
 prepare_rootless() {
-    require_tools "$1" newuidmap newgidmap slirp4netns
+    require_tools "${1}" newuidmap newgidmap slirp4netns
     for id in "$(id -u sandbox)" "$(id -g sandbox)"; do
         if [ "$id" -ge 100000 ] && [ "$id" -lt 165536 ]; then
             echo "Sandbox ID $id overlaps the subordinate ID range." >&2
@@ -76,11 +76,10 @@ prepare() {
     if [ -n "$podman_owner" ]; then
         require_tools podman /usr/bin/podman
     fi
-    if [ "$docker_owner" = sandbox ]; then
-        prepare_rootless docker
-    elif [ "$podman_owner" = sandbox ]; then
-        prepare_rootless podman
-    fi
+    case "$docker_owner:$podman_owner" in
+        sandbox:*) prepare_rootless docker ;;
+        *:sandbox) prepare_rootless podman ;;
+    esac
     install -d -m 0750 -o root -g sandbox "$state"
     install -d -m 0700 -o sandbox -g sandbox "$XDG_RUNTIME_DIR"
     if [ "$variant" != none ]; then

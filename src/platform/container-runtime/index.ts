@@ -22,6 +22,8 @@ export {
   RUNTIME_IDS,
   type RuntimeId,
   type RuntimeProbe,
+  runtimeCapabilities,
+  VM_RUNTIMES,
 } from "./runtime-types.js";
 /** @lintignore Public Sandbox runtime contract. */
 export type {

@@ -60,7 +60,9 @@ function fixture(
     if (command === "image" && action === "ls") return "";
     if (command === "image" && (action === "inspect" || action === "exists")) {
       const image = tags.get(`${engine}:${reference}`);
-      if (!image) throw new ExecError("missing", 1);
+      if (!image) {
+        throw new ExecError("missing", 1);
+      }
       return JSON.stringify([
         {
           Id: id,
@@ -75,7 +77,9 @@ function fixture(
       ]);
     }
     if (command === "build") {
-      if (failure === "build") throw new ExecError("build failed", 77);
+      if (failure === "build") {
+        throw new ExecError("build failed", 77);
+      }
       const tag = args[args.indexOf("-t") + 1] ?? "";
       tags.set(`${engine}:${tag}`, layer(tag));
     } else if (command === "tag") {
@@ -86,11 +90,17 @@ function fixture(
       saved = last;
       archive = args[args.indexOf("--output") + 1] ?? "";
       writeFileSync(archive, saved);
-      if (failure === "export") throw new ExecError("export failed", 19);
-      if (failure === "cancel")
+      if (failure === "export") {
+        throw new ExecError("export failed", 19);
+      }
+      if (failure === "cancel") {
         throw new DOMException("cancel failed", "AbortError");
-    } else if (command === "rmi") tags.delete(`${engine}:${last}`);
-    else throw new Error(`Unexpected command ${args.join(" ")}`);
+      }
+    } else if (command === "rmi") {
+      tags.delete(`${engine}:${last}`);
+    } else {
+      throw new Error(`Unexpected command ${args.join(" ")}`);
+    }
     return "";
   };
   const store = {
@@ -104,7 +114,9 @@ function fixture(
       loads++;
       expect(readFileSync(file, "utf8")).toBe(saved);
       expect(statSync(path.dirname(file)).mode & 0o077).toBe(0);
-      if (failure === "import") throw new Error("import failed");
+      if (failure === "import") {
+        throw new Error("import failed");
+      }
       imported.set(saved, manifest);
       return [{ reference: saved, manifestDigest: manifest }];
     },
@@ -131,7 +143,9 @@ function fixture(
       space: () => (failure === "space" ? 128 : available),
     },
   );
-  if (!imageTransfer) throw new Error("Missing image transfer.");
+  if (!imageTransfer) {
+    throw new Error("Missing image transfer.");
+  }
   const transfer = imageTransfer;
   return {
     transfer,
@@ -211,8 +225,12 @@ test.each(["build", "export", "import", "stale", "space", "cancel"])(
         [...f.tags.keys()].some((t) => t.includes("localhost/sandbox-msb:")),
       ).toBe(false);
       const { archive, loads } = f.summary();
-      if (archive) expect(existsSync(path.dirname(archive))).toBe(false);
-      if (failure === "space" || failure === "export") expect(loads).toBe(0);
+      if (archive) {
+        expect(existsSync(path.dirname(archive))).toBe(false);
+      }
+      if (failure === "space" || failure === "export") {
+        expect(loads).toBe(0);
+      }
     }),
 );
 

@@ -60,15 +60,17 @@ async function verified(
   architecture: string,
   hash?: string,
 ) {
-  if (!managed.test(image.reference) || !digestPattern.test(image.digest))
+  if (!managed.test(image.reference) || !digestPattern.test(image.digest)) {
     return null;
+  }
   if (
     !(await store.list()).some(
       (h) =>
         h.reference === image.reference && h.manifestDigest === image.digest,
     )
-  )
+  ) {
     return null;
+  }
   const { handle, config } = await store.inspect(image.reference);
   if (
     handle.reference !== image.reference ||
@@ -77,8 +79,9 @@ async function verified(
     handle.architecture !== architecture ||
     config?.labels?.["sandbox.managed"] !== "true" ||
     (hash !== undefined && config.labels["dockerfile.hash"] !== hash)
-  )
+  ) {
     return null;
+  }
   return image;
 }
 
@@ -94,8 +97,9 @@ async function importFinal(
     size: number,
     operation: "image export" | "image import",
   ) => {
-    if (!Number.isSafeInteger(size) || size <= 0)
+    if (!Number.isSafeInteger(size) || size <= 0) {
       throw new Error(`Cannot verify the size for Microsandbox ${operation}.`);
+    }
     const growth =
       operation === "image export"
         ? 3 * size
@@ -107,8 +111,9 @@ async function importFinal(
   };
   checkSpace(result.final.sizeBytes, "image export");
   const reference = `localhost/sandbox-msb:${randomUUID()}`;
-  if ((await store.list()).some((h) => h.reference === reference))
+  if ((await store.list()).some((h) => h.reference === reference)) {
     throw new Error(`Image already exists: ${reference}`);
+  }
   using cleanup = new DisposableStack();
   const directory = createTemporaryDirectoryIn(home, ".sandbox-import-");
   cleanup.defer(() => removeDirectory(directory));
@@ -146,8 +151,9 @@ async function importFinal(
         request.labels["dockerfile.hash"],
       )
     ) {
-      if (request.output === "interactive")
+      if (request.output === "interactive") {
         getLogger().info(`Imported ${tag} into Microsandbox.`);
+      }
       return image;
     }
   }
@@ -189,11 +195,14 @@ export function createMicrosandboxImages(
     },
     async buildAndImport(layers) {
       const request = layers.at(-1);
-      if (!request?.labels["dockerfile.hash"])
+      if (!request?.labels["dockerfile.hash"]) {
         throw new Error("Missing final image hash.");
+      }
       const { homeDirectory, variables } = getHostEnvironment();
       const home = variables.MSB_HOME || homeDirectory;
-      if (!path.isAbsolute(home)) throw new Error("MSB_HOME must be absolute.");
+      if (!path.isAbsolute(home)) {
+        throw new Error("MSB_HOME must be absolute.");
+      }
       ensureDirectory(home);
       requireSpace(
         { directory: home, growth: 0, available: deps.space(home) },
@@ -220,12 +229,13 @@ export function createMicrosandboxImages(
         const image = await transferFinal(result);
         return { image, builder: result.builder, sources: result.sources };
       }
-      if (!deps.withVm)
+      if (!deps.withVm) {
         throw new Error(
           selected.kind === "vm"
             ? "The VM builder is unavailable."
             : "No local builder is ready and the VM builder is unavailable.",
         );
+      }
       const image = await deps.withVm(layers, transferFinal);
       return { image, builder: "vm", sources: [] };
     },
@@ -245,8 +255,9 @@ export function createMicrosandboxImages(
           request.builder &&
           (options.builder === "auto" || options.builder === request.builder) &&
           (await readyBuilder(request.builder, exec, architecture));
-        if (!local)
+        if (!local) {
           return { removed: [], skipped: [], estimatedReclaimedBytes: 0 };
+        }
         return local.builder.removeUnused(request);
       },
     },

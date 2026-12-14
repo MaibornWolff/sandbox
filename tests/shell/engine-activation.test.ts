@@ -18,8 +18,9 @@ function guest() {
     "usr/local/lib/sandbox",
     "var/lib/sandbox-engine",
     "run",
-  ])
+  ]) {
     mkdirSync(path.join(root, dir), { recursive: true });
+  }
   const write = (target: string, value: string) =>
     writeFileSync(path.join(root, target), value, { mode: 0o755 });
   function script(name: string) {
@@ -43,7 +44,9 @@ function guest() {
     "rm",
   ]) {
     const binary = Bun.which(command);
-    if (!binary) throw new Error(`Missing test command ${command}`);
+    if (!binary) {
+      throw new Error(`Missing test command ${command}`);
+    }
     symlinkSync(binary, path.join(root, "usr/bin", command));
   }
   write("engine.sh", script("engine.sh"));
@@ -56,8 +59,9 @@ function guest() {
     "findmnt",
     "chown",
     "visudo",
-  ])
+  ]) {
     write(`usr/bin/${name}`, "#!/bin/sh\nexit 0\n");
+  }
   write("usr/bin/id", "#!/bin/sh\necho 1000\n");
   write("usr/bin/gosu", '#!/bin/sh\nshift\nexec "$@"\n');
   write(
@@ -101,8 +105,9 @@ exec "$@"
     run,
     has: (file: string) => existsSync(path.join(root, file)),
     install() {
-      for (const name of ["docker", "dockerd", "dockerd-rootless.sh"])
+      for (const name of ["docker", "dockerd", "dockerd-rootless.sh"]) {
         write(`usr/bin/${name}`, '#!/bin/sh\necho "$0 $@"\n');
+      }
       write(
         "usr/bin/podman",
         '#!/bin/sh\necho "$AS_ROOT $TMPDIR $XDG_RUNTIME_DIR $@"\ncat "$CONTAINERS_STORAGE_CONF"\n',
@@ -135,8 +140,9 @@ test("installed tools do not select an engine or enable sudo", async () => {
     "etc/subuid",
     "run/sandbox-engine/daemon.json",
     "var/lib/sandbox-engine/docker",
-  ])
+  ]) {
     expect(vm.has(file)).toBe(false);
+  }
   expect(
     (await vm.run("docker-rootful", "prepare", "unprivileged")).exitCode,
   ).toBe(1);

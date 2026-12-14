@@ -2,15 +2,14 @@ import * as path from "node:path";
 import chalk from "chalk";
 import { getHostEnvironment } from "#platform/environment/index.js";
 import { getLogger } from "#platform/logging/index.js";
-import type { ContainerOperations } from "../container-contract.js";
 import type { RuntimeExecutor } from "../executor.js";
 import { RuntimeHostNotReadyError } from "../host-readiness.js";
-import type { ImageOperations } from "../image-contract.js";
 import {
   type RuntimeDefinition,
   selectSharedImageStore,
 } from "../runtime-definition.js";
 import type { AppleContainerOptions } from "../runtime-options.js";
+import { runtimeCapabilities } from "../runtime-types.js";
 import {
   createSandboxImageBuilder,
   createSandboxInstanceOperations,
@@ -23,7 +22,6 @@ import type {
   SandboxRuntimeInfo,
   SandboxStorageOperations,
 } from "../sandbox-contract.js";
-import type { VolumeOperations } from "../volume-contract.js";
 import {
   type AppleContainerOperations,
   createAppleContainerOperations,
@@ -103,16 +101,10 @@ function parseServiceStatus(output: string): string {
 
 export class AppleContainerService implements SandboxRuntime {
   readonly runtime = "apple-container" as const;
-  readonly capabilities = {
-    networkEnforcement: "guest",
-    hostServices: "tcp",
-  } as const;
+  readonly capabilities = runtimeCapabilities(this.runtime);
   private readonly binaryName = APPLE_BINARY_NAME;
   readonly instances: SandboxInstanceOperations;
   readonly storage: SandboxStorageOperations;
-  private readonly containers: ContainerOperations;
-  private readonly images: ImageOperations;
-  private readonly volumes: VolumeOperations;
   readonly imageBuilder: SandboxImageBuilder;
   private readonly networking: AppleNetworking;
   private hostReadiness: Promise<SandboxRuntimeInfo> | undefined;
@@ -129,21 +121,17 @@ export class AppleContainerService implements SandboxRuntime {
       resolveMountSource: (mount) =>
         resolveAppleMountSource(this.volumeRoot(), mount),
     });
-    this.containers = appleContainers;
-    this.images = createAppleImageOperations(exec, this.networking);
-    this.volumes = createAppleVolumeOperations({
+    const images = createAppleImageOperations(exec, this.networking);
+    const volumes = createAppleVolumeOperations({
       getRoot: () => this.volumeRoot(),
-      containers: this.containers,
+      containers: appleContainers,
     });
     this.instances = createAppleInstanceOperations(
-      createSandboxInstanceOperations(this.containers, resolveAppleImage),
+      createSandboxInstanceOperations(appleContainers, resolveAppleImage),
       appleContainers,
     );
-    this.imageBuilder = createSandboxImageBuilder(
-      this.images,
-      resolveAppleImage,
-    );
-    this.storage = createSandboxStorageOperations(this.volumes);
+    this.imageBuilder = createSandboxImageBuilder(images, resolveAppleImage);
+    this.storage = createSandboxStorageOperations(volumes);
   }
 
   private async getVersion(): Promise<string> {

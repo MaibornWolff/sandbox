@@ -26,11 +26,14 @@ test("reserves independent private routes, fails on exhaustion and reuses only r
     holders.use(claimHostEndpoint(routes)),
   );
   expect(new Set(slots.map((s) => s.guestPort)).size).toBe(16);
-  for (const slot of slots)
+  for (const slot of slots) {
     expect(statSync(dirname(slot.socketPath)).mode & 0o777).toBe(0o700);
+  }
   expect(() => claimHostEndpoint(routes)).toThrow("All 16");
   const first = slots[0];
-  if (!first) throw new Error("Missing route");
+  if (!first) {
+    throw new Error("Missing route");
+  }
   first[Symbol.dispose]();
   const replacement = holders.use(claimHostEndpoint(routes));
   expect(replacement.socketPath).toBe(first.socketPath);
@@ -38,14 +41,17 @@ test("reserves independent private routes, fails on exhaustion and reuses only r
   cleanupHostEndpoints(routes);
   expect(() => claimHostEndpoint(routes)).toThrow("All 16");
   holders.dispose();
-  for (const slot of slots)
+  for (const slot of slots) {
     expect(existsSync(dirname(slot.socketPath))).toBe(false);
+  }
 });
 
 test("reclaims the Unix socket after its owning CLI dies", async () => {
   const routes = createHostEndpoints();
   const first = routes[0];
-  if (!first) throw new Error("Missing route");
+  if (!first) {
+    throw new Error("Missing route");
+  }
   const dir = dirname(first.socketPath);
   using cleanup = new DisposableStack();
   cleanup.defer(() => rmSync(dir, { recursive: true, force: true }));
@@ -69,7 +75,9 @@ test("reclaims the Unix socket after its owning CLI dies", async () => {
 test("preserves a symlink posing as a stale owner marker during cleanup and allocation", () => {
   const routes = createHostEndpoints();
   const [first, second] = routes;
-  if (!first || !second) throw new Error("Missing route");
+  if (!first || !second) {
+    throw new Error("Missing route");
+  }
   using cleanup = new DisposableStack();
   const root = createTestDir("linked-owner");
   cleanup.defer(() => cleanupTestDir(root));
@@ -94,7 +102,9 @@ test("preserves a symlink posing as a stale owner marker during cleanup and allo
 test("reaps dead leases without following symlinks or deleting unrelated files", () => {
   const routes = createHostEndpoints();
   const [first, second, third] = routes;
-  if (!first || !second || !third) throw new Error("Missing route");
+  if (!first || !second || !third) {
+    throw new Error("Missing route");
+  }
   using cleanup = new DisposableStack();
   const root = createTestDir("stale-route");
   cleanup.defer(() => cleanupTestDir(root));

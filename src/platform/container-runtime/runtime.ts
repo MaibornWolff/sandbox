@@ -24,13 +24,17 @@ import type { SandboxRuntimeSelection } from "./sandbox-contract.js";
 /** Time limit for probing one runtime, so a stuck daemon or VM cannot block. */
 const RUNTIME_PROBE_TIMEOUT_MS = 5_000;
 
-const RUNTIME_DEFINITIONS: Readonly<
-  Record<AutomaticRuntimeId, RuntimeDefinition>
-> = {
+const RUNTIME_DEFINITIONS = {
   docker: DOCKER_RUNTIME_DEFINITION,
   podman: PODMAN_RUNTIME_DEFINITION,
   "apple-container": APPLE_CONTAINER_RUNTIME_DEFINITION,
-};
+  microsandbox: {
+    create: (exec, { microsandbox }) => ({
+      runtime: createMicrosandboxRuntime(exec, microsandbox),
+      ...createMicrosandboxImages(exec, microsandbox),
+    }),
+  },
+} satisfies Record<RuntimeId, Pick<RuntimeDefinition, "create">>;
 
 function getHostRuntimeDefinitions(): readonly RuntimeDefinition[] {
   return AUTOMATIC_RUNTIMES.map(
@@ -230,12 +234,6 @@ export async function resolveRuntime(
   if (configRuntime) {
     logger.debug(`Using configured runtime: ${configRuntime}`);
     logger.endTiming("Resolve runtime");
-    if (configRuntime === "microsandbox") {
-      return {
-        runtime: createMicrosandboxRuntime(exec, options.microsandbox),
-        ...createMicrosandboxImages(exec, options.microsandbox),
-      };
-    }
     return RUNTIME_DEFINITIONS[configRuntime].create(exec, options);
   }
 

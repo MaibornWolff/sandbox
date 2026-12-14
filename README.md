@@ -107,8 +107,6 @@ Later runs reuse cached images and compatible containers.
 - [Project configuration](docs/PROJECTS.md): share team settings and review trust prompts.
 - [Shared settings](docs/SETTINGS-SYNC.md): reuse agent configuration without replacing container defaults.
 - [Persistence](docs/PERSISTENCE.md): keep agent state and separate container dependencies from host dependencies.
-- [Agent skills](docs/AGENT-SKILLS.md): share skills between agents and projects.
-- [Shell customization](docs/SHELL.md): add aliases, environment variables, and shell setup.
 
 ### Control access
 

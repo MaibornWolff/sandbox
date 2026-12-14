@@ -33,7 +33,7 @@ See [Apple runtime settings](APPLE-CONTAINER.md) for DNS and resource defaults.
 
 ## Local VM
 
-[Microsandbox](MICROSANDBOX.md) requires hardware virtualization and a [host provider](MICROSANDBOX.md#install-the-host-provider).
+[Microsandbox](MICROSANDBOX.md) requires hardware virtualization.
 Use `sandbox init --runtime microsandbox` or set `runtime = "microsandbox"` in your user configuration.
 A project cannot switch to or from this runtime.
 Sandbox does not check it during automatic selection or switch to another runtime if the VM fails.

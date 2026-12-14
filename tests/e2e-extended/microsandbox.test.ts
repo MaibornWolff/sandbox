@@ -1,6 +1,6 @@
 import { test } from "bun:test";
 import assert from "node:assert/strict";
-import { existsSync, statfsSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -14,8 +14,10 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import { getProjectImageName } from "#modules/sandbox-resources/index.js";
 import { generateProjectSlug } from "#shared/text/index.js";
+import { log, logError } from "../e2e/utils/log.js";
 import { writeProjectFile } from "../e2e/utils/project.js";
 import { getE2eRuntime, stageVmProvider } from "../e2e/utils/runtime.js";
+import { executeSandbox } from "../e2e/utils/sandbox.js";
 
 test.skipIf(
   process.env.SANDBOX_E2E_EXTENDED !== "1" ||
@@ -33,11 +35,6 @@ test.skipIf(
         z.enum(["podman", "podman-rootful"]),
       ])
       .parse((process.env.SANDBOX_TEST_ENGINES ?? "docker podman").split(" "));
-    const free = () => {
-      const { bavail, bsize } = statfsSync("/tmp");
-      return bavail * bsize;
-    };
-    const baseline = free();
     const node = Bun.which("node");
     assert(node);
     if (socket !== undefined) {
@@ -66,25 +63,21 @@ test.skipIf(
     };
 
     async function cli(args: string[], expected = 0) {
-      const child = Bun.spawn([binary, ...args], {
+      const result = await executeSandbox({
+        binary,
+        args,
         cwd,
         env,
-        stdin: "ignore",
-        stdout: "pipe",
-        stderr: "pipe",
-        timeout: args.includes("build") ? 7_200_000 : 240_000,
+        outputDirectory: root,
+        timeoutSeconds: args.includes("build") ? 7200 : 240,
+        expectedExitCode: expected,
       });
-      const [code, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ]);
       assert.equal(
-        code,
+        result.exitCode,
         expected,
-        `sandbox ${args.join(" ")} exited ${code}\n${stdout}\n${stderr}`,
+        `sandbox ${args.join(" ")} exited ${result.exitCode}`,
       );
-      return expected ? stderr : stdout;
+      return expected ? result.rawStderr : result.rawStdout;
     }
 
     const user = (settings: string, builder = "vm") =>
@@ -146,8 +139,9 @@ test.skipIf(
         );
       }
       await cli(["clean"]);
-      for (const route of routes)
+      for (const route of routes) {
         assert(!existsSync(route), `Leaked host endpoint ${route}`);
+      }
       const records = await readdir(catalog, { recursive: true });
       assert.deepEqual(
         records.filter((name) =>
@@ -160,8 +154,9 @@ test.skipIf(
       });
       const disks = volumes.filter((name) => name.endsWith("/disk.raw"));
       assert.equal(disks.length, persistent ? 1 : 0, disks.join(", "));
-      if (persistent)
+      if (persistent) {
         assert.match(disks.join(""), /^sb-engine-[a-f0-9]+\/disk\.raw$/);
+      }
     }
 
     async function concurrentSessions() {
@@ -181,8 +176,9 @@ test.skipIf(
               job.then(() => true),
               Bun.sleep(250).then(() => false),
             ])
-          )
+          ) {
             break;
+          }
         }
         return (await readFile(marker, "utf8")).trim();
       };
@@ -304,7 +300,9 @@ net_strict = ${strict}`,
           sudo ? "sudo" : "unprivileged",
           nested ? "nested" : "disabled",
         ]);
-        if (nested) assert.match(output, /^nested-ok$/m);
+        if (nested) {
+          assert.match(output, /^nested-ok$/m);
+        }
         return z.uuid().parse(output.trim().split("\n").at(-1));
       };
       const sudo = docker !== "docker" || podman !== "podman";
@@ -355,28 +353,11 @@ net_strict = ${strict}`,
         dockerfile.replace("docker podman", `${docker} ${podman}`),
       );
       await engineSettings(docker, podman);
-      const measure = async (label: string, task: () => Promise<unknown>) => {
-        const start = performance.now();
-        await task();
-        console.log({
-          label,
-          elapsedMs: Math.round(performance.now() - start),
-          filesystemGrowthBytes: baseline - free(),
-        });
-      };
-      await measure(
-        socket
-          ? "cold isolated Podman build and import"
-          : "cold VM build and import",
-        () => cli(["build"]),
-      );
+      await cli(["build"]);
       await verifyCommonImage(docker, podman);
       await engineSettings(docker, podman);
       await enableHooks();
-      await measure(
-        "warm image, concurrent sessions and idle shutdown",
-        concurrentSessions,
-      );
+      await concurrentSessions();
       const run = (...args: string[]) =>
         cli(["--no-build", "run", "--", ...args]);
       await run("bash", "engines.sh", "seed", docker, podman);
@@ -404,9 +385,7 @@ net_strict = ${strict}`,
       await engineSettings(docker, podman, { persistent: true });
       await run("bash", "engines.sh", "seed", docker, podman);
       await idle(true);
-      await measure("warm image and persisted engine stores", () =>
-        run("bash", "engines.sh", "reuse", docker, podman),
-      );
+      await run("bash", "engines.sh", "reuse", docker, podman);
       await idle(true);
       await engineSettings(docker, podman, { strict: true });
       await run(
@@ -455,23 +434,13 @@ fi`,
       );
       await engineSettings(...pair);
       await stageProject();
-      console.log({ root, binary, pair });
       safeToRemove = false;
-      let lowest = baseline;
-      const sample = setInterval(() => {
-        lowest = Math.min(lowest, free());
-      }, 250);
       try {
         await live(pair);
         safeToRemove = true;
       } finally {
-        clearInterval(sample);
-        console.log({
-          sampledPeakGrowthBytes: baseline - lowest,
-          retainedGrowthBytes: baseline - free(),
-        });
         if (!safeToRemove) {
-          console.error(
+          logError(
             `Engine test failed. Inspect the isolated store before removing ${root}`,
           );
           await cli(["stop", "--force"]);
@@ -480,7 +449,10 @@ fi`,
         }
       }
     } finally {
-      if (safeToRemove) await rm(root, { recursive: true, force: true });
+      if (safeToRemove) {
+        await rm(root, { recursive: true, force: true });
+        log("→ Cleanup complete");
+      }
     }
   },
   10_800_000,

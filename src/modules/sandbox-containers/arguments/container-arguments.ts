@@ -25,6 +25,7 @@ import type {
   SandboxStorageOperations,
   SandboxVmSpec,
 } from "#platform/container-runtime/index.js";
+import { runtimeCapabilities } from "#platform/container-runtime/index.js";
 import {
   getExternalWorktreePath,
   type RepositoryRoots,
@@ -176,14 +177,18 @@ function bootEnvironment(runtime: SandboxInstanceSpecRuntime, config: Config) {
   } else {
     environment.SANDBOX_HOST_ACCESS_NAME = runtime.hostAccessName;
     const idePort = addIdeBridgePortEnvironment([]);
-    if (idePort) environment.CLAUDE_CODE_SSE_PORT = idePort;
+    if (idePort) {
+      environment.CLAUDE_CODE_SSE_PORT = idePort;
+    }
     environment.SANDBOX_FIREWALL = JSON.stringify({
       enabled: true,
       fullNetwork: config.fullNetwork,
       noProxy: config.noProxy,
       allowNetwork: config.allowNetwork,
     });
-    if (config.noProxy) environment.SANDBOX_NO_PROXY = "1";
+    if (config.noProxy) {
+      environment.SANDBOX_NO_PROXY = "1";
+    }
   }
 
   return environment;
@@ -198,8 +203,12 @@ export async function buildSandboxInstanceSpec(
   const logger = getLogger();
   logger.startTiming("Build container specification");
 
-  if ((runtime.runtime === "microsandbox") !== Boolean(runtime.hostNetwork))
-    throw new Error("Microsandbox requires an approved host network policy.");
+  if (
+    (runtimeCapabilities(runtime.runtime).networkEnforcement === "host") !==
+    Boolean(runtime.hostNetwork)
+  ) {
+    throw new Error("The network policy does not match the selected runtime.");
+  }
   validateMountPath(projectRoot);
   if (!projectRoot.startsWith("/") && !/^[A-Za-z]:/u.test(projectRoot)) {
     throw new Error(
@@ -275,33 +284,28 @@ export async function buildSandboxInstanceSpec(
   Object.assign(environment, preparedSettings.environment);
 
   logMounts(persistentResult.mounts, "Persistent mounts");
-  mounts.push(
-    ...persistentResult.mounts.map((mount) => ({
-      type: "workspace" as const,
+  logMounts([...preparedSettings.mounts], "Settings mounts");
+  for (const mount of [
+    ...persistentResult.mounts,
+    ...preparedSettings.mounts,
+  ]) {
+    mounts.push({
+      type: "workspace",
       sourcePath: mount.hostPath,
       targetPath: mount.containerPath,
       readOnly: mount.mode === "ro",
-    })),
-  );
-  logMounts([...preparedSettings.mounts], "Settings mounts");
+    });
+  }
   const cacheStorage = await ensureRuntimeStorage(runtime, {
     key: CACHE_VOLUME,
     scope: "global",
   });
-  mounts.push(
-    ...preparedSettings.mounts.map((mount) => ({
-      type: "workspace" as const,
-      sourcePath: mount.hostPath,
-      targetPath: mount.containerPath,
-      readOnly: mount.mode === "ro",
-    })),
-    {
-      type: "storage",
-      storage: cacheStorage,
-      targetPath: "/var/cache",
-      readOnly: false,
-    },
-  );
+  mounts.push({
+    type: "storage",
+    storage: cacheStorage,
+    targetPath: "/var/cache",
+    readOnly: false,
+  });
   for (const persistPath of config.persistPaths) {
     if (!persistPath.useNamedVolume) continue;
     const storage = await ensureRuntimeStorage(runtime, {
@@ -316,12 +320,18 @@ export async function buildSandboxInstanceSpec(
     });
   }
   logCustomMounts(config.mounts, "Custom mounts");
-  mounts.push(...customMounts, {
-    type: "workspace",
-    sourcePath: options.runtimePackage.mount.hostPath,
-    targetPath: options.runtimePackage.mount.containerPath,
+  mounts.push(...customMounts);
+  const instanceMounts = runtime.hostNetwork ? mounts.map(vmMount) : mounts;
+  const vm = runtime.hostNetwork
+    ? vmSpec(config, runtime.hostNetwork, projectRoot, instanceMounts)
+    : undefined;
+  const packageMount = options.runtimePackage.mount;
+  const runtimeMount = {
+    type: "workspace" as const,
+    sourcePath: packageMount.hostPath,
+    targetPath: packageMount.containerPath,
     readOnly: true,
-  });
+  };
 
   logEnvironmentVariables(
     "Startup",
@@ -329,21 +339,8 @@ export async function buildSandboxInstanceSpec(
   );
   const hookBootPlan = serializeBootHooks(config.hooks, targetProjectRoot);
   if (hookBootPlan !== undefined) environment[HOOK_BOOT_ENV] = hookBootPlan;
-  const instanceMounts = runtime.hostNetwork ? mounts.map(vmMount) : mounts;
   const spec: SandboxInstanceSpec = {
-    ...(runtime.hostNetwork
-      ? {
-          vm: vmSpec(
-            config,
-            runtime.hostNetwork,
-            projectRoot,
-            instanceMounts.filter(
-              (mount) =>
-                mount.targetPath !== options.runtimePackage.mount.containerPath,
-            ),
-          ),
-        }
-      : {}),
+    vm,
     name: "",
     image: { reference: getFinalImage(projectRoot), digest: "" },
     labels: {
@@ -352,7 +349,7 @@ export async function buildSandboxInstanceSpec(
       [SANDBOX_RUNTIME_LABEL]: options.runtimePackage.id,
     },
     environment,
-    mounts: instanceMounts,
+    mounts: [...instanceMounts, runtimeMount],
     ports: config.ports.flatMap(parsePublishedPorts),
     init: true,
     removeOnExit: true,

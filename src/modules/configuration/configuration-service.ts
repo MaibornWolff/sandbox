@@ -1,5 +1,8 @@
 import { getClock } from "#platform/clock/index.js";
-import type { RuntimeResolutionRequest } from "#platform/container-runtime/index.js";
+import {
+  type RuntimeResolutionRequest,
+  runtimeCapabilities,
+} from "#platform/container-runtime/index.js";
 import {
   createDependency,
   type DependencyBinding,
@@ -25,6 +28,7 @@ import {
   getProjectSandboxDir,
 } from "./config-paths.js";
 import type { LoadConfigResult } from "./load-config-result.js";
+import { userImageEngines } from "./microsandbox-options.js";
 import { resolveExistingMounts } from "./mount-path-resolution.js";
 import { getTrustStorePath, inspectProjectTrust } from "./project-trust.js";
 import { loadTomlConfig } from "./toml-config-loading.js";
@@ -38,7 +42,7 @@ interface ConfigurationService {
   verifyProjectTrust(projectRoot: string, expectedHash: string | null): void;
   /** Read runtime settings from the user config without project config or mounts. */
   loadUserRuntimeResolution(): RuntimeResolutionRequest & {
-    readonly fullNetwork?: boolean;
+    readonly fullNetwork: boolean;
   };
   updateAllowedNetwork(options: {
     readonly target: ConfigTarget;
@@ -75,6 +79,17 @@ function resolveTomlMounts(
     projectRoot,
     isProjectConfig,
   );
+}
+
+function createUserConfig(user: TomlConfig | null) {
+  const config = createConfigFromDefaults(user?.runtime ?? "docker");
+  if (runtimeCapabilities(config.runtime).kind === "vm") {
+    config.runtimes.microsandbox = {
+      ...config.runtimes.microsandbox,
+      containerEngines: userImageEngines(),
+    };
+  }
+  return config;
 }
 
 export function createConfigurationService(): ConfigurationService {
@@ -156,9 +171,7 @@ export function createConfigurationService(): ConfigurationService {
       const sandboxDir = getProjectSandboxDir(projectRoot);
       const projectConfig = loadTomlConfig(getProjectConfigPath(projectRoot));
       const configuredRuntime = projectConfig?.runtime ?? globalConfig?.runtime;
-      const config = createConfigFromDefaults(
-        globalConfig?.runtime ?? "docker",
-      );
+      const config = createUserConfig(globalConfig);
       const projectMounts = resolveTomlMounts(projectConfig, projectRoot, true);
       let projectTrustHash: string | null = null;
       if (pathExists(sandboxDir)) {
@@ -215,24 +228,25 @@ export function createConfigurationService(): ConfigurationService {
         ),
         storePath: trustStorePath,
       });
-      if (!current.trusted || current.hash !== expectedHash)
+      if (!current.trusted || current.hash !== expectedHash) {
         throw new ConfigurationExitError(
           "Project trust or mount access changed. Run the command again to review it.",
         );
+      }
     },
     loadUserRuntimeResolution() {
       const globalConfig = loadTomlConfig(globalConfigPath);
       const configuredRuntime = globalConfig?.runtime;
-      const config = createConfigFromDefaults(configuredRuntime ?? "docker");
-      if (globalConfig) applyRuntimeConfig(config, globalConfig, "global");
+      const config = createUserConfig(globalConfig);
+      if (globalConfig) {
+        applyRuntimeConfig(config, globalConfig, "global");
+      }
       logger.debug(
         `Runtime from user config: ${configuredRuntime ?? "auto-detect"}`,
       );
       return {
         ...(configuredRuntime ? { configuredRuntime } : {}),
-        ...(configuredRuntime === "microsandbox"
-          ? { fullNetwork: globalConfig?.full_network ?? false }
-          : {}),
+        fullNetwork: globalConfig?.full_network ?? false,
         options: config.runtimes,
       };
     },

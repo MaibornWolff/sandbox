@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import {
-  type DockerStatus,
+  type RuntimeStatus,
   renderEnvironmentStatus,
 } from "./environment-check.js";
 
-function status(overrides: Partial<DockerStatus>): DockerStatus {
+function status(overrides: Partial<RuntimeStatus>): RuntimeStatus {
   return {
     available: false,
     runtime: null,

@@ -48,8 +48,9 @@ async function relayPorts(
       (ide
         ? !(idePort >= 1024 && idePort <= 65535 && port !== idePort)
         : idePort !== 0)
-    )
+    ) {
       return fail();
+    }
     ready.resolve({ port, ...(ide ? { idePort } : {}) });
   }).then(fail, fail);
   const diagnostics = readControlLines(relay.stderr, () =>
@@ -79,8 +80,9 @@ export async function startVmSession(options: {
     instance?.id !== containerId ||
     instance.state !== "running" ||
     !instance.vm
-  )
+  ) {
     throw new Error("Cannot verify the VM for host services.");
+  }
   await using resources = new AsyncDisposableStack();
   const route = resources.use(claimHostEndpoint(instance.vm.hostEndpoints));
   const idePort = parseIdeBridgePort(
@@ -114,10 +116,11 @@ export async function startVmSession(options: {
   let disposal: Promise<void> | undefined;
   const close = () => (disposal ??= lifetime.disposeAsync());
   const lost = () => {
-    if (!disposal)
+    if (!disposal) {
       getLogger().warn(
         "VM host service relay stopped. Revoking this session's access.",
       );
+    }
     return close();
   };
   void completion

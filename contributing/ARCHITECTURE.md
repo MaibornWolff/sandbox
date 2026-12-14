@@ -1,122 +1,66 @@
-# Architecture
+# Sandbox architecture
 
-Read this guide when changing Sandbox's boundaries or lifecycle.
-For setup and configuration, use the [user guides](../docs/README.md).
-
-## Boundaries
-
-Sandbox has a host CLI and tools that run inside a workspace container or local VM.
+Sandbox separates the decision to grant access from the code that uses it.
+The host CLI checks what the user approved.
+A runtime creates the workspace, where agents and project tools run.
 
 ```mermaid
-flowchart LR
-  CLI[Host CLI] --> Runtime[Workspace runtime]
-  Runtime --> Agent[Workspace session]
-  Project[Exposed host files] <--> Agent
-  Agent --> Network[Network policy]
-  Network --> Services[Allowed services]
-  Agent <-->|Attached sessions only| Bridge[Host bridge]
-  Bridge --> Commands[Allowed host commands]
-  Bridge <--> Clipboard[Host clipboard]
+flowchart TD
+  subgraph Host
+    Config[User and project settings] --> CLI[Sandbox CLI]
+    CLI -->|Approved workspace| Runtime[Runtime adapter]
+    CLI -->|Session permissions| Bridge[Host bridge]
+    Builder[Image builder] -->|Tool image| Runtime
+  end
+  subgraph Workspace
+    Supervisor[Supervisor] --> A[Session A]
+    Supervisor --> B[Session B]
+  end
+  Runtime -->|Start or reuse| Supervisor
+  A <-->|Allowed host requests| Bridge
+  B <-->|Allowed host requests| Bridge
 ```
 
-The host CLI reads configuration, checks project trust, selects images, prepares storage, and opens sessions.
-Container runtimes install firewall rules inside the container before readiness.
-For Microsandbox, the host enforces the network policy outside the VM.
-Agent commands run as the non-root Sandbox user.
+## What the host decides
 
-The authenticated, encrypted host bridge exists for attached sessions.
-Host-command and clipboard permissions are separate capabilities.
-It is an explicit host access path, not part of filesystem isolation.
-See [security](../docs/SECURITY.md).
+A project can ask for host files, network access and commands.
+Sandbox resolves mounts before it asks for [project approval](../docs/SECURITY.md#project-trust-and-external-mounts).
+Approval covers the actual access, so changing a symlink target can require a new decision even when the configuration text stays the same.
 
-## Code ownership
+The runtime adapter translates that decision into a container or a virtual machine (VM).
+Containers enforce network rules inside the workspace.
+Microsandbox enforces them on the host so that tools with root access in the VM cannot change those rules.
 
-Dependencies point inward:
+## Why building and running are separate
 
-- `src/apps/`: executable composition roots for the host CLI and container tools.
-- `src/modules/`: product workflows and their APIs.
-- `src/platform/`: process, filesystem, runtime, terminal, and other technical boundaries.
-- `src/shared/`: pure product-independent helpers.
+The image builder supplies the [tools](../docs/LAYERED-IMAGES.md).
+The runtime runs them.
+Docker and Podman can build a Microsandbox image without giving the workspace access to their host sockets.
+A verified image can start even when the builder is offline.
 
-Components expose public APIs through `index.ts`.
-Modules do not call runtime binaries directly.
-The container-runtime adapters own runtime-specific commands, SDK access, image transfer and storage behavior.
-Runtime selection returns separate execution and image builder interfaces.
-When the stores differ, the image workflow checks for a verified import before it asks for a builder.
-The adapter transfers the final image, not the builder socket or writable cache.
-See [repository guidance](../AGENTS.md) for dependency and ownership rules.
+Sandbox ships its own runtime code separately from the tools.
+Updating the CLI can replace a workspace without reinstalling its toolchain or disrupting an active session.
 
-## Configuration, images, and data
+## What sessions share
 
-[Configuration](../docs/CONFIGURATION.md) separates built-in defaults, user preferences, project requirements, and one-run overrides.
-Sandbox resolves project mounts before checking trust so the approval covers the requested access.
-It checks trust before project files affect access or builds.
-See the [security model](../docs/SECURITY.md#project-trust-and-external-mounts) for the intended boundary.
+A workspace owns services, mounts and [persistent data](../docs/PERSISTENCE.md).
+Its supervisor starts services before it accepts commands and stops them after the last session leaves.
+A change that affects all sessions, such as a new mount, requires a compatible workspace.
 
-Every runtime uses the same [image layers](../docs/LAYERED-IMAGES.md): `sandbox-base`, an optional `sandbox-user` and an optional project image.
-A changed parent invalidates child layers.
-Every project inherits the user layer when one exists.
-The base provides the engine installer, `sudo` and Tini.
-The user Dockerfile selects installed tools and versions, not VM privileges or running services.
+Each attached CLI owns one command, its environment and its access to the host bridge.
+Closing the CLI ends that access without closing other sessions.
+Sessions still share a user and filesystem.
+Use separate workspaces when processes must not see each other's data.
 
-Runtime program files are delivered separately from tool images.
-The host caches a versioned, content-identified package and mounts it read-only.
-Runtime-only changes select a new compatible container without rebuilding tool images.
-Active sessions keep their existing runtime package.
+Choose [hooks](../docs/CONFIGURATION.md#lifecycle-hooks) by lifetime:
+Start a shared database with `container.start`, but set up a per-command helper with `session.start`.
 
-Host data has distinct lifetimes:
+## Where changes belong
 
-- Project and additional mounts expose selected host paths directly.
-- Persistent storage retains container data after removal.
-- Shared settings use writable mounts or startup copies.
-- Other container data is disposable.
+- `src/apps/` connects the host CLI and guest tools to their dependencies.
+- `src/modules/` owns user workflows and decisions such as trust, image selection and reuse.
+- `src/platform/` implements those decisions with runtime adapters, files, processes and other system services.
+- `src/shared/` contains helpers that need no Sandbox or system context.
 
-See [mounts](../docs/MOUNTS.md), [persistence](../docs/PERSISTENCE.md), and [shared settings](../docs/SETTINGS-SYNC.md) for the user-visible contracts.
-
-## Session lifecycle
-
-1. Merge configuration and check trust.
-2. Select or build the tool image.
-3. Prepare runtime files, mounts, and storage.
-4. Reuse a compatible running container or start one.
-5. For a new workspace, enforce the network policy, apply copied settings, and wait for required services.
-6. Run `container.start` hooks before publishing readiness.
-7. Open the attached session bridge and enabled clipboard access, then run `session.start` hooks.
-8. Run the attached command as the non-root user.
-9. End the attached session before closing its capabilities.
-10. On graceful container shutdown, close readiness and stop active sessions before running `container.stop` hooks.
-11. Synchronize new mount-mode settings before the container exits.
-
-Concurrent sessions can share one container.
-They are not separate security domains.
-Reuse depends on configuration, image identity, and runtime content.
-Session-only environment and hook changes do not prevent reuse.
-The trusted container hook plan is fixed at boot and is part of the container reuse identity, not the tool image identity.
-
-The container entrypoint owns container events.
-The host session workflow owns session events and cleanup.
-See [lifecycle hooks](../docs/CONFIGURATION.md#lifecycle-hooks) for configuration.
-
-## Local VM lifecycle
-
-For [Microsandbox](../docs/MICROSANDBOX.md), the host serializes workspace startup by project and rechecks approval before reuse.
-Projects share an image transfer lock while importing or cleaning images.
-A waiting project checks the cache again before exporting, and a cache hit does not wait for unrelated imports.
-The Sandbox name is a discovery alias.
-Operations target the physical VM ID returned at launch.
-The adapter checks the active image, mounts, network policy and resources against the launch plan.
-
-The user Dockerfile selects Docker and Podman and their modes.
-The guest supervisor owns the VM lifetime and starts these engines before startup hooks.
-Guest sudo and nested virtualization affect VM reuse, not tool image identity.
-The guest Linux `msb` CLI runs on demand, independently of the host SDK and the workspace image builder.
-The disposable builder does not receive nested virtualization.
-Each attached CLI owns an authenticated VSock route and revokes it on departure.
-The VM can outlive that CLI while other sessions remain.
-
-After the last session and idle period, the supervisor runs shutdown hooks, stops engines, synchronizes settings and flushes engine storage before exit.
-The host reconciles verified leftovers independently of guest cooperation.
-Persistent engine storage has a separate single-writer lifetime from the VM and named directories.
-
-Keep detailed adapter behavior in its owning code and tests.
-For test design when changing lifecycle or external boundaries, use the [test-writing skill](../.agents/skills/test-writing/SKILL.md).
+Keep runtime commands and SDK calls in `src/platform/container-runtime/`.
+See the [repository rules](../AGENTS.md) for dependency boundaries and the [test-writing skill](../.agents/skills/test-writing/SKILL.md) for test selection.

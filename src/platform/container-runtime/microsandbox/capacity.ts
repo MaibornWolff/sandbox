@@ -69,11 +69,14 @@ export function checkCapacity(
       available: Math.min(previous?.available ?? Infinity, entry.available),
     });
   }
-  for (const budget of devices.values()) requireSpace(budget, operation);
+  for (const budget of devices.values()) {
+    requireSpace(budget, operation);
+  }
 }
 export function allocation(directory: string, growth: number) {
-  if (getPathType(directory) !== "directory")
+  if (getPathType(directory) !== "directory") {
     throw new Error(`Invalid Microsandbox store: ${directory}`);
+  }
   return {
     directory,
     growth,
@@ -103,11 +106,13 @@ export async function preflight(
       if (
         getPathType(directory) !== "directory" ||
         (await resolveRealPath(existing.path)) !== directory
-      )
+      ) {
         throw new Error("Unverified Microsandbox engine volume path.");
+      }
       const file = path.join(directory, "disk.raw");
-      if (getPathType(file) !== "file")
+      if (getPathType(file) !== "file") {
         throw new Error("Unverified Microsandbox engine disk.");
+      }
       allocated = allocationInfo(file).allocatedBytes;
     }
     disks.push(

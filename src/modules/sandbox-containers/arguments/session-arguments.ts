@@ -32,15 +32,19 @@ function configuredEnvironment(options: BuildSandboxExecSpecOptions) {
     if (
       options.networkEnforcement === "host" &&
       /^(?:(?:https?|all|no|ftp)_proxy|node_use_env_proxy)$/iu.test(name)
-    )
+    ) {
       continue;
+    }
     environment[name] = assignment.slice(separator + 1);
   }
   if (options.vmBootEnvironment) {
     for (const name of ["XDG_RUNTIME_DIR", "DOCKER_HOST", "DOCKER_BUILDKIT"]) {
       const value = options.vmBootEnvironment[name];
-      if (value === undefined) delete environment[name];
-      else environment[name] = value;
+      if (value === undefined) {
+        delete environment[name];
+      } else {
+        environment[name] = value;
+      }
     }
   }
   return environment;

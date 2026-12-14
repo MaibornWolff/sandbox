@@ -41,7 +41,9 @@ export function compileHostNetworkPolicy(config: Config): SandboxNetworkPolicy {
   const { netStrict: strict, dnsRebindProtection } =
     config.runtimes.microsandbox;
   if (config.fullNetwork) return { mode: "full", dnsRebindProtection };
-  for (const rule of config.allowNetwork) validateRule(rule, strict);
+  for (const rule of config.allowNetwork) {
+    validateRule(rule, strict);
+  }
   const allow = deduplicateAllowedNetworks(config.allowNetwork).map(
     ({ host, wildcard, ports }) => ({
       kind: wildcard

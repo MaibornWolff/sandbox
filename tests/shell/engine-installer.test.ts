@@ -20,8 +20,9 @@ function fixture(arch = "amd64") {
     "usr/local/lib",
     "package/bin",
     "package/lib",
-  ])
+  ]) {
     mkdirSync(path.join(root, dir), { recursive: true });
+  }
   const read = (file: string) => readFileSync(path.join(root, file), "utf8");
   const write = (file: string, value: string) =>
     writeFileSync(path.join(root, file), value, { mode: 0o755 });
@@ -141,8 +142,9 @@ test("bare names install stable packages without version constraints and the lat
     "podman",
     "uidmap",
     "slirp4netns",
-  ])
+  ]) {
     expect(apt).toContain(name);
+  }
   expect(image.read("urls")).toContain("microsandbox-linux-x64-gnu/latest");
   expect(image.read("usr/local/bin/msb")).toBe("cli");
   expect(image.read("usr/local/lib/libkrunfw.so")).toBe("firmware");
@@ -159,14 +161,15 @@ test("pins Docker packages together, resolves Debian revisions and installs matc
     "docker-ce",
     "docker-ce-cli",
     "docker-ce-rootless-extras",
-  ])
+  ]) {
     expect(apt).toContain(`${name}=5:29.9.3-1~debian.13~trixie`);
+  }
   expect(apt).toContain("podman=5.4.2+ds1-2+b2");
   expect(image.read("urls")).toContain("microsandbox-linux-arm64-gnu/0.8.5");
   expect(image.read("usr/local/lib/libkrunfw.so.6")).toBe("firmware");
 });
 
-test("rootful names install the same packages and accept version pins", async () => {
+test("rootful engines accept pins without installing rootless helpers", async () => {
   using image = fixture();
   expect(await image.run("docker-rootful", "podman-rootful@5.4.2")).toEqual({
     exitCode: 0,
@@ -175,6 +178,18 @@ test("rootful names install the same packages and accept version pins", async ()
   const apt = image.read("apt").split(/\s+/u);
   expect(apt).toContain("docker-ce");
   expect(apt).toContain("podman=5.4.2+ds1-2+b2");
+  for (const helper of ["uidmap", "slirp4netns", "docker-ce-rootless-extras"]) {
+    expect(apt).not.toContain(helper);
+  }
+});
+
+test("mixed modes keep only the rootless Podman helpers", async () => {
+  using image = fixture();
+  expect((await image.run("docker-rootful", "podman")).exitCode).toBe(0);
+  const apt = image.read("apt");
+  expect(apt).toContain("uidmap");
+  expect(apt).toContain("slirp4netns");
+  expect(apt).not.toContain("docker-ce-rootless-extras");
 });
 
 test("rejects invalid requests, unavailable pins and missing stable dependencies", async () => {

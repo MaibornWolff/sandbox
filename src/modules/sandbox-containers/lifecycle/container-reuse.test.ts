@@ -92,8 +92,9 @@ describe("container reuse", () => {
     runtime.instances.inspect = async (id) =>
       guests.find((guest) => guest.id === id) ?? null;
     runtime.instances.startDetached = async (spec) => {
-      if (guests.some((guest) => guest.name === spec.name))
+      if (guests.some((guest) => guest.name === spec.name)) {
         throw new SandboxInstanceNameConflictError(spec.name);
+      }
       const id = "local:13";
       guests.push({
         ...spec,
@@ -180,7 +181,9 @@ describe("container reuse", () => {
       containerName: active.name,
       created: false,
     });
-    if (!active.vm) throw new Error("Missing VM");
+    if (!active.vm) {
+      throw new Error("Missing VM");
+    }
     for (const override of [
       {
         mounts: [

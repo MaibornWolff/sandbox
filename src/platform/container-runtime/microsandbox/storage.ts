@@ -29,8 +29,9 @@ import { loadMicrosandbox } from "./sdk.js";
 export const enginePath = "/var/lib/sandbox-engine";
 export const MiB = 1024 ** 2;
 export function size(bytes: number) {
-  if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes % MiB)
+  if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes % MiB) {
     throw new Error("Microsandbox sizes must be positive whole MiB.");
+  }
   return bytes / MiB;
 }
 export function owner() {
@@ -57,12 +58,14 @@ export function canonicalVm(vm: SandboxVmSpec): SandboxVmSpec {
         !/^(docker|podman)(-rootful)?$/u.test(kind) ||
         (!vm.guestRoot && kind.endsWith("-rootful")),
     )
-  )
+  ) {
     throw new Error(
       "Invalid Microsandbox engine set or missing guest_root permission.",
     );
-  if (kinds.length && vm.engines.persistent && !vm.engines.storageKey)
+  }
+  if (kinds.length && vm.engines.persistent && !vm.engines.storageKey) {
     throw new Error("Persistent engine storage needs a project and trust key.");
+  }
   return { ...vm, engines: { ...vm.engines, kinds } };
 }
 export function diskName(vm: SandboxVmSpec, mapping = owner()) {
@@ -75,7 +78,9 @@ export function diskName(vm: SandboxVmSpec, mapping = owner()) {
     mapping,
     "sandbox:100000:65536",
   ];
-  if (nestedVirtualization) identity.push("nested-virt");
+  if (nestedVirtualization) {
+    identity.push("nested-virt");
+  }
   return `sb-engine-${hash(identity)}`;
 }
 function storageId(spec: SandboxStorageSpec) {
@@ -107,7 +112,9 @@ async function volume(
       ).create();
     } catch (error) {
       const { sdk } = await loadMicrosandbox();
-      if (!(error instanceof sdk.VolumeAlreadyExistsError)) throw error;
+      if (!(error instanceof sdk.VolumeAlreadyExistsError)) {
+        throw error;
+      }
       value = await context.volumes.get(name);
     }
   }
@@ -122,28 +129,33 @@ async function volume(
       : info.kind !== "disk" ||
         info.diskFstype !== "ext4" ||
         info.capacityBytes !== bytes)
-  )
+  ) {
     throw new Error(
       `Unexpected Microsandbox volume owner, type or size: ${name}`,
     );
+  }
   return value;
 }
 export async function catalog(context: LocalContext) {
   const metadata = await volume(context, "sb-runtime-v1", true);
-  if (!metadata) throw new Error("Cannot open Microsandbox ownership records.");
+  if (!metadata) {
+    throw new Error("Cannot open Microsandbox ownership records.");
+  }
   if (
     getPathType(metadata.path) !== "directory" ||
     path.basename(metadata.path) !== metadata.name
-  )
+  ) {
     throw new Error("Invalid Microsandbox metadata path.");
+  }
   return resolveRealPath(metadata.path);
 }
 
 function removeDeadLockTokens(current: string) {
   for (const entry of listDirectory(current)) {
     const pid = /^(\d+)-[0-9a-f-]{36}$/u.exec(entry)?.[1];
-    if (pid && getProcessIdentityStatus(Number(pid)) === "missing")
+    if (pid && getProcessIdentityStatus(Number(pid)) === "missing") {
       removePath(path.join(current, entry));
+    }
   }
 }
 function contention(error: unknown) {
@@ -175,11 +187,14 @@ export async function lock(
         renamePath(contender, current);
         break;
       } catch (error) {
-        if (!contention(error)) throw error;
+        if (!contention(error)) {
+          throw error;
+        }
       }
       removeDeadLockTokens(current);
-      if (clock.now() >= deadline)
+      if (clock.now() >= deadline) {
         throw new Error("Timed out waiting for Microsandbox startup.");
+      }
       onWait?.();
       onWait = undefined;
       await clock.sleep(50);
@@ -203,8 +218,9 @@ export async function prepareDisk(
     ? await volume(context, name, false, vm.engines.diskBytes)
     : null;
   await preflight(root, vm, existing);
-  if (name && !existing)
+  if (name && !existing) {
     await volume(context, name, true, vm.engines.diskBytes);
+  }
 }
 export async function checkDisk(
   context: LocalContext,
@@ -212,14 +228,18 @@ export async function checkDisk(
   mapping: ReturnType<typeof owner>,
 ) {
   const name = diskName(vm, mapping);
-  if (name && !(await volume(context, name, false, vm.engines.diskBytes)))
+  if (name && !(await volume(context, name, false, vm.engines.diskBytes))) {
     throw new Error(`Missing Microsandbox engine disk: ${name}`);
+  }
 }
 async function directory(context: LocalContext, id: string): Promise<Volume> {
-  if (!/^sb-data-[a-f0-9]{40}$/u.test(id))
+  if (!/^sb-data-[a-f0-9]{40}$/u.test(id)) {
     throw new Error("Invalid Microsandbox storage ID.");
+  }
   const dir = await volume(context, id, false);
-  if (!dir) throw new Error(`Microsandbox storage not found: ${id}`);
+  if (!dir) {
+    throw new Error(`Microsandbox storage not found: ${id}`);
+  }
   return dir;
 }
 export function storageOperations(
@@ -234,36 +254,41 @@ export function storageOperations(
     find: (spec) => find(spec, false),
     async ensure(spec) {
       const storage = await find(spec, true);
-      if (!storage) throw new Error("Could not allocate Microsandbox storage.");
+      if (!storage) {
+        throw new Error("Could not allocate Microsandbox storage.");
+      }
       return storage;
     },
     async remove({ id }) {
       const { context } = await loadMicrosandbox();
       using _lock = await lock(await catalog(context));
       const dir = await directory(context, id);
-      if (await inUse(id))
+      if (await inUse(id)) {
         throw new Error(`Microsandbox storage is in use: ${id}`);
+      }
       await dir.destroy();
     },
   };
 }
 
 export async function mountSource(context: LocalContext, mount: SandboxMount) {
-  if (mount.type === "storage")
+  if (mount.type === "storage") {
     return path.join(
       await resolveRealPath((await directory(context, mount.storage.id)).path),
       "data",
     );
+  }
   const source = mount.sourcePath;
   const type = getPathType(source);
   if (
     !path.isAbsolute(source) ||
     (type !== "file" && type !== "directory") ||
     (await resolveRealPath(source)) !== source
-  )
+  ) {
     throw new Error(
       `Microsandbox requires an approved canonical file or directory: ${source}`,
     );
+  }
   return source;
 }
 
@@ -283,8 +308,9 @@ export async function seedVolumes(
     if (mount.type !== "storage") continue;
     const source = await mountSource(context, mount);
     if (getPathType(source) === "directory") continue;
-    if (getPathType(source) !== null || pending.has(source))
+    if (getPathType(source) !== null || pending.has(source)) {
       throw new Error(`Invalid Microsandbox volume seed: ${source}`);
+    }
     const stage = createTemporaryDirectoryIn(path.dirname(source), "seed-");
     staging.defer(() => removePath(stage));
     pending.set(source, { source, stage, target: mount.targetPath });
@@ -309,18 +335,22 @@ export async function seedVolumes(
   }
   await using vm = await builder.create();
   const result = await vm.execWith("/bin/sh", (b) =>
-    b
-      .timeoutMilliseconds(60000)
-      .args([
-        "-ec",
-        'while [ "$#" -gt 0 ]; do if [ -d "$1" ]; then cp -a -- "$1/." "$2/"; fi; shift 2; done',
-        "seed",
-        ...args,
-      ]),
+    b.timeoutMilliseconds(60000).args([
+      "-ec",
+      `while [ "$#" -gt 0 ]; do
+         if [ -d "$1" ]; then cp -a --no-preserve=ownership -- "$1/." "$2/"; fi
+         shift 2
+       done`,
+      "seed",
+      ...args,
+    ]),
   );
-  if (!result.success)
+  if (!result.success) {
     throw new Error(
       `Microsandbox volume initialization failed: ${result.stderr()}`,
     );
-  for (const seed of pending.values()) renamePath(seed.stage, seed.source);
+  }
+  for (const seed of pending.values()) {
+    renamePath(seed.stage, seed.source);
+  }
 }

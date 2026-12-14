@@ -378,6 +378,7 @@ memory = "3072M"
 
     expect(resolution).toEqual({
       configuredRuntime: "podman",
+      fullNetwork: false,
       options: {
         ...DEFAULT_CONTAINER_RUNTIME_OPTIONS,
         "apple-container": { dns: "host-ipv6" },
@@ -395,6 +396,7 @@ memory = "3072M"
     );
 
     expect(resolution).toEqual({
+      fullNetwork: false,
       options: DEFAULT_CONTAINER_RUNTIME_OPTIONS,
     });
   });

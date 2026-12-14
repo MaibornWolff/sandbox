@@ -1,13 +1,34 @@
-import type { ProcessResult } from "#platform/process/index.js";
 import type {
+  CommandResult,
   ContainerExecOptions,
   SandboxExecProcess,
+  ExecSpec as SandboxExecSpec,
+  ContainerQuery as SandboxInstanceQuery,
+  RemoveOptions as SandboxInstanceRemoveOptions,
+  ContainerState as SandboxInstanceState,
+  LogFollowRequest as SandboxLogFollowRequest,
+  LogQuery as SandboxLogQuery,
+  LogSubscription as SandboxLogSubscription,
+  ContainerResources as SandboxResources,
+  TerminalSessionOptions,
 } from "./container-contract.js";
 
-export type { SandboxExecProcess } from "./container-contract.js";
+export type {
+  CommandResult,
+  SandboxExecProcess,
+  SandboxExecSpec,
+  SandboxInstanceQuery,
+  SandboxInstanceRemoveOptions,
+  SandboxInstanceState,
+  SandboxLogFollowRequest,
+  SandboxLogQuery,
+  SandboxLogSubscription,
+  SandboxResources,
+  TerminalSessionOptions,
+};
 
 import type { SandboxContainerEngine } from "./runtime-options.js";
-import type { RuntimeId } from "./runtime-types.js";
+import type { RuntimeId, runtimeCapabilities } from "./runtime-types.js";
 
 export interface SandboxImageBuilder {
   isAvailable(image: SandboxImage): Promise<boolean>;
@@ -61,10 +82,7 @@ export interface SandboxImageCleanupSkip {
   readonly reason: "missing" | "unmanaged" | "tagged" | "in-use";
 }
 
-export interface SandboxRuntimeCapabilities {
-  readonly networkEnforcement: "host" | "guest";
-  readonly hostServices: "vsock" | "tcp";
-}
+export type SandboxRuntimeCapabilities = ReturnType<typeof runtimeCapabilities>;
 
 export interface SandboxRuntime {
   readonly capabilities: SandboxRuntimeCapabilities;
@@ -145,12 +163,6 @@ export interface SandboxInstanceOperations {
   ): SandboxLogSubscription;
 }
 
-export interface SandboxInstanceQuery {
-  readonly all?: boolean;
-  readonly labels?: Readonly<Record<string, string | null>>;
-  readonly states?: readonly SandboxInstanceState[];
-}
-
 export interface SandboxInstanceSummary extends SandboxInstanceReference {
   readonly name: string;
   readonly image: SandboxImage;
@@ -169,16 +181,6 @@ export interface SandboxInstanceReference {
   readonly physicalName?: string;
   readonly id: string;
 }
-
-export type SandboxInstanceState =
-  | "created"
-  | "running"
-  | "paused"
-  | "restarting"
-  | "stopping"
-  | "exited"
-  | "dead"
-  | "unknown";
 
 interface SandboxTcpPermission {
   readonly kind: "domain" | "suffix" | "ip";
@@ -253,49 +255,10 @@ export interface PublishedPort {
   readonly protocol: "tcp" | "udp";
 }
 
-export interface SandboxResources {
-  readonly memoryBytes?: number;
-  readonly sharedMemorySize?: string;
-}
-
 export interface SandboxSecurity {
   readonly capabilities: readonly string[];
   readonly nestedContainerRuntime: boolean;
 }
-
-export interface SandboxExecSpec {
-  readonly command: readonly string[];
-  readonly environment?: Readonly<Record<string, string>>;
-  readonly workingDirectory?: string;
-  readonly user?: string;
-}
-
-export interface TerminalSessionOptions {
-  readonly attachStdin: boolean;
-  readonly allocateTerminal: boolean;
-  readonly title?: string;
-  readonly forwardSignal?: (signal: NodeJS.Signals) => Promise<boolean>;
-}
-
-export interface SandboxInstanceRemoveOptions {
-  readonly force: boolean;
-}
-
-export interface SandboxLogQuery {
-  readonly tail?: number;
-}
-
-export interface SandboxLogFollowRequest extends SandboxLogQuery {
-  readonly onOutput: (chunk: Buffer) => void;
-  readonly onError: (chunk: Buffer) => void;
-}
-
-export interface SandboxLogSubscription extends AsyncDisposable {
-  readonly completion: Promise<CommandResult>;
-  stop(): Promise<void>;
-}
-
-export type CommandResult = ProcessResult;
 
 export interface BuilderImage extends SandboxImage {
   readonly tag: string;

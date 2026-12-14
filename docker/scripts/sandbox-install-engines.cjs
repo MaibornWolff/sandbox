@@ -23,13 +23,19 @@ function parse(args) {
       /^((?:docker|podman)(?:-rootful)?|microsandbox)(?:@(\d+\.\d+\.\d+))?$/u.exec(
         arg,
       );
-    if (!match) throw new Error(`Invalid engine or version: ${arg}. ${usage}`);
+    if (!match) {
+      throw new Error(`Invalid engine or version: ${arg}. ${usage}`);
+    }
     const [, tool, version] = match;
     const name = tool.replace(/-rootful$/u, "");
-    if (engines.has(name)) throw new Error(`Specify ${name} only once.`);
-    engines.set(name, version);
+    if (engines.has(name)) {
+      throw new Error(`Specify ${name} only once.`);
+    }
+    engines.set(name, { version, rootless: tool === name });
   }
-  if (!engines.size) throw new Error(usage);
+  if (!engines.size) {
+    throw new Error(usage);
+  }
   return engines;
 }
 
@@ -45,17 +51,7 @@ function output(command, ...args) {
 }
 
 function download(url, file) {
-  run(
-    "curl",
-    "--fail",
-    "--silent",
-    "--show-error",
-    "--proto",
-    "=https",
-    "--output",
-    file,
-    url,
-  );
+  run("curl", "-fsS", "--proto", "=https", "--output", file, url);
 }
 
 function addDockerRepository(temp) {
@@ -83,47 +79,46 @@ function deb(name, version) {
   const match = available.find(
     (release) => release.replace(/^\d+:/u, "").split(/[+-]/u)[0] === version,
   );
-  if (!match)
+  if (!match) {
     throw new Error(
       `No ${name} package matches ${version}. Check apt-cache madison ${name} or remove the version pin.`,
     );
+  }
   return `${name}=${match}`;
 }
 
 function installPackages(engines, temp) {
-  if (engines.has("docker")) addDockerRepository(temp);
+  const docker = engines.get("docker");
+  const podman = engines.get("podman");
+  if (docker) {
+    addDockerRepository(temp);
+  }
   process.env.DEBIAN_FRONTEND = "noninteractive";
   run("apt-get", "update", "--error-on=any");
-  const packages = ["uidmap", "slirp4netns"];
-  if (engines.has("docker")) {
-    for (const name of [
-      "docker-ce",
-      "docker-ce-cli",
-      "docker-ce-rootless-extras",
-    ]) {
-      packages.push(deb(name, engines.get("docker")));
+  const packages =
+    docker?.rootless || podman?.rootless ? ["uidmap", "slirp4netns"] : [];
+  if (docker) {
+    const { version } = docker;
+    if (docker.rootless) {
+      packages.push(deb("docker-ce-rootless-extras", version));
     }
     packages.push(
+      deb("docker-ce", version),
+      deb("docker-ce-cli", version),
       "containerd.io",
       "docker-buildx-plugin",
       "docker-compose-plugin",
     );
   }
-  if (engines.has("podman")) {
+  if (podman) {
     packages.push(
-      deb("podman", engines.get("podman")),
+      deb("podman", podman.version),
       "crun",
       "netavark",
       "aardvark-dns",
     );
   }
-  try {
-    run("apt-get", "install", "-y", "--no-install-recommends", ...packages);
-  } catch (error) {
-    error.message +=
-      "\nCheck the Debian trixie and Docker stable package versions and dependencies shown above.";
-    throw error;
-  }
+  run("apt-get", "install", "-y", "--no-install-recommends", ...packages);
 }
 
 async function installMicrosandbox(architecture, version, temp) {
@@ -145,48 +140,40 @@ async function installMicrosandbox(architecture, version, temp) {
   }
   const { integrity, signatures } = release.dist;
   const message = Buffer.from(`${name}@${release.version}:${integrity}`);
-  if (
-    !signatures?.some(({ sig }) =>
-      verify(
-        "sha256",
-        message,
-        { key: registryKey, format: "der", type: "spki" },
-        Buffer.from(sig, "base64"),
-      ),
-    )
-  ) {
+  const key = { key: registryKey, format: "der", type: "spki" };
+  const signed = signatures?.some(({ sig }) =>
+    verify("sha256", message, key, Buffer.from(sig, "base64")),
+  );
+  if (!signed) {
     throw new Error(`Invalid npm signature for ${name}@${release.version}.`);
   }
   const archive = path.join(temp, "msb.tgz");
   download(`${registry}/${name}/-/${target}-${release.version}.tgz`, archive);
   const hash = createHash("sha512");
-  for await (const chunk of fs.createReadStream(archive)) hash.update(chunk);
-  if (`sha512-${hash.digest("base64")}` !== integrity)
+  for await (const chunk of fs.createReadStream(archive)) {
+    hash.update(chunk);
+  }
+  if (`sha512-${hash.digest("base64")}` !== integrity) {
     throw new Error("Microsandbox archive integrity check failed.");
+  }
   const firmware = output("tar", "-tzf", archive)
     .split("\n")
     .filter((file) =>
       /^package\/lib\/libkrunfw\.so\.\d+\.\d+\.\d+$/u.test(file),
     );
-  if (firmware.length !== 1)
+  if (firmware.length !== 1) {
     throw new Error(
       `Expected one matching libkrunfw in ${name}@${release.version}.`,
     );
+  }
   run("tar", "-xzf", archive, "-C", temp, "package/bin/msb", firmware[0]);
   const library = path.basename(firmware[0]);
   const abi = library.split(".").slice(0, 3).join(".");
+  run("install", "-m755", `${temp}/package/bin/msb`, "/usr/local/bin/msb");
   run(
     "install",
-    "-m",
-    "0755",
-    path.join(temp, "package/bin/msb"),
-    "/usr/local/bin/msb",
-  );
-  run(
-    "install",
-    "-m",
-    "0644",
-    path.join(temp, firmware[0]),
+    "-m644",
+    `${temp}/${firmware[0]}`,
     `/usr/local/lib/${library}`,
   );
   run("ln", "-sfn", library, `/usr/local/lib/${abi}`);
@@ -195,23 +182,27 @@ async function installMicrosandbox(architecture, version, temp) {
 
 async function main(args) {
   const engines = parse(args);
-  if (process.getuid() !== 0)
+  if (process.getuid() !== 0) {
     throw new Error("Run sandbox-install-engines as root in your Dockerfile.");
+  }
   const arch = output("dpkg", "--print-architecture");
-  if (arch !== "amd64" && arch !== "arm64")
+  if (arch !== "amd64" && arch !== "arm64") {
     throw new Error(
       `Unsupported Debian architecture: ${arch}. Use amd64 or arm64.`,
     );
+  }
   const temp = fs.mkdtempSync(path.join(tmpdir(), "sandbox-engines-"));
   try {
-    if (engines.has("docker") || engines.has("podman"))
+    if (engines.has("docker") || engines.has("podman")) {
       installPackages(engines, temp);
-    if (engines.has("microsandbox"))
+    }
+    if (engines.has("microsandbox")) {
       await installMicrosandbox(
         arch === "amd64" ? "x64" : arch,
-        engines.get("microsandbox"),
+        engines.get("microsandbox").version,
         temp,
       );
+    }
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }

@@ -60,11 +60,15 @@ async function workspace(app: Awaited<ReturnType<typeof setupSandboxAppTest>>) {
     guests.delete(id);
   };
   instances.exec = async (id) => {
-    if (!guests.has(id)) throw new Error("Wrong physical ID");
+    if (!guests.has(id)) {
+      throw new Error("Wrong physical ID");
+    }
     return { ...ok, stdout: "ready 1\n" };
   };
   instances.followLogs = (id, request) => {
-    if (!guests.has(id)) throw new Error("Wrong supervisor ID");
+    if (!guests.has(id)) {
+      throw new Error("Wrong supervisor ID");
+    }
     request.onOutput(Buffer.from("initializing engines\n"));
     return {
       completion: Promise.resolve(ok),
@@ -73,7 +77,9 @@ async function workspace(app: Awaited<ReturnType<typeof setupSandboxAppTest>>) {
     };
   };
   instances.openExec = async (id, spec) => {
-    if (!guests.has(id)) throw new Error("Wrong session ID");
+    if (!guests.has(id)) {
+      throw new Error("Wrong session ID");
+    }
     const relay = spec.command.some((arg) => arg.endsWith("/vsock-relay.py"));
     return createRuntimeExecProcess({
       keepOpen: true,
@@ -86,7 +92,9 @@ async function workspace(app: Awaited<ReturnType<typeof setupSandboxAppTest>>) {
     });
   };
   instances.execAttached = async (id, spec) => {
-    if (!guests.has(id)) throw new Error("Wrong attached ID");
+    if (!guests.has(id)) {
+      throw new Error("Wrong attached ID");
+    }
     sessions.push(spec);
     return { ...ok, exitCode: 37 };
   };
@@ -153,8 +161,9 @@ test("rechecks the approved project after waiting for the launch lock", async ()
   const { runtime } = await app.runtime.provider.resolve();
   let calls = 0;
   runtime.withInstanceStartup = async (operation) => {
-    if (++calls === 2)
+    if (++calls === 2) {
       app.project.writeConfig('env = ["TOKEN=changed"]\n', { trusted: true });
+    }
     return operation();
   };
   const result = await app.cli.run("run", "true");
@@ -169,7 +178,9 @@ test("clean removes dead VM rows but leaves live sessions intact", async () => {
   const started = await app.cli.run("run", "true");
   expect(started.exitCode, started.stderr).toBe(37);
   const live = vm.guests.get("local:1");
-  if (!live) throw new Error("Missing VM");
+  if (!live) {
+    throw new Error("Missing VM");
+  }
   vm.guests.set("local:2", { ...live, id: "local:2", state: "dead" });
   let reconciled = false;
   vm.instances.reconcileOrphans = async () => {

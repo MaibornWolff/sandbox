@@ -12,8 +12,9 @@ const sessionVariables = {
 };
 
 function operation(app: ContainerToolsAppTest, name: string) {
-  if (name === "prepare")
+  if (name === "prepare") {
     app.processes.expectStart({ match: { command: "/usr/bin/sync" } }).exit();
+  }
   return app.processes.expectStart({
     match: { command: "/usr/bin/env", name: `guest-engine-${name}` },
   });
@@ -59,7 +60,9 @@ describe("Microsandbox guest engines", () => {
       await using app = await setupContainerToolsAppTest({
         variables: { SANDBOX_SUPERVISOR_STATUS: status },
       });
-      if (value !== undefined) app.files.write(status, value);
+      if (value !== undefined) {
+        app.files.write(status, value);
+      }
       success(app, "prepare");
       const execution = app.cli.run(command, "none");
       await app.entrypoint.waitForReady();
@@ -69,8 +72,11 @@ describe("Microsandbox guest engines", () => {
       expect(result.stderr).toContain(
         "Cannot report Microsandbox supervisor status",
       );
-      if (value === undefined) expect(app.files.exists(status)).toBe(false);
-      else expect(app.files.read(status)).toBe(value);
+      if (value === undefined) {
+        expect(app.files.exists(status)).toBe(false);
+      } else {
+        expect(app.files.read(status)).toBe(value);
+      }
     },
   );
 
@@ -194,7 +200,9 @@ describe("Microsandbox guest engines", () => {
         expect(service.daemon.signals).toEqual(["SIGTERM"]);
         expect(service.cleanup.pid).toBeDefined();
       }
-      if (podmanStop) expect(podmanStop.pid).toBeDefined();
+      if (podmanStop) {
+        expect(podmanStop.pid).toBeDefined();
+      }
       expect(app.children.pending()).toBe(0);
       expect(app.clock.pendingSleeps()).toBe(0);
     });

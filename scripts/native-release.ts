@@ -8,6 +8,7 @@ import {
   mkdtemp,
   readFile,
   realpath,
+  rename,
   rm,
   symlink,
   writeFile,
@@ -104,15 +105,11 @@ async function includeMicrosandbox(
         : target.id;
   const modules = path.join(repoRoot, "node_modules");
   const destination = path.join(stage, "native/microsandbox");
-  const core = path.join(destination, "core");
-  await mkdir(core, { recursive: true });
+  await mkdir(path.dirname(destination), { recursive: true });
+  await rename(path.join(stage, "dist/microsandbox"), destination);
   await copyFile(
     path.join(modules, "microsandbox/package.json"),
     path.join(destination, "package.json"),
-  );
-  await copyFile(
-    path.join(modules, "@microsandbox/core/package.json"),
-    path.join(core, "package.json"),
   );
   const name = `@superradcompany/microsandbox-${triple}`;
   const provider = path.join(modules, name);
@@ -123,9 +120,28 @@ async function includeMicrosandbox(
       .parse(
         JSON.parse(await readFile(path.join(provider, "package.json"), "utf8")),
       );
+    const { packages } = z
+      .object({ packages: z.record(z.string(), z.unknown()) })
+      .parse(
+        Bun.JSONC.parse(
+          await readFile(path.join(repoRoot, "bun.lock"), "utf8"),
+        ),
+      );
+    const [spec, , , integrity] = z
+      .tuple([
+        z.literal(`${name}@${version}`),
+        z.string(),
+        z.unknown(),
+        z.string().startsWith("sha512-"),
+      ])
+      .parse(packages[name]);
     await writeFile(
-      path.join(destination, "provider.sha256"),
-      `${hashDirectoryContents(provider)}\n`,
+      path.join(destination, "provider.json"),
+      JSON.stringify({
+        spec,
+        integrity,
+        sha256: hashDirectoryContents(provider),
+      }),
     );
     await cp(
       provider,
@@ -142,20 +158,6 @@ async function includeMicrosandbox(
   } else {
     await cp(provider, path.join(destination, "provider"), { recursive: true });
   }
-  const result = await Bun.build({
-    entrypoints: [
-      path.join(
-        repoRoot,
-        "src/platform/container-runtime/microsandbox/provider.ts",
-      ),
-    ],
-    outdir: path.join(core, "dist/internal"),
-    target: "node",
-    format: "esm",
-    env: "disable",
-  });
-  if (!result.success)
-    throw new Error(`Microsandbox bundle failed:\n${result.logs.join("\n")}`);
 }
 
 async function smokeTestMicrosandbox(
@@ -201,19 +203,23 @@ async function smokeTestMicrosandbox(
     [binary, []],
   ] as const) {
     if (!local && args.length) continue;
-    if (!command)
+    if (!command) {
       throw new Error("Node.js is required for the Microsandbox package test.");
+    }
     const result = spawnSync(command, args, {
       cwd,
       env,
       encoding: "utf8",
       timeout: 15000,
     });
-    if (result.error) throw result.error;
-    if (result.status !== 0)
+    if (result.error) {
+      throw result.error;
+    }
+    if (result.status !== 0) {
       throw new Error(
         `Microsandbox smoke test failed: ${result.stderr || result.signal || result.status}`,
       );
+    }
     console.error(result.stdout.trim());
   }
 }
@@ -381,7 +387,9 @@ async function pack(
   const archive = path.join(output, archiveName(target, version));
   makeArchive(target, stage, archive);
   await smokeTest(archive, version, temp);
-  if (includeSdk) await smokeTestMicrosandbox(temp, mode === "local");
+  if (includeSdk) {
+    await smokeTestMicrosandbox(temp, mode === "local");
+  }
   const manifest: NativeCandidate = {
     target: target.id,
     version,

@@ -16,13 +16,19 @@ import { logFile } from "./launch.js";
 type Options = Parameters<Parameters<Sandbox["execWith"]>[1]>[0];
 function command(spec: SandboxExecSpec) {
   const [cmd, ...args] = spec.command;
-  if (!cmd) throw new Error("Missing Microsandbox command.");
+  if (!cmd) {
+    throw new Error("Missing Microsandbox command.");
+  }
   return {
     cmd,
     configure: (b: Options) => {
       b = b.args(args).envs({ ...spec.environment });
-      if (spec.workingDirectory) b = b.cwd(spec.workingDirectory);
-      if (spec.user) b = b.user(spec.user);
+      if (spec.workingDirectory) {
+        b = b.cwd(spec.workingDirectory);
+      }
+      if (spec.user) {
+        b = b.user(spec.user);
+      }
       return b;
     },
   };
@@ -54,9 +60,24 @@ export async function consume(
     if (event.kind === "exited") return { exitCode: event.code };
     if (event.kind === "started") continue;
     const stream = event.kind === "stdout" ? stdout : stderr;
-    if (!stream.write(event.data)) await once(stream, "drain");
+    if (!stream.write(event.data)) {
+      await once(stream, "drain");
+    }
   }
   return { exitCode: (await handle.wait()).code };
+}
+async function closeInput(input: AsyncDisposable) {
+  try {
+    await input[Symbol.asyncDispose]();
+  } catch (error) {
+    // The guest may close its end first during shutdown.
+    if (
+      !(error instanceof Error) ||
+      error.message !== "runtime error: execution stdin closed"
+    ) {
+      throw error;
+    }
+  }
 }
 export async function open(
   vm: Sandbox,
@@ -67,7 +88,9 @@ export async function open(
   await using opening = new AsyncDisposableStack();
   opening.use(handle);
   const input = await handle.takeStdin();
-  if (!input) throw new Error("Microsandbox did not open control input.");
+  if (!input) {
+    throw new Error("Microsandbox did not open control input.");
+  }
   const resources = opening.move();
   const stdout = new PassThrough();
   const stderr = new PassThrough();
@@ -87,12 +110,14 @@ export async function open(
         if (!done) {
           stdout.resume();
           stderr.resume();
-          await input.close();
+          await closeInput(input);
           const result = await waitWithTimeout(completion, {
             clock: getClock(),
             milliseconds: 5000,
           });
-          if (!result.completed) await handle.signal(9);
+          if (!result.completed) {
+            await handle.signal(9);
+          }
         }
       } finally {
         await resources.disposeAsync();
@@ -118,7 +143,9 @@ export function linuxSignal(signal: NodeJS.Signals) {
     SIGWINCH: 28,
   };
   const number = signals[signal];
-  if (!number) throw new Error(`Unsupported guest signal: ${signal}`);
+  if (!number) {
+    throw new Error(`Unsupported guest signal: ${signal}`);
+  }
   return number;
 }
 export function routeSignals(
@@ -130,14 +157,17 @@ export function routeSignals(
   const terminal = getTerminal();
   let active = true;
   const abort = () => {
-    if (active) void send("SIGKILL").catch(fail);
+    if (active) {
+      void send("SIGKILL").catch(fail);
+    }
   };
   processes.forcedTermination.addEventListener("abort", abort);
   terminal.signal.addEventListener("abort", abort);
   void processes.termination
     .then(async (signal) => {
-      if (active && !(await session.forwardSignal?.(signal)) && active)
+      if (active && !(await session.forwardSignal?.(signal)) && active) {
         await send(signal);
+      }
     })
     .catch(fail);
   return {
@@ -155,31 +185,24 @@ export async function attach(
 ) {
   const terminal = getTerminal();
   terminal.signal.throwIfAborted();
-  const { cmd, configure } = command(spec);
+  // The SDK reports 255 for a killed process. Tini returns the shell's 128 + signal status.
+  const { cmd, configure } = command({
+    ...spec,
+    command: ["/usr/bin/tini", "-s", "--", ...spec.command],
+  });
   await using handle = await vm.execStreamWith(cmd, (b) => {
     const options = configure(b).tty(session.allocateTerminal);
     return session.attachStdin ? options.stdinPipe() : options.stdinNull();
   });
   const input = session.attachStdin ? await handle.takeStdin() : null;
-  if (session.attachStdin && !input)
+  if (session.attachStdin && !input) {
     throw new Error("Microsandbox did not open session input.");
+  }
   const source = terminal.input;
   await using sinks = new AsyncDisposableStack();
-  let exited = false;
-  if (input)
-    sinks.defer(async () => {
-      try {
-        await input.close();
-      } catch (error) {
-        // A terminal exit can close SDK stdin before disposal. Keep its exit status.
-        if (
-          !exited ||
-          !(error instanceof Error) ||
-          error.message !== "runtime error: execution stdin closed"
-        )
-          throw error;
-      }
-    });
+  if (input) {
+    sinks.defer(() => closeInput(input));
+  }
   using cleanup = new DisposableStack();
   const { promise: failure, reject } = Promise.withResolvers<never>();
   cleanup.use(
@@ -208,7 +231,9 @@ export async function attach(
       pending = pending
         .then(() => input.write(chunk))
         .then(() => {
-          if (reading) source.resume();
+          if (reading) {
+            source.resume();
+          }
         })
         .catch(reject);
     };
@@ -221,7 +246,9 @@ export async function attach(
     cleanup.defer(() => {
       reading = false;
       source.off("data", data).off("end", end).off("error", reject);
-      if (paused || !source.listenerCount("data")) source.pause();
+      if (paused || !source.listenerCount("data")) {
+        source.pause();
+      }
     });
   }
   try {
@@ -229,7 +256,6 @@ export async function attach(
       consume(handle, terminal.stdout, terminal.stderr),
       failure,
     ]);
-    exited = true;
     return { ...result, stdout: "", stderr: "" };
   } finally {
     cleanup.dispose();
@@ -240,8 +266,9 @@ export function logCommand(
   tail: number | undefined,
   follow: boolean,
 ): SandboxExecSpec {
-  if (tail !== undefined && (!Number.isSafeInteger(tail) || tail < 0))
+  if (tail !== undefined && (!Number.isSafeInteger(tail) || tail < 0)) {
     throw new Error("Invalid Microsandbox log tail.");
+  }
   return {
     command: [
       "/usr/bin/tail",

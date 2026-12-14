@@ -21,7 +21,9 @@ export function socketOwner(directory: string): string | undefined {
     const [marker] = files;
     return files.length === 1 && marker?.isFile() ? marker.name : undefined;
   } catch (error) {
-    if (!isFileNotFoundError(error)) throw error;
+    if (!isFileNotFoundError(error)) {
+      throw error;
+    }
     return;
   }
 }
@@ -30,8 +32,9 @@ export function claimSocketDirectory(directory: string, marker: string) {
   try {
     fs.mkdirSync(directory, { mode: 0o700 });
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "EEXIST")
+    if (error instanceof Error && "code" in error && error.code === "EEXIST") {
       return false;
+    }
     throw error;
   }
   try {
@@ -55,6 +58,8 @@ export function releaseSocketDirectory(directory: string, marker: string) {
     if (isFileNotFoundError(error)) return;
     throw error;
   }
-  if (info) fs.unlinkSync(socket);
+  if (info) {
+    fs.unlinkSync(socket);
+  }
   fs.rmdirSync(directory);
 }

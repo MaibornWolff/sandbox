@@ -235,7 +235,6 @@ export const architecture = defineArchitecture({
         "configuration",
         "sandbox-settings",
         "container-runtime",
-        "clock",
         "filesystem",
         "logging",
         "terminal",
@@ -261,6 +260,7 @@ export const architecture = defineArchitecture({
   platform: {
     "container-runtime": {
       dependencies: [
+        "npm",
         "process",
         "clock",
         "environment",
@@ -298,7 +298,9 @@ export const architecture = defineArchitecture({
       dependencies: ["dependency-injection", "environment", "process"],
     },
     "dependency-injection": { dependencies: [] },
-    npm: { dependencies: ["process", "clock", "errors"] },
+    npm: {
+      dependencies: ["process", "clock", "errors", "environment", "filesystem"],
+    },
     state: {
       dependencies: ["filesystem", "environment"],
       testDependencies: ["logging", "dependency-injection"],

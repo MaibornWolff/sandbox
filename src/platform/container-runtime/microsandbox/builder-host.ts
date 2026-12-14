@@ -53,18 +53,20 @@ export async function builderHost(
   options: MicrosandboxOptions,
   architecture: string,
 ): Promise<BuilderHost> {
-  if (architecture !== "amd64" && architecture !== "arm64")
+  if (architecture !== "amd64" && architecture !== "arm64") {
     throw new Error(
       `Unsupported Microsandbox builder architecture: ${architecture}`,
     );
+  }
   const digest = bootstrap[architecture];
   const image = `docker.io/library/docker@${digest}`;
   const { context, sdk } = await loadMicrosandbox();
   const metadata = await catalog(context);
   const root = path.join(metadata, "builders");
   ensureDirectory(root);
-  if ((await resolveRealPath(root)) !== root)
+  if ((await resolveRealPath(root)) !== root) {
     throw new Error("Invalid Microsandbox builder store.");
+  }
   const home = path.dirname(path.dirname(metadata));
   const sandboxes = path.join(home, "sandboxes");
   const rootBytes = Math.min(options.rootDiskBytes, 512 * MiB);
@@ -73,17 +75,24 @@ export async function builderHost(
     try {
       await vm.destroy({ force: true, timeoutMs: 10000 });
     } catch (error) {
-      if (!(error instanceof sdk.SandboxNotFoundError)) throw error;
+      if (!(error instanceof sdk.SandboxNotFoundError)) {
+        throw error;
+      }
     }
   }
   function check(archiveBytes: number, bootstrapBytes = 0) {
+    // Build and export are sequential. Docker can stage layers and write one tar
+    // during export. The VM is gone before the host expands that tar.
+    const growth = archiveBytes
+      ? Math.min(diskBytes, 2 * archiveBytes)
+      : diskBytes;
     checkCapacity(
       [
         allocation(root, archiveBytes),
-        allocation(home, bootstrapBytes + 2 * archiveBytes),
+        allocation(home, bootstrapBytes),
         allocation(
           getPathType(sandboxes) === null ? home : sandboxes,
-          rootBytes + diskBytes + 64 * MiB,
+          rootBytes + growth + 64 * MiB,
         ),
       ],
       "VM builder",
@@ -100,8 +109,9 @@ export async function builderHost(
           vm.name !== name ||
           config.kind !== "local" ||
           config.spec.name !== name
-        )
+        ) {
           throw new Error(`Cannot verify ownership of builder ${name}.`);
+        }
         return {
           id: vm.id,
           token: config.spec.labels[owner],
@@ -116,10 +126,11 @@ export async function builderHost(
       const cached = (await sdk.Image.list()).find(
         (entry) => entry.reference === image,
       );
-      if (cached && cached.manifestDigest !== digest)
+      if (cached && cached.manifestDigest !== digest) {
         throw new Error(
           "Cached Docker 28.5.2-dind manifest does not match the builder pin.",
         );
+      }
       check(0, cached ? 0 : 1536 * MiB);
       const b = context.sandboxes
         .builder(name)
@@ -169,10 +180,11 @@ export async function builderHost(
           "-c",
           "exec dockerd --host=unix:///var/run/docker.sock --storage-driver=overlay2 --log-level=error >/dev/null 2>&1",
         ]);
-      for (const [target, source] of mounts)
+      for (const [target, source] of mounts) {
         b.volume(target, (m) =>
           m.bind(source).hostPermissions("private").readonly(),
         );
+      }
       const vm = await b.create();
       return {
         id: vm.id,

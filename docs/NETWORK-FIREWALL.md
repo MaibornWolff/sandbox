@@ -33,41 +33,25 @@ Remove an unwanted entry from the file that defines it.
 
 ## Microsandbox network access
 
-With [Microsandbox](MICROSANDBOX.md), the host applies one outbound policy to the whole workspace, including guest root and nested containers.
-Restricted mode denies outbound traffic by default and allows direct TCP connections under the merged rules.
-Use exact names, suffixes or individual IP addresses.
-Enclose IPv6 addresses in brackets, for example `[2001:db8::1]:443`.
-An IP rule grants address access without checking the hostname.
-There is no general UDP permission, managed proxy, SSH proxy configuration or per-user firewall.
+The host applies one policy to the VM, including root and nested containers.
+Use `allow_network` for TCP destinations.
+Put IPv6 addresses in brackets, for example `[2001:db8::1]:443`.
 
-- **Default (`net_strict = false`):** The host checks DNS bindings, visible TLS server names (SNI) and recognized plain HTTP host names.
-  HTTPS stays encrypted end to end.
-  For opaque TCP such as SSH, an allowed IP address can serve more than one name.
-  Allow the required TCP port explicitly.
-- **Strict (`net_strict = true` under `[runtimes.microsandbox]`):** The host intercepts HTTPS on port 443, verifies the upstream certificate and can read decrypted requests to check their destination.
-  Only HTTP on 80 and HTTPS on 443 are eligible.
-  Remove wildcard ports and other ports, including port 22 in the user template, from all configuration layers before building or starting.
-  Use HTTPS instead of SSH.
-  Nested clients may not trust the VM certificate authority.
-  Keep certificate verification enabled.
-- **`--full-network`:** This bypasses the allowlist and TLS inspection, including for host and private destinations.
+- **Default:** Sandbox checks DNS and visible server names without decrypting HTTPS.
+  An IP rule allows the address regardless of hostname.
+- **Strict:** Set `net_strict = true` under `[runtimes.microsandbox]` to inspect HTTPS.
+  Keep only HTTP on port 80 and HTTPS on port 443.
+  Remove wildcard ports and SSH grants from both configuration files.
+- **Unrestricted:** `--full-network` bypasses filtering and inspection, including for private and host destinations.
+- **DNS protection:** `dns_rebind_protection = true` blocks private and reserved DNS answers, even with `--full-network`.
+  This can block VPN services but not direct IP connections.
 
-By default, allowed domains can resolve to private IP addresses, so you can access services on a VPN.
-An allowed domain can also redirect traffic to an internal service on an allowed port by changing its DNS records.
-To block private and reserved DNS answers, set `dns_rebind_protection = true` under `[runtimes.microsandbox]` in your user configuration and start a new VM.
-This protection also applies with `--full-network` and can prevent access to VPN services.
-It does not block direct connections to IP addresses that the network policy permits.
+To publish a service, use fixed ports such as `ports = ["127.0.0.1:8080:80"]`.
+For a nested container, publish its service to the VM port too.
 
-Published ports are independent of outbound rules.
-Set fixed, nonzero ports before startup, for example `ports = ["127.0.0.1:8080:80"]` at the top level of `config.toml`.
-The default host bind address is `127.0.0.1`.
-For a nested service, also publish its port to the corresponding guest port.
-Start a new VM to change ports or network policy.
-
-`sandbox network logs` and `sandbox network allow` cannot use request logs in this mode.
-Check the failing client's destination, ports and redirects against `sandbox config`.
-Edit `allow_network` for the next VM.
-[Image builds](MICROSANDBOX.md#choose-an-image-builder) use a separate network policy.
+Microsandbox has no managed proxy logs for `sandbox network logs` or `sandbox network allow`.
+Check destinations and redirects against `sandbox config`, edit `allow_network` and restart the VM.
+[Image builds](MICROSANDBOX.md#choose-an-image-builder) use separate rules.
 
 ## Find a blocked request
 

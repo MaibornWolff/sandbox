@@ -54,8 +54,9 @@ test("requires isolated VM settings, a verified local reference and non-overlapp
     { ...spec, removeOnExit: false },
     { ...spec, image: { ...image, reference: "docker.io/library/alpine" } },
     { ...spec, security: { ...spec.security, capabilities: ["NET_ADMIN"] } },
-  ])
+  ]) {
     expect(() => validate(request)).toThrow();
+  }
   for (const targetPath of [
     "/var/lib",
     "/var/lib/sandbox-engine/data",
@@ -63,7 +64,7 @@ test("requires isolated VM settings, a verified local reference and non-overlapp
     "/run/sandbox-engine",
     "/run/sb-supervisor.log",
     "/var/run/sandbox-engine",
-  ])
+  ]) {
     expect(() =>
       validate({
         ...spec,
@@ -77,6 +78,7 @@ test("requires isolated VM settings, a verified local reference and non-overlapp
         ],
       }),
     ).toThrow("reserved");
+  }
 });
 test("only grants TCP for explicit destinations and rejects ambiguous strict ports", () => {
   const policy = networkPolicy({
@@ -97,12 +99,13 @@ test("only grants TCP for explicit destinations and rejects ambiguous strict por
     { kind: "cidr", cidr: "192.0.2.3/32" },
     { kind: "cidr", cidr: "2001:db8::1/128" },
   ]);
-  for (const rule of policy.rules)
+  for (const rule of policy.rules) {
     expect(rule).toMatchObject({
       protocols: ["tcp"],
       action: "allow",
       direction: "egress",
     });
+  }
   expect(policy.rules[0]?.ports).toEqual([
     { start: 80, end: 80 },
     { start: 443, end: 443 },
@@ -388,8 +391,9 @@ describe("active inspection", () => {
       { verify_upstream: undefined },
       { bypass: ["example.org"] },
       { intercepted_ports: [] },
-    ])
+    ]) {
       expect(() => check(change)).toThrow("network policy");
+    }
   });
   const verify = (
     changes: Record<string, unknown>,
@@ -475,8 +479,9 @@ describe("active inspection", () => {
           dns: { ...active.network.dns, rebind_protection: false },
         },
       },
-    ])
+    ]) {
       expect(() => verify(change)).toThrow();
+    }
   });
 });
 test("uses Linux guest signals and limits log requests to supervisor output", () => {

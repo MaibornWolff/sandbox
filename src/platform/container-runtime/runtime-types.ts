@@ -5,8 +5,26 @@ export const AUTOMATIC_RUNTIMES = [
 ] as const;
 export type AutomaticRuntimeId = (typeof AUTOMATIC_RUNTIMES)[number];
 
-export const RUNTIME_IDS = [...AUTOMATIC_RUNTIMES, "microsandbox"] as const;
+export const VM_RUNTIMES = ["microsandbox"] as const;
+export const RUNTIME_IDS = [...AUTOMATIC_RUNTIMES, ...VM_RUNTIMES] as const;
 export type RuntimeId = (typeof RUNTIME_IDS)[number];
+
+const container = {
+  kind: "container",
+  networkEnforcement: "guest",
+  hostServices: "tcp",
+  startupTimeoutMs: 30_000,
+} as const;
+const vm = {
+  kind: "vm",
+  networkEnforcement: "host",
+  hostServices: "vsock",
+  startupTimeoutMs: 90_000,
+} as const;
+
+export function runtimeCapabilities(runtime: RuntimeId) {
+  return VM_RUNTIMES.some((id) => id === runtime) ? vm : container;
+}
 
 /** Whether a runtime is installed and whether its host accepts commands. */
 type RuntimeProbeStatus = "running" | "not-running" | "not-installed";

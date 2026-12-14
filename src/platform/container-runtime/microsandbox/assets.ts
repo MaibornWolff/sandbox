@@ -1,21 +1,30 @@
 import path from "node:path";
 import chalk from "chalk";
 import {
+  createTemporaryDirectoryIn,
+  ensurePath,
   getPathType,
   hashDirectoryContents,
   isExecutableFile,
   readTextFile,
+  removePath,
+  renamePath,
   resolveRealPath,
 } from "#platform/filesystem/index.js";
+
+import { getLogger } from "#platform/logging/index.js";
+import { unpackVerifiedPackage } from "#platform/npm/index.js";
 
 const version = "0.8.5";
 
 function targetFor(platform: NodeJS.Platform, cpu: string) {
   if (platform === "darwin" && cpu === "arm64") return "darwin-arm64";
-  if (platform === "linux" && (cpu === "arm64" || cpu === "x64"))
+  if (platform === "linux" && (cpu === "arm64" || cpu === "x64")) {
     return `linux-${cpu}-gnu`;
-  if (platform === "win32" && (cpu === "arm64" || cpu === "x64"))
+  }
+  if (platform === "win32" && (cpu === "arm64" || cpu === "x64")) {
     return `win32-${cpu}-msvc`;
+  }
   throw new Error(`Microsandbox does not support ${platform}-${cpu}.`);
 }
 
@@ -34,8 +43,12 @@ function dependency(root: string, name: string) {
   const modules = path.basename(parent).startsWith("@")
     ? path.dirname(parent)
     : parent;
-  if (getPathType(local) !== null || path.basename(modules) !== "node_modules")
+  if (
+    getPathType(local) !== null ||
+    path.basename(modules) !== "node_modules"
+  ) {
     return local;
+  }
   return path.join(modules, name);
 }
 
@@ -61,22 +74,82 @@ function sdkRoot(root: string, standalone: boolean) {
 
 export async function resolveLoader(root: string, standalone: boolean) {
   const full = sdkRoot(root, standalone);
-  const core = standalone
-    ? path.join(full, "core")
-    : dependency(root, "@microsandbox/core");
   await verifyPackage(full, "microsandbox");
-  await verifyPackage(core, "@microsandbox/core");
-  if (standalone) return asset(path.join(root, standaloneLoader));
-  await asset(path.join(core, "dist/index.js"));
-  await asset(path.join(core, "dist/internal/provider.js"));
-  return asset(
-    path.join(
-      root,
-      import.meta.url.endsWith(".ts")
-        ? "src/platform/container-runtime/microsandbox/provider.ts"
-        : "dist/platform/container-runtime/microsandbox/provider.js",
-    ),
+  if (!standalone && import.meta.url.endsWith(".ts")) {
+    const core = dependency(root, "@microsandbox/core");
+    await verifyPackage(core, "@microsandbox/core");
+    await asset(path.join(core, "dist/index.js"));
+    await asset(path.join(core, "dist/internal/provider.js"));
+    return asset(
+      path.join(
+        root,
+        "src/platform/container-runtime/microsandbox/provider.ts",
+      ),
+    );
+  }
+  const core = path.join(
+    root,
+    standalone ? "native" : "dist",
+    "microsandbox/core",
   );
+  await verifyPackage(core, "@microsandbox/core");
+  return asset(path.join(core, "dist/internal/provider.js"));
+}
+
+async function releaseInfo(manifest: string, dataHome: string, name: string) {
+  if (!path.isAbsolute(dataHome)) {
+    throw new Error("Microsandbox requires an absolute data directory.");
+  }
+  const prefix = path.join(dataHome, "sandbox", "microsandbox", version);
+  const directory = path.join(prefix, "node_modules", name);
+  const { spec, integrity, sha256 } = JSON.parse(
+    readTextFile(await asset(manifest)),
+  );
+  if (spec !== `${name}@${version}`) {
+    throw new Error(
+      `Expected ${chalk.cyan(`${name}@${version}`)} in ${chalk.dim(manifest)}.`,
+    );
+  }
+  return { directory, spec, integrity, sha256 };
+}
+
+export async function prepareReleaseProvider(
+  root: string,
+  platform: NodeJS.Platform,
+  cpu: string,
+  dataHome: string,
+) {
+  const manifest = path.join(sdkRoot(root, true), "provider.json");
+  if (getPathType(manifest) === null) return;
+  const name = `@superradcompany/microsandbox-${targetFor(platform, cpu)}`;
+  const { directory, spec, integrity, sha256 } = await releaseInfo(
+    manifest,
+    dataHome,
+    name,
+  );
+  if (getPathType(directory) !== null) return;
+  const parent = path.dirname(directory);
+  await ensurePath(parent);
+  if ((await resolveRealPath(parent)) !== parent) {
+    throw new Error(`Unsafe Microsandbox provider path: ${chalk.dim(parent)}`);
+  }
+  getLogger().info(`Downloading ${chalk.cyan(spec)}...`);
+  const temp = createTemporaryDirectoryIn(parent, "download-");
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => removePath(temp));
+  const staged = await unpackVerifiedPackage(name, version, integrity, temp);
+  if (hashDirectoryContents(staged) !== sha256) {
+    throw new Error(
+      `Microsandbox provider checksum mismatch for ${chalk.cyan(spec)}.`,
+    );
+  }
+  try {
+    renamePath(staged, directory);
+  } catch (error) {
+    if (getPathType(directory) !== "directory") {
+      throw error;
+    }
+  }
 }
 
 async function releaseProvider(
@@ -84,22 +157,13 @@ async function releaseProvider(
   dataHome: string,
   name: string,
 ) {
-  if (!path.isAbsolute(dataHome))
-    throw new Error("Microsandbox requires an absolute data directory.");
-  const prefix = path.join(dataHome, "sandbox", "microsandbox", version);
-  const directory = path.join(prefix, "node_modules", name);
-  if (getPathType(directory) !== "directory") {
-    throw new Error(
-      `Missing Microsandbox provider. Install ${chalk.cyan(`${name}@${version}`)} in ${chalk.dim(prefix)}. See docs/MICROSANDBOX.md.`,
-    );
-  }
-  const expected = readTextFile(await asset(manifest)).trim();
+  const { directory, sha256 } = await releaseInfo(manifest, dataHome, name);
   if (
     (await resolveRealPath(directory)) !== directory ||
-    hashDirectoryContents(directory) !== expected
+    hashDirectoryContents(directory) !== sha256
   ) {
     throw new Error(
-      `Microsandbox provider checksum mismatch at ${chalk.dim(directory)}. Reinstall ${chalk.cyan(`${name}@${version}`)}.`,
+      `Microsandbox provider checksum mismatch. Remove ${chalk.dim(directory)} and retry.`,
     );
   }
   return directory;
@@ -115,7 +179,7 @@ export async function resolveMicrosandboxAssets(
   const target = targetFor(platform, cpu);
   const providerName = `@superradcompany/microsandbox-${target}`;
   const full = sdkRoot(root, standalone);
-  const manifest = path.join(full, "provider.sha256");
+  const manifest = path.join(full, "provider.json");
   const provider = !standalone
     ? dependency(full, providerName)
     : getPathType(manifest) !== null
@@ -131,10 +195,11 @@ export async function resolveMicrosandboxAssets(
   const msbPath = await asset(
     path.join(provider, "bin", platform === "win32" ? "msb.exe" : "msb"),
   );
-  if (!isExecutableFile(msbPath, platform))
+  if (!isExecutableFile(msbPath, platform)) {
     throw new Error(
       `Microsandbox runtime is not executable: ${chalk.dim(msbPath)}`,
     );
+  }
   return {
     addon: await asset(path.join(provider, `microsandbox.${target}.node`)),
     libkrunfwPath: await asset(path.join(provider, "lib", firmware)),

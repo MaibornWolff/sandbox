@@ -35,13 +35,17 @@ function releaseStale(directory: string) {
     pid > 0 &&
     pid <= 2147483647 &&
     getProcessIdentityStatus(pid) === "missing"
-  )
+  ) {
     releaseSocketDirectory(directory, marker);
+  }
 }
 
 export function cleanupHostEndpoints(routes: Routes) {
-  for (const { socketPath } of routes)
-    if (routePattern.test(socketPath)) releaseStale(dirname(socketPath));
+  for (const { socketPath } of routes) {
+    if (routePattern.test(socketPath)) {
+      releaseStale(dirname(socketPath));
+    }
+  }
 }
 
 export function claimHostEndpoint(routes: Routes) {
@@ -52,19 +56,21 @@ export function claimHostEndpoint(routes: Routes) {
       ({ guestPort, socketPath }, index) =>
         guestPort !== index + firstPort || !routePattern.test(socketPath),
     )
-  )
+  ) {
     throw new Error("Cannot verify the VM host service routes.");
+  }
   const marker = `owner-${getCurrentPid()}-${randomUUID()}`;
   for (const route of routes) {
     const directory = dirname(route.socketPath);
     releaseStale(directory);
-    if (claimSocketDirectory(directory, marker))
+    if (claimSocketDirectory(directory, marker)) {
       return {
         ...route,
         [Symbol.dispose]() {
           releaseSocketDirectory(directory, marker);
         },
       };
+    }
   }
   throw new Error(
     `All ${capacity} VM host service routes are in use. Close an attached session and retry.`,

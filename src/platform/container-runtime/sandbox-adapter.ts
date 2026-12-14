@@ -56,10 +56,11 @@ function toSandboxMount(mount: ContainerMount): SandboxMount {
 }
 
 export function assertContainerSpec(spec: SandboxInstanceSpec): void {
-  if (spec.vm)
+  if (spec.vm) {
     throw new Error(
       "This container runtime cannot enforce a Microsandbox VM specification.",
     );
+  }
 }
 
 function toLegacySpec(spec: SandboxInstanceSpec): ContainerSpec {

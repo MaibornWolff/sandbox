@@ -30,8 +30,9 @@ export interface ImageBuildResult {
 }
 
 function localSocket(value: string): string {
-  if (!/^unix:\/\/\/[^\s?#]+$/u.test(value))
+  if (!/^unix:\/\/\/[^\s?#]+$/u.test(value)) {
     throw new Error("Expected a local Unix socket.");
+  }
   return value;
 }
 
@@ -42,8 +43,9 @@ async function localArguments(
 ): Promise<string[]> {
   const { platform, variables } = getHostEnvironment();
   if (engine === "docker") {
-    if (variables.BUILDKIT_HOST || variables.BUILDX_BUILDER)
+    if (variables.BUILDKIT_HOST || variables.BUILDX_BUILDER) {
       throw new Error("An external BuildKit builder is configured.");
+    }
     const endpoint =
       (!variables.DOCKER_CONTEXT && variables.DOCKER_HOST) ||
       (
@@ -55,10 +57,12 @@ async function localArguments(
       ).trim();
     return ["--host", localSocket(endpoint)];
   }
-  if (variables.CONTAINER_CONNECTION)
+  if (variables.CONTAINER_CONNECTION) {
     throw new Error("A Podman connection is configured.");
-  if (variables.CONTAINER_HOST)
+  }
+  if (variables.CONTAINER_HOST) {
     return ["--url", localSocket(variables.CONTAINER_HOST)];
+  }
   if (platform === "linux") return ["--remote=false"];
   const machine = (
     await exec(
@@ -72,8 +76,9 @@ async function localArguments(
       { signal },
     )
   ).trim();
-  if (!machine.startsWith("running /"))
+  if (!machine.startsWith("running /")) {
     throw new Error("The local Podman machine is not running.");
+  }
   return ["--url", localSocket(`unix://${machine.slice(8)}`)];
 }
 
@@ -111,10 +116,7 @@ export async function readyBuilder(
       });
     };
     await run(engine, ["info"], { signal });
-    const operations = createDockerImageOperations(engine, run, {
-      loadResult: engine === "docker",
-      environment: engine === "docker" ? { DOCKER_BUILDKIT: "1" } : {},
-    });
+    const operations = createDockerImageOperations(engine, run);
     const builder = createSandboxImageBuilder(
       operations,
       resolveContentAddressedImage,
@@ -137,8 +139,9 @@ export async function readyBuilder(
         const request = layers[index];
         if (!request) continue;
         const details = await operations.inspect(request.tag);
-        if (details && matches(details, request))
+        if (details && matches(details, request)) {
           return { score: index + 1, details, tag: request.tag };
+        }
       }
       return { score: 0, details: null, tag: "" };
     }
@@ -147,18 +150,21 @@ export async function readyBuilder(
       reference: string,
       archive: string,
     ) {
-      if (await operations.inspect(reference))
+      if (await operations.inspect(reference)) {
         throw new Error(`Image already exists: ${reference}`);
+      }
       await using cleanup = new AsyncDisposableStack();
       cleanup.defer(async () => {
         const tagged = await operations.inspect(reference);
-        if (tagged && identity(tagged) === image.digest)
+        if (tagged && identity(tagged) === image.digest) {
           await run(engine, ["rmi", reference]);
+        }
       });
       await run(engine, ["tag", image.digest, reference]);
       const tagged = await operations.inspect(reference);
-      if (!tagged || identity(tagged) !== image.digest)
+      if (!tagged || identity(tagged) !== image.digest) {
         throw new Error("Export tag does not match the builder image.");
+      }
       await run(engine, [
         "save",
         ...(engine === "podman" ? ["--format", "oci-archive"] : []),
@@ -169,13 +175,16 @@ export async function readyBuilder(
     }
     async function buildLayer(request: SandboxImageBuildRequest) {
       const existing = await operations.inspect(request.tag);
-      if (existing && existing.labels["sandbox.managed"] !== "true")
+      if (existing && existing.labels["sandbox.managed"] !== "true") {
         throw new Error(`Refusing to replace unmanaged image ${request.tag}.`);
-      if (request.output === "interactive")
+      }
+      if (request.output === "interactive") {
         getLogger().info(`Building ${request.tag} with ${engine}...`);
+      }
       const final = await operations.build(request);
-      if (!matches(final, request))
+      if (!matches(final, request)) {
         throw new Error(`Unexpected platform or labels for ${request.tag}.`);
+      }
 
       return final;
     }
@@ -185,8 +194,9 @@ export async function readyBuilder(
       const sources: BuilderImage[] = [];
       const { score: start, details, tag } = await match(layers);
       let final = details;
-      if (final)
+      if (final) {
         sources.push({ tag, reference: final.id, digest: identity(final) });
+      }
       for (const request of layers.slice(start)) {
         final = await buildLayer(request);
         sources.push({
@@ -196,7 +206,9 @@ export async function readyBuilder(
         });
       }
       const image = sources.at(-1);
-      if (!final || !image) throw new Error("Missing final builder image.");
+      if (!final || !image) {
+        throw new Error("Missing final builder image.");
+      }
       return {
         builder: engine,
         sources,
@@ -219,8 +231,9 @@ function identity(details: ImageDetails): string {
     id: details.id,
     reference: details.id,
   }).digest;
-  if (!/^sha256:[a-f0-9]{64}$/u.test(digest))
+  if (!/^sha256:[a-f0-9]{64}$/u.test(digest)) {
     throw new Error("Builder returned an invalid image digest.");
+  }
   return digest;
 }
 
@@ -246,9 +259,10 @@ export async function selectBuilder(
     if (score === layers.length) break;
   }
   if (best) return { kind: "local", builder: best } as const;
-  if (choice !== "auto")
+  if (choice !== "auto") {
     throw new Error(
       `The requested ${choice} builder is not ready locally. Start it or change the builder setting.`,
     );
+  }
   return { kind: "unavailable" } as const;
 }

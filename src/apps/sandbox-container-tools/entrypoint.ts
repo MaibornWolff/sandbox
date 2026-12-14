@@ -56,8 +56,7 @@ export async function runContainerEntrypoint(
   getTcpService();
   let receivedSignal: NodeJS.Signals | undefined;
   let ready = false;
-  let graceful = false;
-  let hookPlan: ReturnType<typeof parseBootHooks>;
+  let stopPlan: ReturnType<typeof parseBootHooks>;
   const engineCleanup = new AsyncDisposableStack();
   const networkCancellation = new AbortController();
   const signalReceived = processes.termination;
@@ -72,7 +71,7 @@ export async function runContainerEntrypoint(
     logger.debug("entrypoint starting");
     prepareContainerState();
     logger.debug("container state prepared");
-    hookPlan = parseBootHooks(environment.variables[HOOK_BOOT_ENV]);
+    const hookPlan = parseBootHooks(environment.variables[HOOK_BOOT_ENV]);
     repairMountOwnership();
     logger.debug("mount ownership repaired");
     const hostAccessName = guest
@@ -141,19 +140,19 @@ export async function runContainerEntrypoint(
       clock,
       ownerFailure,
       signalReceived,
-      () => receivedSignal !== undefined,
       guest !== undefined &&
         environment.variables.SANDBOX_SUPERVISOR_STATUS === undefined,
     );
-    graceful = true;
+    if (hookPlan?.hooks.some((hook) => hook.event === "container.stop")) {
+      stopPlan = hookPlan;
+    }
   } finally {
     await finishContainer({
-      processes,
-      engineCleanup,
       ready,
-      signal: receivedSignal,
-      hookPlan: graceful ? hookPlan : undefined,
       guest,
+      stopPlan,
+      engineCleanup,
+      signal: receivedSignal,
     });
   }
   return receivedSignal ? getExitCodeForSignal(receivedSignal) : 0;
@@ -193,37 +192,46 @@ async function waitForContainerStartHooks(options: {
   }
 }
 
-async function finishContainer(options: {
-  readonly processes: ProcessManager;
-  readonly engineCleanup: AsyncDisposableStack;
-  readonly ready: boolean;
-  readonly guest: GuestLaunch | undefined;
-  readonly signal: NodeJS.Signals | undefined;
-  readonly hookPlan: ReturnType<typeof parseBootHooks>;
-}): Promise<void> {
-  const { ready, processes, signal, hookPlan } = options;
-  const stopPlan = hookPlan?.hooks.some(
-    (hook) => hook.event === "container.stop",
-  )
-    ? hookPlan
-    : undefined;
+async function finishContainer({
+  ready,
+  guest,
+  stopPlan,
+  engineCleanup,
+  signal,
+}: {
+  ready: boolean;
+  guest: GuestLaunch | undefined;
+  stopPlan: ReturnType<typeof parseBootHooks>;
+  engineCleanup: AsyncDisposableStack;
+  signal: NodeJS.Signals | undefined;
+}) {
   await using shutdown = new AsyncDisposableStack();
-  if (options.guest && options.guest.variant !== "none")
+  if (guest && guest.variant !== "none") {
     shutdown.defer(syncGuestStorage);
+  }
   shutdown.defer(syncSettings);
-  const terminate = () => terminateContainerSessions(signal ?? "SIGTERM");
-  // Let pending session controls report the startup failure before shutdown signals them.
-  const terminateFirst =
-    ready && (stopPlan !== undefined || options.guest !== undefined);
-  if (!terminateFirst) shutdown.defer(terminate);
-  shutdown.defer(() => shutdownManagedChildren(processes, signal));
-  shutdown.use(options.engineCleanup);
-  if (stopPlan)
-    shutdown.defer(() =>
+
+  const services = new AsyncDisposableStack();
+  services.defer(() => shutdownManagedChildren(getProcessManager(), signal));
+  services.use(engineCleanup);
+  if (stopPlan) {
+    services.defer(() =>
       runContainerHooks({ plan: stopPlan, event: "container.stop" }),
     );
-  if (terminateFirst) shutdown.defer(terminate);
-  if (ready) clearContainerReady();
+  }
+
+  const terminate = () => terminateContainerSessions(signal ?? "SIGTERM");
+  if (ready && (guest || stopPlan)) {
+    shutdown.use(services);
+    shutdown.defer(terminate);
+  } else {
+    // Let pending session controls report the startup failure before shutdown signals them.
+    shutdown.defer(terminate);
+    shutdown.use(services);
+  }
+  if (ready) {
+    clearContainerReady();
+  }
 }
 
 async function syncSettings() {
@@ -238,7 +246,9 @@ async function syncSettings() {
 
 function requireHostAccessName(environment: SandboxEnvironment): string {
   const name = environment.variables.SANDBOX_HOST_ACCESS_NAME;
-  if (!name) throw new Error("SANDBOX_HOST_ACCESS_NAME is required");
+  if (!name) {
+    throw new Error("SANDBOX_HOST_ACCESS_NAME is required");
+  }
   return name;
 }
 
@@ -334,95 +344,58 @@ async function settleNetworkStartup(
   }
 }
 
-interface IdleState {
-  hadSessions: boolean;
-  lastActivityAt: number;
-}
-
-function updateIdleState(
-  state: IdleState,
-  activity: ReturnType<typeof inspectSessionActivity>,
-  now: number,
-): void {
-  if (activity.active || activity.markerSeen) {
-    state.hadSessions = true;
-    state.lastActivityAt = now;
-  }
-}
-
-function shouldShutdownForIdle(options: {
-  readonly state: IdleState;
-  readonly detachedGuest: boolean;
-  readonly timeout: number;
-  readonly now: number;
-}): boolean {
-  if (
-    !options.state.hadSessions ||
-    options.now - options.state.lastActivityAt < options.timeout
-  ) {
-    return false;
-  }
-  if (options.detachedGuest) clearContainerReady();
-  const finalActivity = inspectSessionActivity();
-  if (!finalActivity.active && !finalActivity.markerSeen) return true;
-  if (options.detachedGuest) markContainerReady();
-  options.state.lastActivityAt = options.now;
-  return false;
-}
-
-async function waitForShutdownEvent(
-  clock: Clock,
-  ownerFailure: Promise<Error>,
-  signalReceived: Promise<NodeJS.Signals>,
-): Promise<"signal" | "tick"> {
-  const tickCancellation = new AbortController();
-  try {
-    const event = await Promise.race([
-      ownerFailure.then((failure) => ({ type: "failure" as const, failure })),
-      signalReceived.then(() => ({ type: "signal" as const })),
-      clock
-        .sleep(1_000, { signal: tickCancellation.signal })
-        .then(() => ({ type: "tick" as const }))
-        .catch((error: unknown) => {
-          if (tickCancellation.signal.aborted) {
-            return { type: "cancelled" as const };
-          }
-          throw error;
-        }),
-    ]);
-    if (event.type === "failure") throw event.failure;
-    return event.type === "tick" ? "tick" : "signal";
-  } finally {
-    tickCancellation.abort();
-  }
-}
-
 async function waitForShutdown(
   environment: SandboxEnvironment,
   clock: Clock,
   ownerFailure: Promise<Error>,
   signalReceived: Promise<NodeJS.Signals>,
-  signalWasReceived: () => boolean,
   detachedGuest: boolean,
 ): Promise<void> {
   const timeout = idleTimeoutMilliseconds(
     environment.variables.SANDBOX_IDLE_TIMEOUT_SECONDS,
   );
-  const state: IdleState = {
-    hadSessions: detachedGuest,
-    lastActivityAt: clock.now(),
-  };
+  const cancellation = new AbortController();
+  const idle = waitForIdle(clock, timeout, detachedGuest, cancellation.signal);
+  try {
+    const result = await Promise.race([idle, ownerFailure, signalReceived]);
+    if (result instanceof Error) {
+      throw result;
+    }
+  } finally {
+    cancellation.abort();
+    await Promise.allSettled([idle]);
+  }
+}
 
-  while (true) {
+function confirmIdle(detachedGuest: boolean) {
+  if (detachedGuest) {
+    clearContainerReady();
+  }
+  const { active, markerSeen } = inspectSessionActivity();
+  if (!active && !markerSeen) return true;
+  if (detachedGuest) {
+    markContainerReady();
+  }
+  return false;
+}
+
+async function waitForIdle(
+  clock: Clock,
+  timeout: number,
+  detachedGuest: boolean,
+  signal: AbortSignal,
+) {
+  let lastActivity = detachedGuest ? clock.now() : undefined;
+  while (!signal.aborted) {
     const now = clock.now();
     const activity = inspectSessionActivity();
-    updateIdleState(state, activity, now);
-    if (shouldShutdownForIdle({ state, timeout, now, detachedGuest })) return;
-    const event = await waitForShutdownEvent(
-      clock,
-      ownerFailure,
-      signalReceived,
-    );
-    if (event === "signal" || signalWasReceived()) return;
+    if (activity.active || activity.markerSeen) {
+      lastActivity = now;
+    }
+    if (lastActivity !== undefined && now - lastActivity >= timeout) {
+      if (confirmIdle(detachedGuest)) return;
+      lastActivity = now;
+    }
+    await clock.sleep(1_000, { signal });
   }
 }

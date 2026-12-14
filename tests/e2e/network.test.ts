@@ -31,7 +31,9 @@ beforeAll(async () => {
     "FROM sandbox-base:latest\nENV SANDBOX_IDLE_TIMEOUT_SECONDS=30\n",
   );
   sb = createSandbox({ cwd: projectDir, timeoutSeconds: 60 });
-  if (vm) assertSandboxSuccess(await sb.build());
+  if (vm) {
+    assertSandboxSuccess(await sb.build());
+  }
 });
 
 afterAll(async () => {
@@ -135,8 +137,11 @@ describe("network diagnostics", () => {
       routeInterface ?? "missing default route",
     );
     expect(sockets.exitCode).toBe(0);
-    if (vm) expect(sockets.stdout).not.toContain("127.0.0.1:8888");
-    else expect(sockets.stdout).toContain("127.0.0.1:8888");
+    if (vm) {
+      expect(sockets.stdout).not.toContain("127.0.0.1:8888");
+    } else {
+      expect(sockets.stdout).toContain("127.0.0.1:8888");
+    }
   }, 60_000);
 
   test("reports a blocked request observed by the real network stack", async () => {

@@ -6,7 +6,6 @@ import {
   createStatefulRuntimeCommandExecutor,
   type StatefulRuntimeCommandExecutor,
 } from "./__test__/index.js";
-import { DockerService } from "./docker/service.js";
 import type { RuntimeExecutor } from "./executor.js";
 import { probeRuntimes, resolveRuntime } from "./runtime.js";
 import { DEFAULT_CONTAINER_RUNTIME_OPTIONS } from "./runtime-options.js";
@@ -275,7 +274,7 @@ describe("resolveRuntime", () => {
       return resolved;
     });
 
-    expect(selection.runtime).toBeInstanceOf(DockerService);
+    expect(selection.runtime.runtime).toBe("docker");
     expect(requests.map(({ args }) => args)).toEqual([
       "--version",
       DOCKER_INFO.join(" "),
@@ -437,7 +436,6 @@ describe("production runtime provider", () => {
       createProductionRuntimeProvider(processes.manager).resolve(),
     );
 
-    expect(services.runtime).toBeInstanceOf(DockerService);
     expect(services.imageBuilder).not.toBe(services.runtime);
     expect(services.runtime.runtime).toBe("docker");
     expect(services.imageOwnershipKey).toBe("docker");

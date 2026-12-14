@@ -1,4 +1,4 @@
-export { hashDirectoryContents } from "./directory-snapshot.js";
+export { fileIntegrity, hashDirectoryContents } from "./directory-snapshot.js";
 export type { FileResult } from "./file.js";
 export {
   allocationInfo,

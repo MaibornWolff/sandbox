@@ -74,7 +74,7 @@ bun run test:e2e:microsandbox --file stdin.test.ts
 The runner creates a private VM store and Sandbox data directory for each run.
 Use the runner instead of `bun test` so the tests cannot use your normal VM store.
 The [image builder](../../docs/MICROSANDBOX.md#choose-an-image-builder) can use your local Docker or Podman image cache.
-Allow space for [image transfers and VM disks](../../docs/MICROSANDBOX.md#plan-disk-space).
+Allow space for image transfers and [VM disks](../../docs/MICROSANDBOX.md#set-resource-limits).
 The core suite tests the host network policy directly instead of looking for a guest proxy or DNS daemon.
 To check the installed SDK, trust and cold imports without starting a VM, use `--file microsandbox.test.ts`.
 

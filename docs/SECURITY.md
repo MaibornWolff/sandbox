@@ -44,31 +44,17 @@ See [file mounts](MOUNTS.md#expose-another-host-path) for setup and review steps
 
 ## Microsandbox privileges
 
-[Microsandbox](MICROSANDBOX.md) runs the workspace in a local VM.
-The host enforces its [network policy](NETWORK-FIREWALL.md#microsandbox-network-access) and read-only host mounts outside the guest.
-Guest root can still change guest files, mounts and supervision.
-It can read exposed credentials, including files hidden by another guest mount.
-Keep sensitive data outside exposed host paths.
+The host enforces [network rules](NETWORK-FIREWALL.md#microsandbox-network-access) and read-only host mounts outside the VM.
+Two optional user settings give **all workspace processes** more access:
 
-The user Dockerfile selects which [guest engines](MICROSANDBOX.md#select-guest-engines) Microsandbox starts at VM startup.
-Installing tools does not grant passwordless sudo or share host engine sockets.
-`guest_root` defaults to `false`.
-Setting it to `true` lets agents, project scripts, hooks and package installers use passwordless sudo inside the VM.
-Access to a rootful engine also gives effective guest root.
-Rootless mode for the other engine does not isolate it from guest root.
-The [project configuration limits](CONFIGURATION.md#microsandbox-settings) restrict configuration overrides, not what privileged code can do after launch.
-Review Dockerfiles separately because they run during the build and can change the guest image.
+- `guest_root = true` grants passwordless sudo.
+  Guest root can change guest services and read files hidden by other mounts.
+  [Rootful engines](MICROSANDBOX.md#select-guest-engines) also give effective guest root.
+- `nested_virtualization = true` lets workspace processes create VMs through `/dev/kvm`.
+  It does not require sudo.
 
-[Nested virtualization](MICROSANDBOX.md#run-a-nested-vm) is off by default and independent of sudo.
-Enabling it exposes the guest's `/dev/kvm` device to workspace code, including agents, scripts and hooks.
-They can create VMs, consume workspace resources and exercise more of the kernel and hypervisor.
-This permission is not limited to `msb`.
-Leave it off for projects that do not need it.
-
-Attached sessions have separate authenticated VSock routes, not separate users or process namespaces.
-The route does not grant general host network access.
-Host-command grants can still run code outside the VM and its network policy.
-Neither the VM nor engine storage separation protects one session's secrets from another.
+Both settings default to `false`.
+[Project settings](CONFIGURATION.md#microsandbox-settings) cannot turn them on.
 
 ## What remains exposed
 

@@ -27,11 +27,13 @@ Project configuration can mount paths outside the project after trust approval:
 mounts = ["../shared-lib:/workspace/shared-lib", "/data/demo-cache:/cache:rw"]
 ```
 
-Relative project sources resolve from the project root. Before approval, Sandbox shows all available project-configured mount sources as resolved host paths, with their container destinations and access modes. Symbolic links show their actual host targets. Missing sources are skipped with a warning.
+- Project paths start at the project root.
+  Missing sources are skipped with a warning.
+- Before [project approval](SECURITY.md#project-trust-and-external-mounts), check each resolved host path, destination and access mode.
+  Approval covers the full `.sandbox` directory.
+- Sandbox asks again if a mount changes, including when a link points elsewhere or a missing source appears.
 
-Read-only mounts let container processes read the host files. Read-write mounts also let them change or delete those files. Trust approves the complete `.sandbox` configuration, not only its mounts. Global and CLI mounts are not included in the project approval list.
-
-Sandbox asks for approval again when `.sandbox` contents or resolved project mount access changes. This includes a changed symbolic-link target or a previously missing source that becomes available. Rejecting approval exits without starting a container. If configuration contents or reviewed mount targets change while the approval prompt is open, Sandbox exits without saving approval. Run the command again to review the current paths. Use `--trust` or `SANDBOX_TRUST_ALL=1` only when you have reviewed the configuration and want to approve it without a prompt.
+For one session:
 
 ```bash
 sandbox --mount ~/.aws run claude
@@ -58,12 +60,13 @@ Custom destinations might not exist on the host, so error paths can differ.
 Sandbox reserves `/run/sandbox/`, also available as `/var/run/sandbox/`.
 If a mount covers that directory, use a narrower destination such as `/run/<your-app>`.
 
-## Microsandbox mounts
+## Share agent skills
 
-[Microsandbox](MICROSANDBOX.md) requires resolved host files or directories and distinct, normalized guest destinations.
-Keep mounts clear of `/dev/shm`, `/run/sandbox-engine`, `/var/lib/sandbox-engine` and the supervisor files `/run/sb-supervisor.log` and `/run/sb-supervisor.status`.
-Sandbox mirrors host file modes for the writable project tree, not for every additional mount.
-Do not share a host engine socket or a directory containing one.
+Put shared skills in `~/.agents/skills/` on the host.
+The default mounts expose them to Claude Code and Codex in `~/.claude/skills/` and `~/.codex/skills/`.
+
+Those two mounts are read-only, but `~/.agents` is writable by default.
+Make that parent mount read-only too if agents must not change host skills.
 
 ## Protect sensitive files
 

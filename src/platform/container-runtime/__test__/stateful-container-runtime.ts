@@ -17,6 +17,7 @@ import {
   AUTOMATIC_RUNTIMES,
   type RuntimeId,
   type RuntimeProbe,
+  runtimeCapabilities,
 } from "../runtime-types.js";
 import {
   createSandboxImageBuilder,
@@ -893,10 +894,7 @@ class StatefulRuntimeWorld {
     const volumes = this.volumeOperations();
     const runtime: SandboxRuntime = {
       runtime: this.runtimeName,
-      capabilities:
-        this.runtimeName === "microsandbox"
-          ? { networkEnforcement: "host", hostServices: "vsock" }
-          : { networkEnforcement: "guest", hostServices: "tcp" },
+      capabilities: runtimeCapabilities(this.runtimeName),
       instances: createSandboxInstanceOperations(
         containers,
         resolveContentAddressedImage,

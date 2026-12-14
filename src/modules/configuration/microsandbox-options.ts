@@ -1,6 +1,8 @@
 import { z } from "zod/v4";
 import type {
+  ContainerRuntimeOptions,
   MicrosandboxOptions,
+  RuntimeId,
   SandboxContainerEngine,
 } from "#platform/container-runtime/index.js";
 import { pathExists, readTextFile } from "#platform/filesystem/index.js";
@@ -44,10 +46,11 @@ const installerTool = z.enum([
 
 function parseInstallerTool(arg: string, file: string) {
   const tool = installerTool.safeParse(arg.replace(/@\d+\.\d+\.\d+$/u, ""));
-  if (!tool.success)
+  if (!tool.success) {
     throw new Error(
       `Invalid sandbox-install-engines command in ${file}. Use one line with literal tool names and optional @X.Y.Z versions.`,
     );
+  }
   return tool.data;
 }
 
@@ -60,71 +63,72 @@ export function userImageEngines(): SandboxContainerEngine[] {
     if (
       instruction?.toUpperCase() !== "RUN" ||
       command !== "sandbox-install-engines"
-    )
+    ) {
       continue;
+    }
     for (const arg of args) {
       const tool = parseInstallerTool(arg, file);
       if (tool === "microsandbox") continue;
       const name = tool.replace(/-rootful$/u, "");
-      if (engines.has(name))
+      if (engines.has(name)) {
         throw new Error(`Specify ${name} only once in ${file}.`);
+      }
       engines.set(name, tool);
     }
   }
   return [...engines.values()].sort();
 }
 
-function checkProjectOptions(
-  user: MicrosandboxOptions,
-  next: MicrosandboxOptions,
-): void {
-  const conflicts = {
-    builder: next.builder !== user.builder,
-    cpus: next.cpus > user.cpus,
-    memory: next.memoryBytes > user.memoryBytes,
-    root_disk: next.rootDiskBytes > user.rootDiskBytes,
-    container_engine_disk:
-      next.containerEngineDiskBytes > user.containerEngineDiskBytes,
-    net_strict: user.netStrict && !next.netStrict,
-    dns_rebind_protection:
-      user.dnsRebindProtection && !next.dnsRebindProtection,
-    guest_root: !user.guestRoot && next.guestRoot,
-    nested_virtualization:
-      !user.nestedVirtualization && next.nestedVirtualization,
-    container_engine_persist:
-      !user.containerEnginePersist && next.containerEnginePersist,
-  };
-  for (const [field, conflict] of Object.entries(conflicts)) {
-    if (conflict)
-      throw new Error(
-        `Project runtimes.microsandbox.${field} conflicts with the user settings.`,
-      );
-  }
-}
+type VmSettings = z.infer<typeof microsandboxSchema>;
 
 export function mergeMicrosandboxOptions(
   base: MicrosandboxOptions,
-  input: z.infer<typeof microsandboxSchema>,
+  input: VmSettings | undefined,
   source: "global" | "project",
 ): MicrosandboxOptions {
+  function setting<K extends keyof VmSettings>(
+    key: K,
+    previous: NonNullable<VmSettings[K]>,
+    limit: "fixed" | "minimum" | "maximum",
+  ): NonNullable<VmSettings[K]> {
+    const value = input?.[key] ?? previous;
+    if (source === "global" || value === previous) return value;
+    if (limit === "minimum" && value > previous) return value;
+    if (limit === "maximum" && value < previous) return value;
+    throw new Error(
+      `Project runtimes.microsandbox.${key} conflicts with the user settings.`,
+    );
+  }
+
   const next = {
-    builder: input.builder ?? base.builder,
-    cpus: input.cpus ?? base.cpus,
-    memoryBytes: input.memory ?? base.memoryBytes,
-    rootDiskBytes: input.root_disk ?? base.rootDiskBytes,
-    netStrict: input.net_strict ?? base.netStrict,
-    dnsRebindProtection:
-      input.dns_rebind_protection ?? base.dnsRebindProtection,
-    guestRoot: input.guest_root ?? base.guestRoot,
-    nestedVirtualization:
-      input.nested_virtualization ?? base.nestedVirtualization,
-    containerEngines: base.containerEngines,
-    containerEngineDiskBytes:
-      input.container_engine_disk ?? base.containerEngineDiskBytes,
-    containerEnginePersist:
-      input.container_engine_persist ?? base.containerEnginePersist,
+    ...base,
+    builder: setting("builder", base.builder, "fixed"),
+    cpus: setting("cpus", base.cpus, "maximum"),
+    memoryBytes: setting("memory", base.memoryBytes, "maximum"),
+    rootDiskBytes: setting("root_disk", base.rootDiskBytes, "maximum"),
+    containerEngineDiskBytes: setting(
+      "container_engine_disk",
+      base.containerEngineDiskBytes,
+      "maximum",
+    ),
+    netStrict: setting("net_strict", base.netStrict, "minimum"),
+    dnsRebindProtection: setting(
+      "dns_rebind_protection",
+      base.dnsRebindProtection,
+      "minimum",
+    ),
+    guestRoot: setting("guest_root", base.guestRoot, "maximum"),
+    nestedVirtualization: setting(
+      "nested_virtualization",
+      base.nestedVirtualization,
+      "maximum",
+    ),
+    containerEnginePersist: setting(
+      "container_engine_persist",
+      base.containerEnginePersist,
+      "maximum",
+    ),
   };
-  if (source === "project") checkProjectOptions(base, next);
   if (
     next.containerEngines.some((engine) => engine.endsWith("-rootful")) &&
     !next.guestRoot
@@ -136,10 +140,13 @@ export function mergeMicrosandboxOptions(
   return next;
 }
 
-export function formatMicrosandboxOptions(
-  options: MicrosandboxOptions,
+export function formatRuntimeOptions(
+  runtime: RuntimeId | undefined,
+  runtimes: ContainerRuntimeOptions,
   fullNetwork: boolean,
 ): string[] {
+  if (runtime !== "microsandbox") return [];
+  const options = runtimes.microsandbox;
   const engines = options.containerEngines.map((engine) =>
     engine.endsWith("-rootful") ? engine : `rootless ${engine}`,
   );

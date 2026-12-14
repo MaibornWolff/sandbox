@@ -1,73 +1,43 @@
 # Custom tools and images
 
-Install tools in the scope where you need them:
+Choose where a tool belongs:
 
-- Base image: Sandbox-managed operating system and common tools.
-- User image: your agents and tools for all projects.
-- Project image: tools required by one repository.
-
-All runtimes use the same image sequence: `sandbox-base`, then `sandbox-user` if present, then the project image if present.
-A project inherits the user image when it exists.
-It cannot opt out of that image or select an unrelated base.
-
-## Select tools
-
-```bash
-sandbox init
+```text
+Sandbox base     Common tools
+    ↓
+User image       Your tools for every project     sandbox init
+    ↓
+Project image    Tools for this repository       sandbox init --project
 ```
 
-Select personal agents and tools in the prompts.
-For repository-specific tools, run this from the project:
-
-```bash
-sandbox init --project
-```
-
-For non-interactive project tool selection, use `sandbox init --project --tools <ids>`.
-For example, `sandbox init --project --tools node,mise-env`.
-Run `sandbox init --help` for available setup options.
+The user and project images are optional.
+Each inherits the tools above it.
+To select project tools without prompts, run `sandbox init --project --tools node,mise-env` from the repository.
 
 ## Install guest tools
 
-In `sandbox init`, select **Tools > Container tools** to add Docker, Podman or Microsandbox to your user Dockerfile.
-For a fresh setup, only an explicit Microsandbox runtime choice preselects Docker.
-Other runtimes and automatic selection preselect none of these tools.
-If you already have generated tool selections, `init` restores those choices instead.
-Review the diff before replacing a customized file.
-Microsandbox starts the selected Docker and Podman engines in rootless mode.
+In `sandbox init`, choose **Tools > Container tools**.
+For an existing setup, [ask Sandbox Assist to configure Docker or Podman](MICROSANDBOX.md#select-guest-engines) or edit [`{config}/docker/Dockerfile`](CONFIGURATION.md#paths) yourself.
 
-To edit the file yourself, keep the parent and existing tool steps in `{config}/docker/Dockerfile`.
-End the file with the following lines, using its existing final `USER root` if present.
-Keep only the names you need:
+Keep your current parent and tool steps.
+After the final `USER root`, add one line with only the tools you need:
 
 ```dockerfile
-USER root
 RUN sandbox-install-engines docker podman microsandbox
 ```
 
-Bare names resolve versions when the installer runs on an uncached build:
+- `docker` installs Docker CE, BuildKit and Compose.
+- `podman` installs Debian's stable Podman package.
+- `microsandbox` installs the Linux `msb` CLI for nested VMs, not the host provider.
+  To enable [nested virtualization](SECURITY.md#microsandbox-privileges), set `nested_virtualization = true` in `[runtimes.microsandbox]`.
 
-- `docker`: the current Docker CE stable package.
-- `podman`: the Debian trixie stable package, which can lag behind upstream Podman.
-- `microsandbox`: the `latest` npm package for the Linux architecture.
+Microsandbox starts the selected engines in rootless mode.
+For [rootful mode](MICROSANDBOX.md#select-guest-engines), use `docker-rootful` or `podman-rootful`.
 
-A normal `sandbox build` can reuse a cached layer.
-Run `sandbox upgrade --user` on the host to refresh unpinned tools.
-To request specific versions instead, use `name@version` for any or all tools:
-
-```dockerfile
-USER root
-RUN sandbox-install-engines docker@29.9.3 podman@5.4.2 microsandbox@0.8.5
-```
-
-`sandbox-install-engines` is a build-time executable in the base image, not a `sandbox` subcommand.
-It installs tools without starting services, sharing host sockets or granting sudo.
-The `microsandbox` tool installs the standalone Linux `msb` CLI with matching `libkrunfw` firmware, not a daemon or the host runtime provider.
-Changing the guest CLI version does not change the pinned host SDK.
-
-For [rootful mode](MICROSANDBOX.md#select-guest-engines), use `docker-rootful` or `podman-rootful` in the same installer command.
-After editing the Dockerfile, run `sandbox build` on the host.
-Changing only `guest_root` or `nested_virtualization` in `config.toml` does not rebuild the image.
+Use literal names, each at most once.
+To pin a version, append `@X.Y.Z`, for example `podman@5.4.2`.
+Run `sandbox build` on the host after editing the file.
+Use `sandbox upgrade --user` to refresh unpinned tools.
 
 ## JavaScript package managers
 
@@ -140,7 +110,7 @@ sandbox build --project
 ```
 
 Normal builds reuse cached layers.
-A changed layer also changes its child layers.
+Changing a layer rebuilds the layers below it.
 Targeted builds check parent layers and rebuild them if required.
 
 To refresh installed packages and agents without cached package steps:

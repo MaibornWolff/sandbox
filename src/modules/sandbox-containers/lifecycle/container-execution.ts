@@ -56,6 +56,7 @@ import {
   ContainerReadinessError,
   prepareContainerSession,
 } from "./container-session.js";
+import { resolveRunningSession } from "./container-status.js";
 import { readControlLines } from "./control-watchdog.js";
 import { resolveHostAgentTitle } from "./host-agent-title.js";
 import { prepareSandboxEnvironment } from "./sandbox-preparation.js";
@@ -90,6 +91,19 @@ function writeOutput(message = ""): void {
 
 function throwForChildExit(exitCode: number): void {
   if (exitCode !== 0) throw new SandboxExecutionExitError(exitCode);
+}
+
+export async function execInSession(
+  session: string,
+  command: readonly string[],
+): Promise<void> {
+  const { runtime, container } = await resolveRunningSession(session);
+  const result = await runtime.instances.execAttached(
+    container.id,
+    { command, user: "sandbox" },
+    { attachStdin: true, allocateTerminal: false },
+  );
+  throwForChildExit(result.exitCode);
 }
 
 async function runForegroundContainer(

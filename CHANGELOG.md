@@ -4,6 +4,8 @@
 
 ### Added
 
+- Run [sandbox exec --session](docs/SESSIONS.md#run-a-command-in-an-existing-sandbox) to stream a command through an existing container or VM without starting a session.
+  To connect the [Herdr App](docs/guides/herdr-app-integration.md) sidebar to Microsandbox, update `sandbox-peers.js` on the host.
 - Install Sandbox with `brew install maibornwolff/tap/sandbox` on macOS and Linux with glibc, on x86-64 or ARM64.
 - Run workspaces in a local VM with the opt-in [Microsandbox runtime](docs/MICROSANDBOX.md).
   The host enforces network rules, and Docker and Podman can run together in the VM.

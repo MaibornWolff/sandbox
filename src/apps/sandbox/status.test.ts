@@ -494,6 +494,50 @@ describe("sandbox status --session", () => {
     return app;
   }
 
+  test("exec targets another project by prefix without wrapping the command or allocating a terminal", async () => {
+    await using app = await givenSessions();
+    const target = app.runtime.instances.find("sandbox-other-aaaa");
+    if (!target) throw new Error("Missing other project container");
+    const command = ["tool", "--session", "a b", "--help", ""];
+    app.processes
+      .expectStart({ match: { stdio: "inherit" } })
+      .resolveResult({ exitCode: 23, stdout: "", stderr: "" });
+    const result = await app.cli.run(
+      "exec",
+      "--session",
+      CODEX_SESSION_ID.slice(0, 6),
+      "--",
+      ...command,
+    );
+    expect(result).toEqual({ exitCode: 23, stdout: "", stderr: "" });
+    expect(
+      app.runtime.events().filter((e) => e.type === "container.exec-attached"),
+    ).toEqual([
+      {
+        type: "container.exec-attached",
+        containerId: target.id,
+        spec: { command, user: "sandbox" },
+        session: { attachStdin: true, allocateTerminal: false },
+      },
+    ]);
+  });
+
+  test("exec fails without launching a command when the session is gone", async () => {
+    await using app = await givenSessions();
+    const result = await app.cli.run(
+      "exec",
+      "--session",
+      "ffffffff",
+      "--",
+      "cat",
+    );
+    expect(result).toMatchObject({ exitCode: 1, stdout: "" });
+    expect(result.stderr).toContain("No running session with ID ffffffff.");
+    expect(
+      app.runtime.events().some((e) => e.type === "container.exec-attached"),
+    ).toBe(false);
+  });
+
   test("shows only the matching session and its container in the text view", async () => {
     await using app = await givenSessions();
 

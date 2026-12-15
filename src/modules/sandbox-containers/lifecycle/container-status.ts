@@ -213,6 +213,27 @@ function selectSession(
   };
 }
 
+async function getStatusRuntime() {
+  const { runtime } = await getRuntimeProvider().resolve(
+    getConfigurationService().loadUserRuntimeResolution(),
+  );
+  return runtime;
+}
+
+export async function resolveRunningSession(session: string) {
+  if (session.length < MIN_SESSION_ID_QUERY_LENGTH) {
+    throw new SessionLookupError(
+      `Use at least ${MIN_SESSION_ID_QUERY_LENGTH} characters of the session ID.`,
+    );
+  }
+  const runtime = await getStatusRuntime();
+  const containers = await readContainerStatuses(runtime, null);
+  getLogger().debug(
+    `Looking for session ${chalk.cyan(session)} in ${containers.length} running containers`,
+  );
+  return { runtime, ...selectSession(containers, session) };
+}
+
 /**
  * Gather full status info for the running sandbox containers of the current
  * project, of all projects with `all`, or for the one session that `session`
@@ -221,41 +242,28 @@ function selectSession(
 export async function getSandboxStatus(
   options: StatusOptions,
 ): Promise<SandboxStatus> {
-  const { session } = options;
-  if (session !== undefined && session.length < MIN_SESSION_ID_QUERY_LENGTH) {
-    throw new SessionLookupError(
-      `Use at least ${MIN_SESSION_ID_QUERY_LENGTH} characters of the session ID.`,
+  if (options.session !== undefined) {
+    const { runtime, container, sessionId } = await resolveRunningSession(
+      options.session,
     );
-  }
-
-  const { runtime } = await getRuntimeProvider().resolve(
-    getConfigurationService().loadUserRuntimeResolution(),
-  );
-  const projectSlug =
-    options.all || session !== undefined
-      ? null
-      : generateProjectSlug(
-          await getRepoRootPath(getHostEnvironment().currentWorkingDirectory),
-        );
-
-  const containers = await readContainerStatuses(runtime, projectSlug);
-  if (session === undefined) {
     return {
-      projectSlug,
-      sessionId: null,
+      projectSlug: null,
+      sessionId,
       runtime: runtime.runtime,
-      containers,
+      containers: [container],
     };
   }
+  const runtime = await getStatusRuntime();
+  const projectSlug = options.all
+    ? null
+    : generateProjectSlug(
+        await getRepoRootPath(getHostEnvironment().currentWorkingDirectory),
+      );
 
-  getLogger().debug(
-    `Looking for session ${chalk.cyan(session)} in ${containers.length} running containers`,
-  );
-  const match = selectSession(containers, session);
   return {
     projectSlug,
-    sessionId: match.sessionId,
+    sessionId: null,
     runtime: runtime.runtime,
-    containers: [match.container],
+    containers: await readContainerStatuses(runtime, projectSlug),
   };
 }

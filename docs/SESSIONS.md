@@ -68,6 +68,23 @@ Stopping a container interrupts its sessions.
 Use `sandbox container start` for foreground startup diagnostics, not a normal agent session.
 It does not provide session environment values or host bridge capabilities.
 
+## Run a command in an existing sandbox
+
+On the host, use a session ID from `sandbox status --all`:
+
+```bash
+sandbox exec --session "$ID" -- ls /tmp
+sandbox exec --session "$ID" -- socat STDIO UNIX-CONNECT:/tmp/example.sock
+```
+
+Like `status --session`, `exec` accepts a full ID or a unique prefix of at least six characters.
+It fails if the session is missing or the prefix is ambiguous.
+
+The command runs as `sandbox` in the same container or VM, without a new session, a command wrapper or a TTY.
+It does not inherit the selected shell's environment or working directory.
+Sandbox streams binary input and output, keeps stderr separate and returns the command's exit code.
+Closing the connection leaves the original session running.
+
 ## Machine-readable status
 
 ```bash

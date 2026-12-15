@@ -1,17 +1,9 @@
-// Safe host-side discovery of guest hc cores running inside Sandbox containers.
-// Supports podman, docker, and apple-container runtimes.
-
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TERMINAL = /^t[0-9a-z]{1,20}$/;
-const HEX_CONTAINER = /^[0-9a-f]{64}$/;
-const APPLE_CONTAINER = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/;
-const LOCAL_URI =
-  /^ssh:\/\/[a-zA-Z0-9_.-]+@(?:127\.0\.0\.1|localhost|\[::1\]):[0-9]+\/run\/(?:user\/[0-9]+\/)?podman\/podman\.sock$/;
 const ABSOLUTE_PATH = /^\/(?!\/)[^\r\n\0]*$/;
 const RECORD = "sandbox-hc";
 const ROOT_LABEL = "sandbox-hc.session";
-const SHARED_KEY = "sandbox-agents.sandbox-peers.v1";
-const RUNTIMES = new Set(["podman", "docker", "apple-container"]);
+const SHARED_KEY = "sandbox-agents.sandbox-peers.v2";
 const MAX_SESSIONS = 64;
 const POLL_MS = 3000;
 const FRESH_MS = 2 * POLL_MS;
@@ -21,28 +13,6 @@ const usable = (pattern, value) =>
 const isAbsolutePath = (value) => usable(ABSOLUTE_PATH, value);
 const peerName = (id) => `shc-${id.replaceAll("-", "").slice(0, 28)}`;
 const quote = (word) => `'${word.replaceAll("'", "'\\''")}'`;
-
-function isValidContainerId(runtime, containerId) {
-  if (runtime === "apple-container") {
-    return usable(APPLE_CONTAINER, containerId);
-  }
-  return usable(HEX_CONTAINER, containerId);
-}
-
-function sameConnection(a, b) {
-  if (!a || !b) return false;
-  return (
-    a.runtime === b.runtime &&
-    a.binary === b.binary &&
-    a.uri === b.uri &&
-    a.identity === b.identity
-  );
-}
-
-function podmanConnectionArgs(connection) {
-  if (!connection.uri || !connection.identity) return [];
-  return ["--url", connection.uri, "--identity", connection.identity];
-}
 
 export function decodeSandboxRecord(record) {
   if (
@@ -83,8 +53,10 @@ function isValidSessionRow(session) {
   return idOk && pidOk && startedOk;
 }
 
-function isValidContainerRow(runtime, container) {
-  const idOk = isValidContainerId(runtime, container?.containerId);
+function isValidContainerRow(container) {
+  const idOk =
+    typeof container?.containerId === "string" &&
+    container.containerId.length > 0;
   const slugOk = typeof container?.project?.slug === "string";
   const dirOk =
     container?.project?.dir === null || isAbsolutePath(container?.project?.dir);
@@ -98,17 +70,10 @@ function isValidContainerRow(runtime, container) {
 }
 
 function parseStatusDocument(doc) {
-  if (
-    doc?.schemaVersion !== 1 ||
-    !RUNTIMES.has(doc.runtime) ||
-    !Array.isArray(doc.containers)
-  ) {
+  if (doc?.schemaVersion !== 1 || !Array.isArray(doc.containers)) {
     return null;
   }
-  const valid = doc.containers.every((c) =>
-    isValidContainerRow(doc.runtime, c),
-  );
-  return valid ? { runtime: doc.runtime, containers: doc.containers } : null;
+  return doc.containers.every(isValidContainerRow) ? doc : null;
 }
 
 export function parseSessionStatus(result, id) {
@@ -124,70 +89,23 @@ export function parseSessionStatus(result, id) {
     isAbsolutePath(container.project.dir) && container.project.dir !== "/";
   if (!validSession || !validProject) return null;
   return {
-    runtime: doc.runtime,
     container: container.containerId,
     project: container.project.dir,
   };
 }
 
-function runtimeExecArgv(id, container, connection) {
-  const target = `UNIX-CONNECT:/tmp/shc-${id}/core.sock`;
-  if (connection.runtime === "apple-container") {
-    return [
-      connection.binary,
-      "exec",
-      "-i",
-      "-u",
-      "sandbox",
-      container,
-      "/usr/bin/socat",
-      "STDIO",
-      target,
-    ];
-  }
-  const prefix =
-    connection.runtime === "podman" ? podmanConnectionArgs(connection) : [];
-  return [
-    connection.binary,
-    ...prefix,
+export function socketTransport(id, binary) {
+  if (!usable(UUID, id) || !isAbsolutePath(binary)) return null;
+  const argv = [
+    binary,
     "exec",
-    "-i",
-    "--user",
-    "sandbox",
-    container,
+    "--session",
+    id,
+    "--",
     "/usr/bin/socat",
     "STDIO",
-    target,
+    `UNIX-CONNECT:/tmp/shc-${id}/core.sock`,
   ];
-}
-
-function isValidConnection(connection) {
-  if (
-    !connection ||
-    !RUNTIMES.has(connection.runtime) ||
-    !isAbsolutePath(connection.binary)
-  ) {
-    return false;
-  }
-  if (connection.runtime === "podman") {
-    const hasMachine = connection.uri !== null || connection.identity !== null;
-    if (!hasMachine) return true;
-    return (
-      usable(LOCAL_URI, connection.uri) && isAbsolutePath(connection.identity)
-    );
-  }
-  return connection.uri === null && connection.identity === null;
-}
-
-export function socketTransport(id, container, connection) {
-  if (
-    !usable(UUID, id) ||
-    !isValidConnection(connection) ||
-    !isValidContainerId(connection.runtime, container)
-  ) {
-    return null;
-  }
-  const argv = runtimeExecArgv(id, container, connection);
   // hc appends its own shell line as $1. The fixed body never evaluates it.
   return `/bin/sh -c ${quote(`exec ${argv.map(quote).join(" ")}`)} hc-socket-only`;
 }
@@ -269,8 +187,7 @@ function isOwnedMachine(machine, entry) {
     machine.name === peerName(entry.id) &&
     machine.temporary === true &&
     machine.via === true &&
-    machine.target ===
-      socketTransport(entry.id, entry.container, entry.connection)
+    machine.target === socketTransport(entry.id, entry.binary)
   );
 }
 
@@ -313,9 +230,9 @@ function persistedEntries(value) {
   return value
     .filter((entry) => {
       if (!usable(UUID, entry?.id)) return false;
-      if (!entry.container && !entry.connection) return true;
+      if (!entry.container && !entry.binary) return true;
       return Boolean(
-        socketTransport(entry.id, entry.container, entry.connection),
+        entry.container && socketTransport(entry.id, entry.binary),
       );
     })
     .slice(0, MAX_SESSIONS);
@@ -354,18 +271,6 @@ async function resolveBinary(exec, name) {
   });
   const binary = result.stdout.trim();
   return result.code === 0 && isAbsolutePath(binary) ? binary : null;
-}
-
-async function readEnv(exec, name) {
-  const result = await exec("/usr/bin/printenv", [name], {
-    timeout: 2500,
-    on: null,
-  });
-  if (result.code === 1) return "";
-  if (result.code !== 0) {
-    throw new Error(`Could not read environment variable ${name}.`);
-  }
-  return result.stdout.replace(/\n$/, "");
 }
 
 export class SandboxPeers {
@@ -564,8 +469,10 @@ export class SandboxPeers {
     const { api } = this;
     const stillCurrent = () =>
       api.ready() && sameClaim(claim, this.unique(entry.id));
+    const binary = await resolveBinary(api.exec, "sandbox");
+    if (!binary || (entry.binary && entry.binary !== binary)) return false;
     const status = parseSessionStatus(
-      await api.exec("sandbox", ["status", "--session", entry.id, "--json"], {
+      await api.exec(binary, ["status", "--session", entry.id, "--json"], {
         timeout: 10_000,
         on: null,
       }),
@@ -578,23 +485,13 @@ export class SandboxPeers {
     ) {
       return false;
     }
-    const connection = await this.runtimeConnection(status.runtime);
-    if (!connection || !stillCurrent()) return false;
-    const mismatch =
-      entry.container &&
-      (entry.container !== status.container ||
-        !sameConnection(entry.connection, connection));
-    if (mismatch) return false;
-    const target = socketTransport(entry.id, status.container, connection);
-    const verified =
-      target &&
-      (await this.inspectContainer(connection, status)) &&
-      sameConnection(connection, await this.runtimeConnection(status.runtime));
-    if (!verified || !this.machines || !stillCurrent()) return false;
-    return this.ensureMachine(entry, claim, status, connection, target);
+    if (entry.container && entry.container !== status.container) return false;
+    const target = socketTransport(entry.id, binary);
+    if (!target || !this.machines || !stillCurrent()) return false;
+    return this.ensureMachine(entry, claim, status, binary, target);
   }
 
-  async ensureMachine(entry, claim, status, connection, target) {
+  async ensureMachine(entry, claim, status, binary, target) {
     const name = peerName(entry.id);
     const machine = this.machines?.get(name);
     if (
@@ -605,7 +502,7 @@ export class SandboxPeers {
     }
     if (!machine) {
       // Journal before adding the peer so cleanup still knows it if the app exits.
-      this.save({ id: entry.id, container: status.container, connection });
+      this.save({ id: entry.id, container: status.container, binary });
       const result = await this.api.hc([
         "machine",
         "add",
@@ -623,110 +520,6 @@ export class SandboxPeers {
     }
     this.resolved.set(entry.id, { claim, until: this.api.now() + 36_000 });
     return true;
-  }
-
-  async runtimeConnection(runtime) {
-    if (runtime === "podman") return this.podmanConnection();
-    if (runtime === "docker") return this.dockerConnection();
-    if (runtime === "apple-container") return this.appleConnection();
-    return null;
-  }
-
-  async podmanConnection() {
-    const binary = await resolveBinary(this.api.exec, "podman");
-    if (!binary) return null;
-    const [host, key, selected] = await Promise.all(
-      ["CONTAINER_HOST", "CONTAINER_SSHKEY", "CONTAINER_CONNECTION"].map((n) =>
-        readEnv(this.api.exec, n),
-      ),
-    );
-    if (host || key) return null;
-    const rows = parseJson(
-      await this.api.exec(
-        binary,
-        ["system", "connection", "list", "--format=json"],
-        {
-          timeout: 2500,
-          on: null,
-        },
-      ),
-    );
-    if (!Array.isArray(rows)) return null;
-    if (rows.length === 0 && !selected) {
-      return { runtime: "podman", binary, uri: null, identity: null };
-    }
-    const active = rows.filter((row) =>
-      selected ? row?.Name === selected : row?.Default === true,
-    );
-    const [row] = active;
-    if (
-      active.length === 1 &&
-      row.IsMachine === true &&
-      usable(LOCAL_URI, row.URI) &&
-      isAbsolutePath(row.Identity)
-    ) {
-      return {
-        runtime: "podman",
-        binary,
-        uri: row.URI,
-        identity: row.Identity,
-      };
-    }
-    return null;
-  }
-
-  async dockerConnection() {
-    const binary = await resolveBinary(this.api.exec, "docker");
-    if (!binary) return null;
-    const [host, context] = await Promise.all(
-      ["DOCKER_HOST", "DOCKER_CONTEXT"].map((n) => readEnv(this.api.exec, n)),
-    );
-    if (host || context) return null;
-    return { runtime: "docker", binary, uri: null, identity: null };
-  }
-
-  async appleConnection() {
-    const binary = await resolveBinary(this.api.exec, "container");
-    if (!binary) return null;
-    return { runtime: "apple-container", binary, uri: null, identity: null };
-  }
-
-  async inspectContainer(connection, status) {
-    const options = { timeout: 2500, on: null };
-    if (connection.runtime === "apple-container") {
-      const rows = parseJson(
-        await this.api.exec(
-          connection.binary,
-          ["inspect", status.container],
-          options,
-        ),
-      );
-      if (!Array.isArray(rows) || rows.length !== 1) return false;
-      const [inspected] = rows;
-      const id = inspected?.configuration?.id ?? inspected?.id;
-      return (
-        id === status.container &&
-        inspected?.status?.state === "running" &&
-        inspected?.configuration?.labels?.["sandbox.project-dir"] ===
-          status.project
-      );
-    }
-    const prefix =
-      connection.runtime === "podman" ? podmanConnectionArgs(connection) : [];
-    const rows = parseJson(
-      await this.api.exec(
-        connection.binary,
-        [...prefix, "container", "inspect", status.container],
-        options,
-      ),
-    );
-    if (!Array.isArray(rows) || rows.length !== 1) return false;
-    const [inspected] = rows;
-    return (
-      inspected?.Id === status.container &&
-      inspected?.State?.Running === true &&
-      inspected?.Config?.Labels?.["sandbox.project-dir"] === status.project
-    );
   }
 
   async cleanup(entries) {
@@ -766,15 +559,11 @@ export class SandboxPeers {
     const machine = this.machines.get(peerName(entry.id));
     if (!machine || !entry.container) return true;
     if (!isOwnedMachine(machine, entry)) return false;
-    const currentConnection = await this.runtimeConnection(
-      entry.connection.runtime,
-    );
     if (
       machine.state !== "unreachable" ||
-      !sameConnection(entry.connection, currentConnection)
-    ) {
+      entry.binary !== (await resolveBinary(this.api.exec, "sandbox"))
+    )
       return false;
-    }
     const latest = (await this.machineList())?.get(machine.name);
     const snapshot = this.api.snapshot();
     const stillGone =

@@ -33,8 +33,8 @@ If you only want agents inside Sandbox to run background jobs and subagents with
 
 ## How the integration works
 
-Each interactive Sandbox session owns a private `hc` core inside the container.
-Agents inside the container never access the host `hc` core or host terminals.
+Each interactive Sandbox session owns a private `hc` core in the guest.
+Guest agents never access the host `hc` core or host terminals.
 
 ```mermaid
 flowchart TD
@@ -44,7 +44,7 @@ flowchart TD
         TempPeer["hc machine add --temp --via socat"]
     end
 
-    subgraph Guest["Sandbox container"]
+    subgraph Guest["Sandbox container or VM"]
         Wrapper["sandbox-hc-session wrapper and hook"]
         Core["Private guest hc core socket"]
         Root["Root terminal: shell or agent"]
@@ -55,9 +55,9 @@ flowchart TD
     Wrapper -.->|OSC 7501 session ID and root| App
     Core --> Root
     Root --> Workers
-    App -->|verifies session, cwd, and container| Status
+    App -->|verifies session and project| Status
     App -->|registers socket-only peer| TempPeer
-    TempPeer -.->|runtime exec socat| Core
+    TempPeer -.->|sandbox exec --session| Core
 ```
 
 ### Security boundaries
@@ -65,9 +65,10 @@ flowchart TD
 - **No host `hc` access:** The wrapper removes inherited `HC_*` and `HERDR_*` variables and creates a private Unix socket at `/tmp/shc-<session-uuid>/core.sock`.
 - **Temporary peers only:** Herdr App registers each guest core with `hc machine add --temp`.
   Temporary machines do not expose remote spaces or remote layout documents to Herdr App.
-- **Socket-only transport:** The host `--via` command runs `<runtime> exec -i` into `/usr/bin/socat STDIO UNIX-CONNECT:/tmp/shc-<session-uuid>/core.sock` inside a fixed `/bin/sh -c 'exec ...' hc-socket-only` wrapper.
-  The host never evaluates remote shell commands or starts a guest core.
-- **Host-side verification:** Before connecting, `sandbox-peers.js` verifies the session UUID with `sandbox status --session <uuid> --json`, checks that the pane working directory matches the container project directory or its git worktree, and inspects the running container directly.
+- **Socket-only transport:** The host runs a fixed `socat` command through [sandbox exec --session](../SESSIONS.md#run-a-command-in-an-existing-sandbox).
+  The transport ignores the shell command that `hc` appends and never starts a guest core.
+- **Host-side verification:** `sandbox-peers.js` checks the session UUID with `sandbox status --session <uuid> --json` and matches the pane directory to the project or its Git worktree.
+  Sandbox resolves the session again when the peer connects.
 
 ## Reference files
 
@@ -80,7 +81,7 @@ docs/guides/herdr-app-integration/
 └── sandbox-agents/                 # Minimal Herdr App Agents sidebar mod
     ├── mod.json
     ├── main.js
-    └── sandbox-peers.js            # Multi-runtime peer discovery (Podman, Docker, Apple container)
+    └── sandbox-peers.js            # Peer discovery and socket transport
 ```
 
 These files are working references for a standard setup.
@@ -88,7 +89,7 @@ If your Herdr App version changes its mod API, compare `sandbox-agents/main.js` 
 
 ## Part 1: Guest `hc` inside Sandbox
 
-Part 1 works with any coding agent and any container runtime (Docker, Podman, or Apple `container`).
+The wrapper works with Microsandbox, Docker, Podman and Apple `container`.
 The base image (`sandbox-base:latest`) already includes `python3` and `socat`.
 
 ### 1. Copy the session wrapper into your user Docker context
@@ -244,15 +245,22 @@ hc run --bg --name demo-worker -- sleep 60
 3. Verify that `demo-worker` appears nested under the Sandbox pane in the Agents sidebar and that clicking it previews the guest terminal.
 4. Exit the Sandbox session and verify that the temporary peer (`hc machine ls`) disappears automatically within a few seconds.
 
-## Runtime notes
+## Update an existing sidebar
 
-`sandbox-peers.js` reads the active runtime from `sandbox status --session <uuid> --json` and supports all three Sandbox runtimes:
+Check that `sandbox exec --help` works on the host.
+Close existing Sandbox sessions and let the old mod remove its temporary peers.
+Replace `sandbox-peers.js` in your installed mod, reload Herdr App and start a new session.
 
-- **Podman:** Rejects `CONTAINER_HOST` and `CONTAINER_SSHKEY` overrides.
-  On macOS, it pins the active loopback Podman machine SSH connection (`--url` and `--identity`).
-  On Linux, it uses local Podman directly when no remote connections are configured.
-- **Docker:** Rejects `DOCKER_HOST` and `DOCKER_CONTEXT` overrides and connects through the local `docker` CLI.
-- **Apple `container`:** Inspects the container and connects through `container exec -i -u sandbox`.
+The mod now uses the same command for all four runtimes:
+
+```bash
+sandbox exec --session "$ID" -- \
+  /usr/bin/socat STDIO "UNIX-CONNECT:/tmp/shc-$ID/core.sock"
+```
+
+`ID` is the full `SANDBOX_SESSION_ID` from the guest.
+The connection carries the `hc` protocol, not an interactive shell.
+Closing it does not stop the original session.
 
 ## Further customization
 

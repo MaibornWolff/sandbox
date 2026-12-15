@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as fsPromises from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { platform, tmpdir } from "node:os";
 import * as path from "node:path";
 import chalk from "chalk";
 import { getLogger } from "#platform/logging/index.js";
@@ -147,6 +147,33 @@ export function tryCreateHardLink(
     }
     throw error;
   }
+}
+
+export function allocationInfo(target: string) {
+  const stats = fs.lstatSync(target);
+  if (!stats.isFile() && !stats.isDirectory()) {
+    throw new Error(`Not a regular file or directory: ${target}`);
+  }
+  const bytes = stats.blocks * 512;
+  return {
+    device: stats.dev,
+    allocatedBytes:
+      stats.isFile() &&
+      platform() !== "win32" &&
+      Number.isSafeInteger(bytes) &&
+      bytes >= 0
+        ? Math.min(stats.size, bytes)
+        : 0,
+  };
+}
+
+export function availableBytes(directory: string): number {
+  const { bavail, bsize } = fs.statfsSync(directory);
+  return bavail * bsize;
+}
+
+export function fileSizeBytes(file: string): number {
+  return fs.statSync(file).size;
 }
 
 export function getPathModifiedTime(filePath: string): number {

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       run_e2e:
-        description: Run Docker and Podman end-to-end tests
+        description: Run Microsandbox, Docker and Podman end-to-end tests
         type: boolean
         default: true
   pull_request:
@@ -76,7 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runtime: [docker, podman]
+        runtime: [microsandbox, docker, podman]
     env:
       SANDBOX_TEST_RUNTIME: ${{ matrix.runtime }}
       SANDBOX_TEST_TMP: /tmp/sandbox-e2e
@@ -116,23 +116,42 @@ jobs:
           echo "CONTAINERS_STORAGE_CONF=$CONTAINERS_STORAGE_CONF" >> "$GITHUB_ENV"
           podman info
           test "$(podman info --format '{{index .Store.GraphStatus "Supports shifting"}}')" = true
+      - name: Enable KVM for Microsandbox
+        if: matrix.runtime == 'microsandbox'
+        run: |
+          test -c /dev/kvm
+          sudo chown "$(id -u)" /dev/kvm
+          python3 - <<'PY'
+          import fcntl, os
+          KVM_CREATE_VM = 0xAE01
+          with open('/dev/kvm', 'r+b', buffering=0) as kvm:
+              os.close(fcntl.ioctl(kvm, KVM_CREATE_VM, 0))
+          PY
       - name: Check Docker
-        if: matrix.runtime == 'docker'
+        if: matrix.runtime != 'podman'
         run: docker info
       - name: Build test images
         env:
           SANDBOX_CONFIG_DIR: ${{ runner.temp }}/sandbox-build-config
+          IMAGE_BUILDER: ${{ matrix.runtime == 'microsandbox' && 'docker' || matrix.runtime }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$SANDBOX_CONFIG_DIR"
-          printf 'runtime = "%s"\n' "$SANDBOX_TEST_RUNTIME" > "$SANDBOX_CONFIG_DIR/config.toml"
+          printf 'runtime = "%s"\n' "$IMAGE_BUILDER" > "$SANDBOX_CONFIG_DIR/config.toml"
           ./dist/apps/sandbox/main.js --trust --verbose build
       - name: Run end-to-end tests
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bun run test:e2e
+      - name: Show Microsandbox diagnostics
+        if: failure() && matrix.runtime == 'microsandbox'
+        run: |
+          ls -l /dev/kvm
+          free -h
+          df -h
+          docker images
       - name: Show runtime diagnostics
-        if: failure()
+        if: failure() && matrix.runtime != 'microsandbox'
         run: |
           timeout --kill-after=5s 15s ${{ matrix.runtime }} info || echo '::warning::Runtime info failed or timed out'
           timeout --kill-after=5s 15s ${{ matrix.runtime }} ps --all || echo '::warning::Container listing failed or timed out'

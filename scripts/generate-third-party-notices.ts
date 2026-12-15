@@ -39,7 +39,20 @@ async function parseReport(value: unknown): Promise<LicenseRecord[]> {
       const name = readString(raw.name);
       const version = readString(raw.version);
       const licenses = readString(raw.licenses);
-      const licenseText = readString(raw.licenseText);
+      // These packages ship no license file. The scanner returns a README or empty text.
+      const repository = readString(raw.repository);
+      const microsandbox =
+        licenses === "Apache-2.0" &&
+        repository === "https://github.com/superradcompany/microsandbox";
+      const licenseText = microsandbox
+        ? await readFile(
+            new URL(
+              `./licenses/microsandbox-${encodeURIComponent(version)}.txt`,
+              import.meta.url,
+            ),
+            "utf8",
+          )
+        : readString(raw.licenseText);
       if (!name || !version || !licenses || !licenseText) {
         throw new Error(
           `Incomplete license data for ${name || "unknown package"}@${version || "unknown version"}`,
@@ -50,11 +63,18 @@ async function parseReport(value: unknown): Promise<LicenseRecord[]> {
         name,
         version,
         licenses,
-        repository: readString(raw.repository),
+        repository,
         copyright: readString(raw.copyright),
         licenseText,
         path: packagePath,
-        noticeText: await findNoticeText(packagePath),
+        noticeText: [
+          await findNoticeText(packagePath),
+          microsandbox && name.startsWith("@superradcompany/microsandbox-")
+            ? "The optional native package includes libkrunfw (LGPL-2.1-only) and a Linux kernel (GPL-2.0-only).\nSee https://github.com/superradcompany/libkrunfw/tree/f0493b6f1873ed6031bc0bb87568db0095a6d3b6."
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
       };
     }),
   );

@@ -1,95 +1,66 @@
-# Architecture
+# Sandbox architecture
 
-Read this guide when changing Sandbox's boundaries or lifecycle.
-For setup and configuration, use the [user guides](../docs/README.md).
-
-## Boundaries
-
-Sandbox has a host CLI and tools that run inside a container.
+Sandbox separates the decision to grant access from the code that uses it.
+The host CLI checks what the user approved.
+A runtime creates the workspace, where agents and project tools run.
 
 ```mermaid
-flowchart LR
-  CLI[Host CLI] --> Runtime[Container runtime]
-  Runtime --> Agent[Container session]
-  Project[Exposed host files] <--> Agent
-  Agent --> Network[Network policy]
-  Network --> Services[Allowed services]
-  Agent <-->|Attached sessions only| Bridge[Host bridge]
-  Bridge --> Commands[Allowed host commands]
-  Bridge <--> Clipboard[Host clipboard]
+flowchart TD
+  subgraph Host
+    Config[User and project settings] --> CLI[Sandbox CLI]
+    CLI -->|Approved workspace| Runtime[Runtime adapter]
+    CLI -->|Session permissions| Bridge[Host bridge]
+    Builder[Image builder] -->|Tool image| Runtime
+  end
+  subgraph Workspace
+    Supervisor[Supervisor] --> A[Session A]
+    Supervisor --> B[Session B]
+  end
+  Runtime -->|Start or reuse| Supervisor
+  A <-->|Allowed host requests| Bridge
+  B <-->|Allowed host requests| Bridge
 ```
 
-The host CLI reads configuration, checks project trust, selects images, prepares storage, and opens sessions.
-The container startup installs firewall rules before exposing a ready session.
-Agent commands run as the non-root Sandbox user.
+## What the host decides
 
-The authenticated, encrypted host bridge exists for attached sessions.
-Host-command and clipboard permissions are separate capabilities.
-It is an explicit host access path, not part of filesystem isolation.
-See [security](../docs/SECURITY.md).
+A project can ask for host files, network access and commands.
+Sandbox resolves mounts before it asks for [project approval](../docs/SECURITY.md#project-trust-and-external-mounts).
+Approval covers the actual access, so changing a symlink target can require a new decision even when the configuration text stays the same.
 
-## Code ownership
+The runtime adapter translates that decision into a container or a virtual machine (VM).
+Containers enforce network rules inside the workspace.
+Microsandbox enforces them on the host so that tools with root access in the VM cannot change those rules.
 
-Dependencies point inward:
+## Why building and running are separate
 
-- `src/apps/`: executable composition roots for the host CLI and container tools.
-- `src/modules/`: product workflows and their APIs.
-- `src/platform/`: process, filesystem, runtime, terminal, and other technical boundaries.
-- `src/shared/`: pure product-independent helpers.
+The image builder supplies the [tools](../docs/LAYERED-IMAGES.md).
+The runtime runs them.
+Docker and Podman can build a Microsandbox image without giving the workspace access to their host sockets.
+A verified image can start even when the builder is offline.
 
-Components expose public APIs through `index.ts`.
-Modules do not call runtime binaries directly.
-The container-runtime adapters own runtime-specific commands, image building, and storage behavior.
-See [repository guidance](../AGENTS.md) for dependency and ownership rules.
+Sandbox ships its own runtime code separately from the tools.
+Updating the CLI can replace a workspace without reinstalling its toolchain or disrupting an active session.
 
-## Configuration, images, and data
+## What sessions share
 
-[Configuration](../docs/CONFIGURATION.md) separates built-in defaults, user preferences, project requirements, and one-run overrides.
-Sandbox resolves project mounts before checking trust so the approval covers the requested access.
-It checks trust before project files affect access or builds.
-See the [security model](../docs/SECURITY.md#project-trust-and-external-mounts) for the intended boundary.
+A workspace owns services, mounts and [persistent data](../docs/PERSISTENCE.md).
+Its supervisor starts services before it accepts commands and stops them after the last session leaves.
+A change that affects all sessions, such as a new mount, requires a compatible workspace.
 
-[Image layers](../docs/LAYERED-IMAGES.md) separate base, user, and project tools.
-A changed parent invalidates child layers.
-Every project inherits the user layer when one exists.
+Each attached CLI owns one command, its environment and its access to the host bridge.
+Closing the CLI ends that access without closing other sessions.
+Sessions still share a user and filesystem.
+Use separate workspaces when processes must not see each other's data.
 
-Runtime program files are delivered separately from tool images.
-The host caches a versioned, content-identified package and mounts it read-only.
-Runtime-only changes select a new compatible container without rebuilding tool images.
-Active sessions keep their existing runtime package.
+Choose [hooks](../docs/CONFIGURATION.md#lifecycle-hooks) by lifetime:
+Start a shared database with `container.start`, but set up a per-command helper with `session.start`.
 
-Host data has distinct lifetimes:
+## Where changes belong
 
-- Project and additional mounts expose selected host paths directly.
-- Persistent storage retains container data after removal.
-- Shared settings use writable mounts or startup copies.
-- Other container data is disposable.
+- `src/apps/` connects the host CLI and guest tools to their dependencies.
+- `src/modules/` owns user workflows and decisions such as trust, image selection and reuse.
+- `src/platform/` implements those decisions with runtime adapters, files, processes and other system services.
+- `src/shared/` contains helpers that need no Sandbox or system context.
 
-See [mounts](../docs/MOUNTS.md), [persistence](../docs/PERSISTENCE.md), and [shared settings](../docs/SETTINGS-SYNC.md) for the user-visible contracts.
-
-## Session lifecycle
-
-1. Merge configuration and check trust.
-2. Select or build the tool image.
-3. Prepare runtime files, mounts, and storage.
-4. Reuse a compatible running container or start one.
-5. For a new container, configure the firewall, apply copied settings, and wait for required services.
-6. Run `container.start` hooks before publishing readiness.
-7. Open the attached session bridge and enabled clipboard access, then run `session.start` hooks.
-8. Run the attached command as the non-root user.
-9. End the attached session before closing its capabilities.
-10. On graceful container shutdown, close readiness and stop active sessions before running `container.stop` hooks.
-11. Synchronize new mount-mode settings before the container exits.
-
-Concurrent sessions can share one container.
-They are not separate security domains.
-Reuse depends on configuration, image identity, and runtime content.
-Session-only environment and hook changes do not prevent reuse.
-The trusted container hook plan is fixed at boot and is part of the container reuse identity, not the tool image identity.
-
-The container entrypoint owns container events.
-The host session workflow owns session events and cleanup.
-See [lifecycle hooks](../docs/CONFIGURATION.md#lifecycle-hooks) for configuration.
-
-Keep detailed adapter behavior in its owning code and tests.
-For test design when changing lifecycle or external boundaries, use the [test-writing skill](../.agents/skills/test-writing/SKILL.md).
+Keep runtime commands and SDK calls in `src/platform/container-runtime/`.
+See the [repository rules](../AGENTS.md) for dependency boundaries and the [test-writing skill](../.agents/skills/test-writing/SKILL.md) for test selection.

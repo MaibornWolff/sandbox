@@ -84,7 +84,7 @@ export function registerLifecycleCommands(program: Command): void {
     )
     .option(
       "--runtime <id>",
-      "Container runtime for user-level config (docker, podman, apple-container, or auto)",
+      "Container runtime for user-level config (docker, podman, apple-container, microsandbox, or auto)",
     )
     .action(async (options) => {
       requireHost("init");

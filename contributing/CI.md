@@ -6,8 +6,10 @@ Workflows live in [`.github/workflows/`](../.github/workflows/).
 ## Merge gates
 
 Pull requests run fast validation, shell tests, dependency security, license checks, and [CodeQL](https://codeql.github.com/docs/).
-Container E2E tests run for Renovate pull requests and when a maintainer adds `run-e2e`.
-Main pushes run both Docker and Podman E2E jobs.
+Microsandbox, Docker and Podman E2E tests run on pushes to `main`, on Renovate pull requests and when a maintainer adds `run-e2e`.
+
+The Microsandbox job uses Docker to prepare the image cache and KVM to run the VMs.
+It fails if the runner cannot create a VM.
 
 For a branch without a pull request, dispatch CI with `run_e2e` enabled.
 That run does not replace pull-request or main-push checks.
@@ -20,7 +22,7 @@ Require these status checks on `main`:
 
 Require up-to-date branches.
 Do not require conditional E2E job names for every pull request.
-`Merge gate` permits skipped E2E where appropriate, but blocks failed requested E2E and requires both jobs for Renovate.
+`Merge gate` permits skipped E2E where appropriate, but blocks failed requested E2E and requires all three jobs for Renovate.
 
 Repository files do not configure GitHub branch rules or grant Renovate merge permissions.
 Set those separately without bypassing review or required checks.

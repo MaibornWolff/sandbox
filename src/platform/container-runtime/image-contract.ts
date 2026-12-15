@@ -4,6 +4,8 @@ export interface ImageDetails {
   readonly references: readonly string[];
   readonly labels: Readonly<Record<string, string>>;
   readonly sizeBytes: number;
+  readonly architecture?: string;
+  readonly os?: string;
 }
 
 export interface ImageBuildSecret {

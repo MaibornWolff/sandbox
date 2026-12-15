@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import chalk from "chalk";
 import { getClock } from "#platform/clock/index.js";
 import type {
@@ -16,6 +17,7 @@ import { findAvailableName } from "./container-discovery.js";
 
 interface FindOrCreateContainerResult {
   readonly containerName: string;
+  readonly containerId: string;
   readonly created: boolean;
 }
 
@@ -90,8 +92,13 @@ async function removeIdleObsoleteContainer(
   container: RunningContainer,
   expectedHash: string,
 ): Promise<RunningContainer | null> {
-  if (container.hash === expectedHash || container.state !== "running")
+  if (
+    container.hash === expectedHash ||
+    container.state !== "running" ||
+    (service.capabilities.kind === "vm" && !container.hash)
+  ) {
     return container;
+  }
   const logger = getLogger();
   if (!(await isContainerIdle(service, container.id))) {
     logger.debug(
@@ -100,7 +107,11 @@ async function removeIdleObsoleteContainer(
     return container;
   }
   try {
-    await service.instances.remove(container.id, { force: true });
+    if (service.capabilities.kind === "vm") {
+      await service.instances.stopAndRemove(container.id);
+    } else {
+      await service.instances.remove(container.id, { force: true });
+    }
     logger.debug(`Removed idle obsolete container: ${container.name}`);
     return null;
   } catch (error) {
@@ -146,21 +157,29 @@ function withContainerIdentity(
   };
 }
 
+function identity(
+  spec: SandboxInstanceSpec,
+  id: string,
+  containerName: string,
+) {
+  return { containerId: spec.vm ? id : containerName, containerName };
+}
+
 export async function createFreshContainer(
   service: SandboxRuntime,
   slug: string,
   spec: SandboxInstanceSpec,
-): Promise<string> {
+): Promise<FindOrCreateContainerResult> {
   const running = await queryRetainedContainers(service, slug);
   const containerName = pickContainerName(
     slug,
     new Set(running.map((entry) => entry.name)),
   );
   getLogger().debug(`Creating fresh container: ${containerName}`);
-  await service.instances.startDetached(
+  const started = await service.instances.startDetached(
     withContainerIdentity(spec, containerName),
   );
-  return containerName;
+  return { ...identity(spec, started.id, containerName), created: true };
 }
 
 async function waitForContainerStart(
@@ -184,6 +203,74 @@ async function waitForContainerStart(
   );
 }
 
+function comparableVm(vm: SandboxInstanceSpec["vm"]) {
+  if (!vm) return undefined;
+  return {
+    ...vm,
+    engines: { ...vm.engines, kinds: [...vm.engines.kinds].sort() },
+    hostEndpoints: vm.hostEndpoints.map(({ guestPort }) => guestPort),
+  };
+}
+
+async function verifyVm(
+  service: SandboxRuntime,
+  matching: RunningContainer,
+  spec: SandboxInstanceSpec,
+  hash: string,
+) {
+  const active = await service.instances.inspect(matching.id);
+  if (!active) return false;
+  if (
+    active.id !== matching.id ||
+    active.name !== matching.name ||
+    active.state !== "running" ||
+    !isDeepStrictEqual(active.labels, {
+      ...spec.labels,
+      [SANDBOX_HASH_LABEL]: hash,
+    }) ||
+    !isDeepStrictEqual(active.mounts, spec.mounts) ||
+    !isDeepStrictEqual(active.ports, spec.ports) ||
+    !isDeepStrictEqual(active.image, spec.image) ||
+    !isDeepStrictEqual(comparableVm(active.vm), comparableVm(spec.vm))
+  ) {
+    throw new Error(
+      `Cannot verify approved Microsandbox workspace: ${matching.name}.`,
+    );
+  }
+  return true;
+}
+
+async function reuseMatching(
+  service: SandboxRuntime,
+  matching: RunningContainer,
+  spec: SandboxInstanceSpec,
+  hash: string,
+  retryDeadline: number,
+): Promise<FindOrCreateContainerResult | undefined> {
+  const clock = getClock();
+  if (
+    matching.state === "created" &&
+    !(await waitForContainerStart(service, matching.id))
+  ) {
+    return;
+  }
+
+  if (spec.vm && !(await verifyVm(service, matching, spec, hash))) {
+    if (clock.now() >= retryDeadline) {
+      throw new Error("Microsandbox workspace disappeared during inspection.");
+    }
+    await clock.sleep(NAME_CONFLICT_RETRY_DELAY_MS);
+    return;
+  }
+  getLogger().debug(
+    `Reusing existing container: ${matching.name} (hash=${hash})`,
+  );
+  return {
+    ...identity(spec, matching.id, matching.name),
+    created: !spec.vm && matching.state === "created",
+  };
+}
+
 export async function findOrCreateContainer(
   service: SandboxRuntime,
   slug: string,
@@ -203,33 +290,33 @@ export async function findOrCreateContainer(
     const matching = running.find(
       (container) =>
         container.hash === hash &&
-        (container.state === "running" || container.state === "created"),
+        ["running", "created"].includes(container.state),
     );
     if (matching) {
-      if (
-        matching.state === "created" &&
-        !(await waitForContainerStart(service, matching.id))
-      )
-        continue;
-      logger.debug(
-        `Reusing existing container: ${matching.name} (hash=${hash})`,
+      const result = await reuseMatching(
+        service,
+        matching,
+        spec,
+        hash,
+        retryDeadline,
       );
-      return {
-        containerName: matching.name,
-        created: matching.state === "created",
-      };
+      if (result) return result;
+      continue;
     }
     const containerName = pickContainerName(
       slug,
       new Set(running.map((entry) => entry.name)),
     );
     try {
-      await service.instances.startDetached(
+      const started = await service.instances.startDetached(
         withContainerIdentity(spec, containerName, {
           [SANDBOX_HASH_LABEL]: hash,
         }),
       );
-      return { containerName, created: true };
+      return {
+        ...identity(spec, started.id, containerName),
+        created: true,
+      };
     } catch (error) {
       if (!(error instanceof SandboxInstanceNameConflictError)) throw error;
       if (clock.now() >= retryDeadline) {

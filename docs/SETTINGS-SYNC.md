@@ -14,6 +14,15 @@ settings = [
 
 See [configuration paths](CONFIGURATION.md#paths) to locate the source directory.
 
+## Customize the shell
+
+Edit these files on the host, then start a new session:
+
+- `{config}/settings/.zshrc.local`: interactive aliases, prompts and keybindings.
+- `{config}/settings/.profile.local`: setup for interactive and non-interactive commands.
+
+For variables that need no shell code, use [`env`](CONFIGURATION.md#session-environment).
+
 ## Mount mode
 
 Strings and `mode = "mount"` create read-write mounts.

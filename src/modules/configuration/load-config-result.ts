@@ -4,6 +4,7 @@ import type { Config } from "./config.js";
 
 export interface LoadConfigResult {
   config: Config;
+  readonly projectTrustHash: string | null;
   projectRoot: string;
   repositoryRoots: RepositoryRoots;
   runtimeResolution: RuntimeResolutionRequest;

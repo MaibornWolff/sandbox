@@ -4,10 +4,19 @@
 
 ### Added
 
+- Run [sandbox exec --session](docs/SESSIONS.md#run-a-command-in-an-existing-sandbox) to stream a command through an existing container or VM without starting a session.
+  To connect the [Herdr App](docs/guides/herdr-app-integration.md) sidebar to Microsandbox, update `sandbox-peers.js` on the host.
 - Install Sandbox with `brew install maibornwolff/tap/sandbox` on macOS and Linux with glibc, on x86-64 or ARM64.
+- Run workspaces in a local VM with the opt-in [Microsandbox runtime](docs/MICROSANDBOX.md).
+  The host enforces network rules, and Docker and Podman can run together in the VM.
+  Homebrew and standalone installations download and verify the VM provider on first use.
+- [Select Docker, Podman or the Linux `msb` CLI](docs/LAYERED-IMAGES.md#install-guest-tools) in `sandbox init`.
+  For an existing setup, [ask `sandbox assist` to configure rootless Docker or Podman inside the VM](docs/MICROSANDBOX.md#select-guest-engines).
 
 ### Fixed
 
+- Sandbox rejects malformed `allow_network` ports such as `443/udp` instead of silently using the leading number.
+- `sandbox clean --data` now explains which data it deletes and whether it stops running sessions.
 - The [Herdr App integration wrapper](docs/guides/herdr-app-integration.md#4-rebuild-your-user-image) keeps Sandbox proxy settings for subagents on `hc` 0.1.23 and later.
   If you copied the wrapper before this fix, replace your copy, rebuild your user image, and start a new Sandbox session.
 

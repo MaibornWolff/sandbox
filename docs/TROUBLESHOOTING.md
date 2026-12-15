@@ -39,7 +39,8 @@ For `gh` and `glab`, explicitly share credentials or log in and persist them ins
 
 ## A request is blocked
 
-Follow [network diagnostics](NETWORK-FIREWALL.md#find-a-blocked-request).
+For a VM, use [Microsandbox network checks](NETWORK-FIREWALL.md#microsandbox-network-access) instead of proxy logs.
+For other runtimes, follow [network diagnostics](NETWORK-FIREWALL.md#find-a-blocked-request).
 Check download and redirect domains.
 For [Java](https://docs.oracle.com/en/java/) or [Gradle](https://docs.gradle.org/current/userguide/userguide.html) failures, inspect the logs even though Sandbox sets Java proxy options.
 A protocol that cannot use proxy tunneling can fail even with an allowed domain.

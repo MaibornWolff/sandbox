@@ -3,14 +3,12 @@ import { HostCommandRuleSchema } from "#modules/host-command-escape/index.js";
 import {
   APPLE_CONTAINER_DNS_MODES,
   DEFAULT_CONTAINER_RUNTIME_OPTIONS,
-} from "#platform/container-runtime/index.js";
-import {
-  CLIPBOARD_MODES,
-  type Config,
   RUNTIME_IDS,
   type RuntimeId,
-} from "./config.js";
+} from "#platform/container-runtime/index.js";
+import { CLIPBOARD_MODES, type Config } from "./config.js";
 import { hookConfigSchema } from "./hook-config-schema.js";
+import { microsandboxSchema } from "./microsandbox-options.js";
 
 export type MergeStrategy = "accumulate" | "override";
 type DefaultDecision = "runtime" | "value" | "optional";
@@ -66,7 +64,7 @@ export const CONFIG_FIELD_CATALOG = {
   runtime: defineField({
     configKey: "runtime",
     schema: z.enum(RUNTIME_IDS).optional(),
-    type: '"docker" | "podman" | "apple-container"',
+    type: RUNTIME_IDS.map((id) => JSON.stringify(id)).join(" | "),
     description: "Container runtime to use.",
     mergeStrategy: "override",
     defaultDecision: "runtime",
@@ -76,6 +74,7 @@ export const CONFIG_FIELD_CATALOG = {
     configKey: "runtimes",
     schema: z
       .strictObject({
+        microsandbox: microsandboxSchema.optional(),
         "apple-container": z
           .strictObject({
             dns: z.enum(APPLE_CONTAINER_DNS_MODES).optional(),
@@ -83,13 +82,16 @@ export const CONFIG_FIELD_CATALOG = {
           .optional(),
       })
       .optional(),
-    type: '{ "apple-container" = { dns = "default" | "host" | "host-ipv6" } }',
+    type: "table with apple-container or microsandbox options",
     description:
-      "Runtime-specific options. Apple DNS can use the runtime default, primary host DNS, or the host IPv6 bridge proxy.",
+      "Apple DNS can use the runtime default, primary host DNS, or the host IPv6 bridge proxy. Select Microsandbox in user config. Projects can tighten its limits but cannot grant privileges or change builders.",
     mergeStrategy: "override",
     defaultDecision: "value",
     defaultValue: DEFAULT_CONTAINER_RUNTIME_OPTIONS,
-    examples: ['[runtimes.apple-container]\ndns = "host-ipv6"'],
+    examples: [
+      '[runtimes.apple-container]\ndns = "host-ipv6"',
+      '[runtimes.microsandbox]\nbuilder = "auto"\nnet_strict = true',
+    ],
   }),
   readonly: defineField({
     configKey: "readonly",
@@ -273,11 +275,7 @@ export const CONFIG_FIELD_CATALOG = {
 export function createCatalogDefaults(runtime: RuntimeId): Config {
   return {
     runtime,
-    runtimes: {
-      "apple-container": {
-        dns: DEFAULT_CONTAINER_RUNTIME_OPTIONS["apple-container"].dns,
-      },
-    },
+    runtimes: structuredClone(DEFAULT_CONTAINER_RUNTIME_OPTIONS),
     mounts: [...(CONFIG_FIELD_CATALOG.mounts.defaultValue ?? [])],
     env: [...(CONFIG_FIELD_CATALOG.env.defaultValue ?? [])],
     session: {

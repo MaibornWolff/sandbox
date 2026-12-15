@@ -1,3 +1,6 @@
+export const HOST_LOGS_UNAVAILABLE =
+  "Network request logs are unavailable with host enforcement. Edit allow_network in config.toml for the next VM. Running VMs keep their current policy.";
+
 export type NetworkConnectionStatus = "ALLOWED" | "BLOCKED";
 
 export interface NetworkDiagnostic {

@@ -68,7 +68,7 @@ It does not perform a global runtime image prune.
 - `sandbox clean --all` includes running containers and interrupts active work.
 - `sandbox clean --data` also deletes current-project bind data, the shared cache volume, and configured named volumes.
   This can remove project logins and history, plus shared data used by other projects.
-  Global bind-persisted data is retained.
+  Global bind-persisted data and [persistent Microsandbox engine disks](PERSISTENCE.md#microsandbox-engine-data) are retained.
 
 Read the prompt before confirming.
 Back up data you need before using `--data`.

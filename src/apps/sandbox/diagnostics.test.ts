@@ -14,6 +14,29 @@ describe("sandbox doctor", () => {
     expect(result.stdout).toContain("All checks passed!");
   });
 
+  test("diagnoses explicit Microsandbox without suggesting a different runtime", async () => {
+    await using app = await setupSandboxAppTest({
+      runtimeBoundary: "process",
+      variables: { MSB_PATH: "/unexpected/msb" },
+    });
+    app.global.writeConfig(
+      'runtime = "microsandbox"\n[runtimes.microsandbox]\nnet_strict = true\n',
+    );
+    app.global.writeDockerfile(
+      "FROM sandbox-base:latest\nRUN sandbox-install-engines podman docker\n",
+    );
+    const result = await app.cli.run("doctor");
+    expect(result.stdout).toContain("Unset MSB_PATH");
+    expect(result.stdout).toContain("DNS rebinding protection: disabled");
+    expect(result.stdout).toContain(
+      "Host network enforcement: strict (TLS inspection)",
+    );
+    expect(result.stdout).toContain(
+      "Container engines: rootless docker, rootless podman",
+    );
+    expect(result.stdout).not.toContain("Install Docker");
+  });
+
   test("reports Apple container and its per-container memory scope", async () => {
     await using app = await setupSandboxAppTest({ runtime: "apple-container" });
     app.runtime.system.givenVersion("container CLI version 1.4.1");

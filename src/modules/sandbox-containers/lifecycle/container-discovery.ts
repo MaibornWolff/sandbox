@@ -23,15 +23,21 @@ interface FindContainersOptions {
   readonly projectSlug?: string;
 }
 
+function listFilter(status: ContainerStatus, vm: boolean) {
+  if (status === "all") return { all: true };
+  if (status === "exited" && vm)
+    return { all: true, states: ["exited", "dead"] } as const;
+  return { all: false, states: [status] };
+}
+
 export async function findSandboxContainers(
   service: SandboxRuntime,
   options: FindContainersOptions = {},
 ): Promise<SandboxContainer[]> {
   const { status = "all", projectSlug } = options;
   const entries = await service.instances.list({
-    all: status === "all",
+    ...listFilter(status, service.capabilities.kind === "vm"),
     labels: { [SANDBOX_PROJECT_LABEL]: projectSlug ?? null },
-    ...(status === "all" ? {} : { states: [status] }),
   });
   return entries.map((entry) => ({
     id: entry.id,

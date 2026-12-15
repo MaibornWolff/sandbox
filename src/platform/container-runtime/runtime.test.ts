@@ -6,18 +6,17 @@ import {
   createStatefulRuntimeCommandExecutor,
   type StatefulRuntimeCommandExecutor,
 } from "./__test__/index.js";
-import { DockerService } from "./docker/service.js";
 import type { RuntimeExecutor } from "./executor.js";
 import { probeRuntimes, resolveRuntime } from "./runtime.js";
 import { DEFAULT_CONTAINER_RUNTIME_OPTIONS } from "./runtime-options.js";
 import { createProductionRuntimeProvider } from "./runtime-provider.js";
-import type { Runtime } from "./runtime-types.js";
+import type { RuntimeId } from "./runtime-types.js";
 
 async function resolveRuntimeInScope(
-  configRuntime: string | undefined,
+  configRuntime: RuntimeId | undefined,
   exec: RuntimeExecutor,
   options: Parameters<typeof runWithTestLogger>[1] = {},
-): Promise<Runtime> {
+): Promise<RuntimeId> {
   const selection = await runWithTestLogger(
     () =>
       resolveRuntime(configRuntime, exec, DEFAULT_CONTAINER_RUNTIME_OPTIONS),
@@ -124,6 +123,60 @@ describe("resolveRuntime", () => {
     expect(commands.events()).toEqual([]);
   });
 
+  test.each(["docker", "podman", "apple-container"] as const)(
+    "rejects VM policies on %s before running commands",
+    async (id) => {
+      const commands = createStatefulRuntimeCommandExecutor();
+      await runWithTestLogger(async () => {
+        const { runtime } = await resolveRuntime(
+          id,
+          commands.executor,
+          DEFAULT_CONTAINER_RUNTIME_OPTIONS,
+        );
+        const spec = {
+          name: "restricted",
+          image: { reference: "test", digest: "sha256:test" },
+          labels: {},
+          environment: {},
+          mounts: [],
+          ports: [],
+          init: true,
+          removeOnExit: true,
+          resources: {},
+          security: { capabilities: [], nestedContainerRuntime: false },
+          vm: {
+            network: { mode: "dns-sni", dnsRebindProtection: false, allow: [] },
+            cpus: 1,
+            memoryBytes: 1024 ** 3,
+            rootDiskBytes: 1024 ** 3,
+            guestRoot: false,
+            nestedVirtualization: false,
+            engines: { kinds: [], diskBytes: 0, persistent: false },
+            hostEndpoints: [],
+          },
+        } as const;
+        await expect(runtime.instances.startDetached(spec)).rejects.toThrow(
+          "cannot enforce",
+        );
+        await expect(
+          runtime.instances.runAttached(spec, {
+            attachStdin: false,
+            allocateTerminal: false,
+          }),
+        ).rejects.toThrow("cannot enforce");
+        expect(commands.events()).toEqual([]);
+      });
+    },
+  );
+
+  test("selects Microsandbox without probing a builder or loading native assets", async () => {
+    const commands = createStatefulRuntimeCommandExecutor();
+    await expect(
+      resolveRuntimeInScope("microsandbox", commands.executor),
+    ).resolves.toBe("microsandbox");
+    expect(commands.events()).toEqual([]);
+  });
+
   test("selects the first running runtime in order", async () => {
     const commands = createStatefulRuntimeCommandExecutor();
     givenDocker(commands, "running");
@@ -221,7 +274,7 @@ describe("resolveRuntime", () => {
       return resolved;
     });
 
-    expect(selection.runtime).toBeInstanceOf(DockerService);
+    expect(selection.runtime.runtime).toBe("docker");
     expect(requests.map(({ args }) => args)).toEqual([
       "--version",
       DOCKER_INFO.join(" "),
@@ -383,8 +436,7 @@ describe("production runtime provider", () => {
       createProductionRuntimeProvider(processes.manager).resolve(),
     );
 
-    expect(services.runtime).toBeInstanceOf(DockerService);
-    expect(Object.is(services.imageBuilder, services.runtime)).toBe(true);
+    expect(services.imageBuilder).not.toBe(services.runtime);
     expect(services.runtime.runtime).toBe("docker");
     expect(services.imageOwnershipKey).toBe("docker");
     expect(

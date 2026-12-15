@@ -1,4 +1,5 @@
 import chalk from "chalk";
+import { runtimeCapabilities } from "#platform/container-runtime/index.js";
 import {
   selectCheckbox,
   writeStandardOutput,
@@ -103,12 +104,19 @@ export async function initializeUser(
     displaySeparator();
   }
   const runtime = runtimeSelection === "auto" ? undefined : runtimeSelection;
-  const { toolIds: restoredIds, hasToolComment } =
-    detectExistingTools(definitions);
+  const {
+    toolIds: restoredIds,
+    hasToolComment,
+    hasDockerfile,
+  } = detectExistingTools(definitions);
   const userRegistry = TOOL_REGISTRY.filter((tool) => !tool.projectOnly);
   const initialIds = hasToolComment
     ? restoredIds
     : await getNewUserSelections(userRegistry);
+
+  if (runtime && runtimeCapabilities(runtime).kind === "vm" && !hasDockerfile) {
+    initialIds.push("docker");
+  }
 
   const selectedAgentIds = await selectInitialAgents(initialIds, userRegistry);
   displaySeparator();

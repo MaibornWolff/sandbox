@@ -21,8 +21,11 @@ beforeAll(async () => {
     process.env.SANDBOX_RUNTIME_ROOT ?? (await getRepoRootPath(process.cwd()));
   const builtPackage = path.join(repoRoot, "dist/runtime");
   const native = process.env.SANDBOX_TEST_NATIVE === "1";
-  await cp(native ? repoRoot : builtPackage, installation, { recursive: true });
-  if (!native) {
+  const copyHost = native || process.env.SANDBOX_TEST_VM_ROOT !== undefined;
+  await cp(copyHost ? repoRoot : builtPackage, installation, {
+    recursive: true,
+  });
+  if (!copyHost) {
     await cp(builtPackage, path.join(installation, "dist/runtime"), {
       recursive: true,
     });

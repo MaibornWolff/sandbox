@@ -66,6 +66,12 @@ export interface WebSocketServer extends AsyncDisposable {
 
 /** @lintignore Public WebSocket server options. */
 export interface StartWebSocketServerOptions {
+  readonly socketPath?: string;
+  readonly tunnel?: {
+    readonly path: string;
+    readonly port: number;
+    authorize(headers: WebSocketUpgradeMetadata["headers"]): boolean;
+  };
   readonly host: string;
   readonly port: number;
   readonly maxConnections?: number;

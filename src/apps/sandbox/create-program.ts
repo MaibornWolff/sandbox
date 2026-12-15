@@ -1,5 +1,9 @@
 import { Command } from "commander";
-import { runCommand, runShell } from "#modules/sandbox-containers/index.js";
+import {
+  execInSession,
+  runCommand,
+  runShell,
+} from "#modules/sandbox-containers/index.js";
 import {
   getVersion,
   warnIfUpdateAvailable,
@@ -72,6 +76,22 @@ Note:
       }
       if (!mergedOptions.silent) warnIfUpdateAvailable();
       await runCommand(command, mergedOptions);
+    });
+
+  program
+    .command("exec")
+    .description(
+      "Run a command in an existing sandbox without a TTY or a new session",
+    )
+    .requiredOption(
+      "--session <id>",
+      "Running session ID or unique prefix (at least 6 characters)",
+    )
+    .argument("<command...>", "Command and arguments after --")
+    .action(async (command: string[], options: { session: string }) => {
+      requireHost("exec");
+      getLogger().setSilent(true);
+      await execInSession(options.session, command);
     });
 
   registerEscapeCommand(program);

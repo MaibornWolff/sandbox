@@ -89,7 +89,7 @@ describe("container settings lifecycle", () => {
     const result = await sb.run(
       "sh",
       "-c",
-      `nc -z 127.0.0.1 ${IDE_PORT} && mkdir -p ~/.phase11 && printf synced > ~/.phase11/generated.txt`,
+      'nc -z 127.0.0.1 "$CLAUDE_CODE_SSE_PORT" && mkdir -p ~/.phase11 && printf synced > ~/.phase11/generated.txt',
     );
 
     assertSandboxSuccess(result);

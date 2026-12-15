@@ -66,6 +66,7 @@ export async function waitForSourceCI({
       jobs: [
         "Check",
         "Dependency security",
+        "End-to-end tests (microsandbox)",
         "End-to-end tests (docker)",
         "End-to-end tests (podman)",
         "Merge gate",

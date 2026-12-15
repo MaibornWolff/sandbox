@@ -8,7 +8,7 @@ import {
   provideTerminal,
 } from "#platform/terminal/index.js";
 import { createStatefulRuntimeCommandExecutor } from "./__test__/index.js";
-import { DockerService } from "./docker/service.js";
+import { createDockerService } from "./docker/service.js";
 import { runInteractiveContainerRuntimeProcess } from "./interactive-process.js";
 
 function createTerminal() {
@@ -98,7 +98,7 @@ describe("interactive container runtime process", () => {
       },
       "",
     );
-    const runtime = new DockerService(commands.executor);
+    const runtime = createDockerService(commands.executor);
     const execution = runWithDependencies(
       [
         provideProcessManager(processes.manager),

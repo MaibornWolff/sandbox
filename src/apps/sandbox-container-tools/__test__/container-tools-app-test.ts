@@ -242,7 +242,7 @@ export async function setupContainerToolsAppTest(
 
   function run(...args: string[]): Promise<CliResult> {
     if (disposed) throw new Error("The container-tools harness is disposed.");
-    if (args[0] === "entrypoint") {
+    if (args[0] === "entrypoint" || args[0] === "microsandbox-entrypoint") {
       const apply = processes.expectStart({
         match: { command: SETTINGS_COMMAND, args: SETTINGS_APPLY_ARGS },
       });

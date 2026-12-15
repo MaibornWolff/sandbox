@@ -4,8 +4,14 @@ import {
   createTempProject,
   writeProjectFile,
 } from "./utils/project.js";
-import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
+import { getE2eRuntime } from "./utils/runtime.js";
+import {
+  assertSandboxSuccess,
+  createSandbox,
+  type SandboxInstance,
+} from "./utils/sandbox.js";
 
+const vm = getE2eRuntime() === "microsandbox";
 let projectDir: string;
 let sb: SandboxInstance;
 
@@ -25,6 +31,9 @@ beforeAll(async () => {
     "FROM sandbox-base:latest\nENV SANDBOX_IDLE_TIMEOUT_SECONDS=30\n",
   );
   sb = createSandbox({ cwd: projectDir, timeoutSeconds: 60 });
+  if (vm) {
+    assertSandboxSuccess(await sb.build());
+  }
 });
 
 afterAll(async () => {
@@ -63,26 +72,29 @@ describe("network enforcement", () => {
 });
 
 describe("DNS firewall", () => {
-  test("runs dnsmasq processes as their dedicated user", async () => {
-    const { stdout, exitCode } = await sb.run(
-      "ps",
-      "-o",
-      "pid=,ppid=,stat=,user=,args=",
-      "-C",
-      "dnsmasq",
-    );
-    expect(exitCode).toBe(0);
-    const processes = stdout.trim().split("\n");
-    const expectedDnsmasqProcess = /^\s*\d+\s+\d+\s+\S+\s+dnsmasq\s+/;
-    if (
-      processes.length === 0 ||
-      !processes.every((process) => expectedDnsmasqProcess.test(process))
-    ) {
-      throw new Error(
-        `Expected at least one dnsmasq process and every process owned by dnsmasq. Complete ps stdout:\n${stdout}`,
+  test.skipIf(vm)(
+    "runs dnsmasq processes as their dedicated user",
+    async () => {
+      const { stdout, exitCode } = await sb.run(
+        "ps",
+        "-o",
+        "pid=,ppid=,stat=,user=,args=",
+        "-C",
+        "dnsmasq",
       );
-    }
-  });
+      expect(exitCode).toBe(0);
+      const processes = stdout.trim().split("\n");
+      const expectedDnsmasqProcess = /^\s*\d+\s+\d+\s+\S+\s+dnsmasq\s+/;
+      if (
+        processes.length === 0 ||
+        !processes.every((process) => expectedDnsmasqProcess.test(process))
+      ) {
+        throw new Error(
+          `Expected at least one dnsmasq process and every process owned by dnsmasq. Complete ps stdout:\n${stdout}`,
+        );
+      }
+    },
+  );
 
   test("allowed domain resolves via DNS", async () => {
     const { stdout, exitCode } = await sb.run("nslookup", "registry.npmjs.org");
@@ -125,10 +137,26 @@ describe("network diagnostics", () => {
       routeInterface ?? "missing default route",
     );
     expect(sockets.exitCode).toBe(0);
-    expect(sockets.stdout).toContain("127.0.0.1:8888");
+    if (vm) {
+      expect(sockets.stdout).not.toContain("127.0.0.1:8888");
+    } else {
+      expect(sockets.stdout).toContain("127.0.0.1:8888");
+    }
   }, 60_000);
 
   test("reports a blocked request observed by the real network stack", async () => {
+    if (vm) {
+      const denied = await sb.run(
+        "curl",
+        "-sS",
+        "--max-time",
+        "10",
+        "http://1.1.1.1/",
+      );
+      assertSandboxSuccess(denied);
+      expect(denied.stdout).toContain("network_policy_denied");
+      return;
+    }
     const denied = await sb.run(
       "curl",
       "-sS",
@@ -153,7 +181,7 @@ describe("network diagnostics", () => {
   }, 60_000);
 });
 
-describe("proxy resilience", () => {
+describe.skipIf(vm)("proxy resilience", () => {
   test("keeps serving after a client half-closes an HTTP proxy request", async () => {
     // Browsers half-close plain HTTP proxy connections when they stop. One
     // half-close must not stop the proxy, because a proxy exit ends every session.

@@ -22,6 +22,7 @@ import {
   startInteractiveContainerRuntimeProcess,
 } from "../interactive-process.js";
 import { followContainerLogs } from "../log-stream.js";
+import { assertContainerSpec } from "../sandbox-adapter.js";
 import {
   SandboxInstanceNameConflictError,
   type SandboxInstanceReference,
@@ -351,6 +352,7 @@ export function createAppleContainerOperations(options: {
       return await runCreatedAttached(id, session, resources);
     },
     async startSandboxDetached(spec) {
+      assertContainerSpec(spec);
       await using network = await networking.prepareRun();
       const id = await createValidated(spec, network, false);
       try {
@@ -362,6 +364,7 @@ export function createAppleContainerOperations(options: {
       return { id };
     },
     async runSandboxAttached(spec, session) {
+      assertContainerSpec(spec);
       await using resources = new AsyncDisposableStack();
       const network = resources.use(await networking.prepareRun());
       const id = await createValidated(spec, network, session.allocateTerminal);

@@ -6,8 +6,14 @@ import {
   createTempProject,
   writeProjectFile,
 } from "./utils/project.js";
-import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
+import { getE2eRuntime } from "./utils/runtime.js";
+import {
+  assertSandboxSuccess,
+  createSandbox,
+  type SandboxInstance,
+} from "./utils/sandbox.js";
 
+const vm = getE2eRuntime() === "microsandbox";
 let projectDir: string;
 let sb: SandboxInstance;
 let hostServer: Server;
@@ -15,6 +21,17 @@ let hostPort: number;
 let hostName: string;
 
 beforeAll(async () => {
+  projectDir = await createTempProject("wildcard-network-ports");
+  if (vm) {
+    await writeProjectFile(
+      projectDir,
+      ".sandbox/config.toml",
+      'allow_network = ["example.org:*", "example.net:443"]\n',
+    );
+    sb = createSandbox({ cwd: projectDir });
+    assertSandboxSuccess(await sb.build());
+    return;
+  }
   hostName = getE2eHostName();
   hostServer = createServer((_request, response) => {
     response.writeHead(200, { "content-type": "text/plain" });
@@ -30,7 +47,6 @@ beforeAll(async () => {
   }
   hostPort = address.port;
 
-  projectDir = await createTempProject("wildcard-network-ports");
   await writeProjectFile(
     projectDir,
     ".sandbox/config.toml",
@@ -50,6 +66,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await cleanupProject(projectDir, sb);
+  if (!hostServer) return;
   await new Promise<void>((resolve, reject) => {
     hostServer.close((error) => (error ? reject(error) : resolve()));
   });
@@ -57,6 +74,27 @@ afterAll(async () => {
 
 describe("wildcard network port enforcement", () => {
   test("allows all ports only for the configured host", async () => {
+    if (vm) {
+      const allowed = await sb.run(
+        "curl",
+        "-fsS",
+        "--max-time",
+        "15",
+        "http://example.org/",
+      );
+      assertSandboxSuccess(allowed);
+      expect(allowed.stdout).toContain("Example Domain");
+      const blocked = await sb.run(
+        "curl",
+        "-sS",
+        "--max-time",
+        "15",
+        "http://example.net/",
+      );
+      assertSandboxSuccess(blocked);
+      expect(blocked.stdout).toContain("network_policy_denied");
+      return;
+    }
     const allowed = await sb.run(
       "curl",
       "-sS",

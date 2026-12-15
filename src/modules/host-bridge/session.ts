@@ -37,11 +37,20 @@ export interface HostBridgeSession extends AsyncDisposable {
   readonly signal: AbortSignal;
 }
 
+interface SessionOptions {
+  readonly containerHostName: string;
+  readonly capabilities: readonly HostBridgeCapability[];
+  readonly vm?: {
+    readonly socketPath: string;
+    readonly idePort?: number;
+    openRelay(
+      environment: Readonly<Record<string, string>>,
+    ): Promise<{ port: number; idePort?: number }>;
+  };
+}
+
 export interface HostBridgeService {
-  startSession(options: {
-    readonly containerHostName: string;
-    readonly capabilities: readonly HostBridgeCapability[];
-  }): Promise<HostBridgeSession>;
+  startSession(options: SessionOptions): Promise<HostBridgeSession>;
 }
 
 function tokenMatches(
@@ -132,10 +141,7 @@ async function acceptConnections(options: {
 
 async function startSession(
   webSockets: WebSocketService,
-  options: {
-    readonly containerHostName: string;
-    readonly capabilities: readonly HostBridgeCapability[];
-  },
+  options: SessionOptions,
 ): Promise<HostBridgeSession> {
   const capabilities = capabilityMap(options.capabilities);
   const logger = getLogger();
@@ -143,8 +149,25 @@ async function startSession(
   const token = randomBytes(32).toString("base64url");
   const expectedToken = createHash("sha256").update(token).digest();
   const tasks = new Set<Promise<void>>();
+  const vm = options.vm;
+  const ideToken = vm?.idePort
+    ? randomBytes(32).toString("base64url")
+    : undefined;
+  const ideDigest = ideToken && createHash("sha256").update(ideToken).digest();
   const server = await webSockets.startServer({
-    host: "0.0.0.0",
+    host: vm ? "127.0.0.1" : "0.0.0.0",
+    ...(vm ? { socketPath: vm.socketPath } : {}),
+    ...(vm?.idePort && ideDigest
+      ? {
+          tunnel: {
+            path: "/ide",
+            port: vm.idePort,
+            authorize: (headers) =>
+              !controller.signal.aborted &&
+              tokenMatches(headers.authorization, ideDigest),
+          },
+        }
+      : {}),
     port: 0,
     maxConnections: HOST_BRIDGE_MAX_CONNECTIONS,
     protocol: HOST_BRIDGE_PROTOCOL,
@@ -158,19 +181,36 @@ async function startSession(
         signal: controller.signal,
       }),
   });
+  const relay = await vm
+    ?.openRelay({
+      [HOST_BRIDGE_CERTIFICATE_VARIABLE]: server.certificate,
+      ...(ideToken ? { SANDBOX_IDE_TOKEN: ideToken } : {}),
+    })
+    .catch(async (error: unknown) => {
+      controller.abort();
+      await server[Symbol.asyncDispose]();
+      throw error;
+    });
   const accepting = acceptConnections({
     server,
     capabilities,
     signal: controller.signal,
     tasks,
   });
-  logger.debug(`Started encrypted host bridge on port ${server.endpoint.port}`);
-  const endpoint = `wss://${options.containerHostName}:${server.endpoint.port}${HOST_BRIDGE_SESSION_PATH}`;
+  logger.debug(
+    relay
+      ? "Started encrypted VSock host bridge"
+      : `Started encrypted host bridge on port ${server.endpoint.port}`,
+  );
+  const endpoint = `wss://${options.containerHostName}:${relay?.port ?? server.endpoint.port}${HOST_BRIDGE_SESSION_PATH}`;
   let disposal: Promise<void> | undefined;
   return {
     signal: controller.signal,
     endpoint,
     clientEnvironment: Object.freeze({
+      ...(relay?.idePort
+        ? { CLAUDE_CODE_SSE_PORT: String(relay.idePort) }
+        : {}),
       [HOST_BRIDGE_ENDPOINT_VARIABLE]: endpoint,
       [HOST_BRIDGE_TOKEN_VARIABLE]: token,
       [HOST_BRIDGE_CERTIFICATE_VARIABLE]: server.certificate,

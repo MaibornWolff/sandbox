@@ -1,8 +1,10 @@
 import chalk from "chalk";
-import type { RuntimeId } from "#modules/configuration/index.js";
+import type { RuntimeId } from "#platform/container-runtime/index.js";
 import {
   getRuntimeProvider,
   type RuntimeProbe,
+  runtimeCapabilities,
+  VM_RUNTIMES,
 } from "#platform/container-runtime/index.js";
 import { selectOne, writeStandardOutput } from "#platform/terminal/index.js";
 
@@ -39,6 +41,8 @@ function preselect(
   probes: readonly RuntimeProbe[],
   configured: RuntimeId | undefined,
 ): RuntimeSelection {
+  if (configured && runtimeCapabilities(configured).kind === "vm")
+    return configured;
   const configuredProbe = probes.find((probe) => probe.runtime === configured);
   if (configuredProbe && configuredProbe.status !== "not-installed") {
     return configuredProbe.runtime;
@@ -71,6 +75,11 @@ export async function selectRuntime(
         name: `${AUTO_DETECT_LABEL.padEnd(NAME_WIDTH)} ${chalk.dim("Use the first running runtime at each start")}`,
         short: AUTO_DETECT_LABEL,
       },
+      ...VM_RUNTIMES.map((value) => ({
+        value,
+        name: `${value.padEnd(NAME_WIDTH)} ${chalk.dim("Local VM (opt-in)")}`,
+        short: value,
+      })),
     ],
     default: preselect(probes, configured),
     loop: false,

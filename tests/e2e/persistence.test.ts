@@ -4,6 +4,7 @@ import {
   createTempProject,
   writeProjectFile,
 } from "./utils/project.js";
+import { getE2eRuntime } from "./utils/runtime.js";
 import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
 
 let projectDir: string;
@@ -18,7 +19,10 @@ beforeAll(async () => {
   );
   sb = createSandbox({
     cwd: projectDir,
-    env: { XDG_DATA_HOME: `${projectDir}/data` },
+    env:
+      getE2eRuntime() === "microsandbox"
+        ? undefined
+        : { XDG_DATA_HOME: `${projectDir}/data` },
   });
 });
 

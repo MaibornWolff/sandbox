@@ -383,11 +383,12 @@ function instances(exec: RuntimeExecutor): SandboxInstanceOperations {
           (s) => signal(guest.id, s),
           failure.reject,
         );
-        await using _logs = follow(Promise.resolve(guest), {
+        await using logs = follow(Promise.resolve(guest), {
           onOutput: (b) => terminal.stderr.write(b),
           onError: (b) => terminal.stderr.write(b),
         });
         await Promise.race([guest.waitUntilStopped(), failure.promise]);
+        await logs.completion;
         const value =
           getPathType(file) === "file" ? readTextFile(file).trim() : "";
         const exitCode = Number(value);

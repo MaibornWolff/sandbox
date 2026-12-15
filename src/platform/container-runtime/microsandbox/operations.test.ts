@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { LocalContext } from "microsandbox";
 import { runWithTestLogger } from "#test/host-test-scope.js";
 import { cleanupTestDir, createTestDir } from "#test/utils.js";
 import type {
@@ -10,6 +11,7 @@ import type {
 import { checkCapacity } from "./capacity.js";
 import { linuxSignal, logCommand } from "./execution.js";
 import {
+  createBuilder,
   initArgs,
   type Launch,
   loadLaunch,
@@ -295,6 +297,12 @@ describe("active inspection", () => {
     status: undefined,
     env: {},
   };
+  test("disables periodic metrics sampling in the VM configuration", async () => {
+    const config = await runWithTestLogger(() =>
+      createBuilder(new LocalContext(), plan, {}).build(),
+    );
+    expect(config.runtime).toMatchObject({ disableMetricsSample: true });
+  });
   test("publishes the assigned SDK identity without accepting a different physical name", () => {
     const root = createTestDir("msb-record");
     using _cleanup = { [Symbol.dispose]: () => cleanupTestDir(root) };

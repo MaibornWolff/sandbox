@@ -24,7 +24,7 @@ import type {
   SandboxVmSpec,
 } from "../sandbox-contract.js";
 import { preflight } from "./capacity.js";
-import { loadMicrosandbox } from "./sdk.js";
+import { loadMicrosandbox, vmBuilder } from "./sdk.js";
 
 export const enginePath = "/var/lib/sandbox-engine";
 export const MiB = 1024 ** 2;
@@ -316,8 +316,7 @@ export async function seedVolumes(
     pending.set(source, { source, stage, target: mount.targetPath });
   }
   if (!pending.size) return;
-  const builder = context.sandboxes
-    .builder(`sb-seed-${randomUUID()}`)
+  const builder = vmBuilder(context, `sb-seed-${randomUUID()}`)
     .image(image.reference)
     .pullPolicy("never")
     .rootDisk(size(rootDiskBytes))

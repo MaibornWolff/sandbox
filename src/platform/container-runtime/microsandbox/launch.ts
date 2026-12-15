@@ -17,6 +17,7 @@ import type {
   SandboxVmSpec,
 } from "../sandbox-contract.js";
 import { configureNetwork, networkPolicy, verifyNetwork } from "./policy.js";
+import { vmBuilder } from "./sdk.js";
 import {
   canonicalVm,
   checkDisk,
@@ -199,8 +200,7 @@ export function createBuilder(
   environment: SandboxInstanceSpec["environment"],
 ): SandboxBuilder {
   const { vm } = plan;
-  const b = context.sandboxes
-    .builder(plan.physicalName)
+  const b = vmBuilder(context, plan.physicalName)
     .nestedVirt(vm.nestedVirtualization === true)
     .image(plan.image.reference)
     .pullPolicy("never")

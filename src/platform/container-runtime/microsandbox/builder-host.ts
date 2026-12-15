@@ -9,7 +9,7 @@ import type { Terminal } from "#platform/terminal/index.js";
 import type { MicrosandboxOptions } from "../runtime-options.js";
 import { allocation, checkCapacity } from "./capacity.js";
 import { consume } from "./execution.js";
-import { loadMicrosandbox } from "./sdk.js";
+import { loadMicrosandbox, vmBuilder } from "./sdk.js";
 import { catalog, MiB, size } from "./storage.js";
 
 // Microsandbox reports the platform manifest digest, not the multi-platform index digest.
@@ -133,8 +133,7 @@ export async function builderHost(
         );
       }
       check(0, cached ? 0 : 1536 * MiB);
-      const b = context.sandboxes
-        .builder(name)
+      const b = vmBuilder(context, name)
         .nestedVirt(false)
         .image(image)
         .pullPolicy(cached ? "never" : "if-missing")

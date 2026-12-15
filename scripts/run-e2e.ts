@@ -102,7 +102,16 @@ function testEnvironment(
   };
 }
 
-async function createVmStore() {
+async function makeStoreDirectoriesWritable(directory: string): Promise<void> {
+  await chmod(directory, 0o700);
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      await makeStoreDirectoriesWritable(path.join(directory, entry.name));
+    }
+  }
+}
+
+export async function createVmStore() {
   const base = process.platform === "win32" ? tmpdir() : "/tmp";
   const root = await realpath(await mkdtemp(path.join(base, "sb-e2e-")));
   const store = path.join(root, "msb");
@@ -120,7 +129,20 @@ async function createVmStore() {
           `Microsandbox guests remain. Inspect the test store at ${root}.`,
         );
       }
-      await rm(root, { recursive: true, force: true });
+      try {
+        await rm(root, { recursive: true, force: true });
+      } catch (error) {
+        if (
+          !(
+            error instanceof Error &&
+            "code" in error &&
+            (error.code === "EACCES" || error.code === "ENOTEMPTY")
+          )
+        )
+          throw error;
+        await makeStoreDirectoriesWritable(root);
+        await rm(root, { recursive: true, force: true });
+      }
     },
   };
 }

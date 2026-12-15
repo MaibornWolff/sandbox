@@ -1,4 +1,9 @@
-export const NATIVE_CLIPBOARD_FORMATS = ["text/plain", "image/png"] as const;
+export const NATIVE_CLIPBOARD_FORMATS = [
+  "text/plain",
+  "text/html",
+  "text/rtf",
+  "image/png",
+] as const;
 export type NativeClipboardFormat = (typeof NATIVE_CLIPBOARD_FORMATS)[number];
 export const NATIVE_CLIPBOARD_ERROR_CODES = [
   "backend-unavailable",
@@ -50,6 +55,10 @@ export interface NativeClipboardBackend {
   availableFormats(): string[] | Promise<string[]>;
   getText(): Promise<string>;
   setText(text: string): Promise<void>;
+  getHtml(): Promise<string>;
+  setHtml(html: string): Promise<void>;
+  getBuffer(format: string): Promise<number[]>;
+  setBuffer(format: string, buffer: number[]): Promise<void>;
   getImageBase64(): Promise<string>;
   setImageBase64(image: string): Promise<void>;
 }

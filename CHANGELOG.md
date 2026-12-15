@@ -4,6 +4,8 @@
 
 ### Added
 
+- Paste [HTML or RTF](docs/CLIPBOARD.md#rich-text) from the host into an attached session.
+  To keep formatting when copying back to the host, copy only HTML or only RTF.
 - Run [sandbox exec --session](docs/SESSIONS.md#run-a-command-in-an-existing-sandbox) to stream a command through an existing container or VM without starting a session.
   To connect the [Herdr App](docs/guides/herdr-app-integration.md) sidebar to Microsandbox, update `sandbox-peers.js` on the host.
 - Install Sandbox with `brew install maibornwolff/tap/sandbox` on macOS and Linux with glibc, on x86-64 or ARM64.

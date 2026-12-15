@@ -84,6 +84,11 @@ const payloads = {
     replacement: Buffer.from("new host content 🐈\n".repeat(20_000)),
     local: Buffer.from("container copy 世界\n".repeat(25_000)),
   },
+  "text/html": {
+    initial: Buffer.from("<p><b>Grüße</b> 世界</p>\n".repeat(20_000)),
+    replacement: Buffer.from("<h1>new host content</h1>\n".repeat(20_000)),
+    local: Buffer.from("<ul><li>container copy</li></ul>\n".repeat(20_000)),
+  },
   "image/png": {
     initial: createClipboardTestImage(512, 512),
     replacement: createClipboardTestImage(513, 512),
@@ -92,7 +97,7 @@ const payloads = {
 } as const;
 
 describe("isolated automatic clipboard across the container boundary", () => {
-  test.each(["text/plain", "image/png"] as const)(
+  test.each(["text/plain", "text/html", "image/png"] as const)(
     "serves fresh %s and publishes a complete large local selection",
     async (format) => {
       const { initial, replacement, local } = payloads[format];

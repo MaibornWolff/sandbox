@@ -2,6 +2,7 @@ import type { Clock } from "#platform/clock/index.js";
 import { deadline, X11Error, x11Error } from "./operation.js";
 import { words } from "./protocol.js";
 import {
+  type AtomName,
   type Atoms,
   changeProperty,
   createWindow,
@@ -15,12 +16,12 @@ import {
   type SelectionConnection,
   STRUCTURE_EVENTS,
   sendSelection,
-  TEXT_TARGET_NAMES,
   validTargets,
   waitEvent,
 } from "./selection-wire.js";
 
-export type X11ClipboardFormat = "text/plain" | "image/png";
+const FORMATS = ["text/plain", "text/html", "text/rtf", "image/png"] as const;
+type X11ClipboardFormat = (typeof FORMATS)[number];
 export interface X11ClipboardOptions {
   discover(signal: AbortSignal): Promise<readonly X11ClipboardFormat[]>;
   read(
@@ -35,6 +36,23 @@ export interface X11ClipboardOptions {
   signal?: AbortSignal;
 }
 
+const FORMAT_TARGETS = {
+  "text/plain": ["UTF8_STRING", "text/plain;charset=utf-8", "text/plain"],
+  "text/html": ["text/html"],
+  "text/rtf": ["text/rtf", "application/rtf"],
+  "image/png": ["image/png"],
+} as const satisfies Record<X11ClipboardFormat, readonly AtomName[]>;
+/**
+ * Local copies publish one format, in this order of preference. The host
+ * clipboard holds one format per write, so rich text is published only when
+ * the copy has no plain text for terminals to paste.
+ */
+const PUBLISH_FORMATS: readonly X11ClipboardFormat[] = [
+  "image/png",
+  "text/plain",
+  "text/html",
+  "text/rtf",
+];
 const MAX_ACTIVE_REQUESTS = 4;
 const TRANSFER_CODES = new Set([
   "timeout",
@@ -60,7 +78,7 @@ export class ClipboardSelection implements AsyncDisposable {
   private copyCancellation: AbortController | undefined;
   private subscription: Disposable | undefined;
   private readonly signal: AbortSignal;
-  private readonly textTargets: readonly number[];
+  private readonly formatsByTarget: ReadonlyMap<number, X11ClipboardFormat>;
   private constructor(
     private readonly connection: SelectionConnection,
     private readonly clock: Clock,
@@ -72,7 +90,11 @@ export class ClipboardSelection implements AsyncDisposable {
     this.signal = options.signal
       ? AbortSignal.any([options.signal, this.cancellation.signal])
       : this.cancellation.signal;
-    this.textTargets = TEXT_TARGET_NAMES.map((name) => atoms[name]);
+    this.formatsByTarget = new Map(
+      FORMATS.flatMap((format) =>
+        this.targetsOf(format).map((target) => [target, format] as const),
+      ),
+    );
   }
 
   static async open(
@@ -285,11 +307,10 @@ export class ClipboardSelection implements AsyncDisposable {
     if (target === this.atoms.TARGETS) {
       const formats = await this.options.discover(signal);
       const targets = [this.atoms.TARGETS, this.atoms.TIMESTAMP];
-      if (formats.includes("text/plain")) targets.push(...this.textTargets);
-      if (formats.includes("image/png")) targets.push(this.atoms["image/png"]);
+      for (const format of formats) targets.push(...this.targetsOf(format));
       return { data: words(...targets), type: 4, format: 32 };
     }
-    const format = this.formatOfTarget(target);
+    const format = this.formatsByTarget.get(target);
     if (!format) return undefined;
     const bytes = await this.options.read(format, signal);
     if (!bytes) return undefined;
@@ -298,9 +319,8 @@ export class ClipboardSelection implements AsyncDisposable {
     return { data: Buffer.from(bytes), type: target, format: 8 };
   }
 
-  private formatOfTarget(target: number): X11ClipboardFormat | undefined {
-    if (target === this.atoms["image/png"]) return "image/png";
-    return this.textTargets.includes(target) ? "text/plain" : undefined;
+  private targetsOf(format: X11ClipboardFormat): number[] {
+    return FORMAT_TARGETS[format].map((name) => this.atoms[name]);
   }
 
   private async capture(copy: {
@@ -328,10 +348,11 @@ export class ClipboardSelection implements AsyncDisposable {
         const offered = new Set<number>();
         for (let offset = 0; offset < targets.data.length; offset += 4)
           offered.add(targets.data.readUInt32LE(offset));
-        const target = [this.atoms["image/png"], ...this.textTargets].find(
-          (atom) => offered.has(atom),
-        );
-        if (!target) throw new Error("X11 clipboard has no supported format");
+        const offer = PUBLISH_FORMATS.flatMap((format) =>
+          this.targetsOf(format).map((target) => ({ format, target })),
+        ).find(({ target }) => offered.has(target));
+        if (!offer) throw new Error("X11 clipboard has no supported format");
+        const { format, target } = offer;
         const item = await read(target);
         if (item.format !== 8 || item.type !== target)
           throw x11Error("type-invalid", "Invalid X11 clipboard data type");
@@ -339,7 +360,7 @@ export class ClipboardSelection implements AsyncDisposable {
         if (!(await this.current(copy))) return;
         await this.options.publish(
           {
-            format: this.formatOfTarget(target) ?? "text/plain",
+            format,
             data: item.data,
             generation: copy.generation,
           },

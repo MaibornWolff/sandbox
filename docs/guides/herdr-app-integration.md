@@ -60,6 +60,18 @@ flowchart TD
     TempPeer -.->|sandbox exec --session| Core
 ```
 
+The wrapper sends the full session ID and the guest root terminal ID to Herdr App.
+The sidebar uses the root ID to show subagents under the original pane.
+For a session with ID `$ID`, the host `hc` core connects to the guest core with this command:
+
+```bash
+sandbox exec --session "$ID" -- \
+  /usr/bin/socat STDIO "UNIX-CONNECT:/tmp/shc-$ID/core.sock"
+```
+
+The two cores exchange `hc` protocol messages over stdin and stdout.
+For other tools, see [Connect a host application to a running sandbox](external-applications.md).
+
 ### Security boundaries
 
 - **No host `hc` access:** The wrapper removes inherited `HC_*` and `HERDR_*` variables and creates a private Unix socket at `/tmp/shc-<session-uuid>/core.sock`.
@@ -245,22 +257,44 @@ hc run --bg --name demo-worker -- sleep 60
 3. Verify that `demo-worker` appears nested under the Sandbox pane in the Agents sidebar and that clicking it previews the guest terminal.
 4. Exit the Sandbox session and verify that the temporary peer (`hc machine ls`) disappears automatically within a few seconds.
 
+### If subagents disappear
+
+The sidebar checks the foreground agent and its guest workers separately.
+**Unknown** (`?` in the collapsed sidebar) means the sidebar cannot verify the guest worker hierarchy.
+Hover over the indicator to see why.
+The agent and the sandbox can still be running, and an idle agent can have active workers.
+The sidebar retries automatically.
+
+Run `hc ls` in the original guest session to check for active work.
+On the host, list sessions and temporary peers:
+
+```bash
+sandbox status --all --json
+hc machine ls --json
+```
+
+Set `ID` to the full session UUID from the inventory.
+On the host, check the session and its guest socket:
+
+```bash
+sandbox status --session "$ID" --json
+sandbox exec --session "$ID" -- test -S "/tmp/shc-$ID/core.sock"
+```
+
+The socket check exits with code 0 if the socket exists.
+If the guest is healthy but discovery still fails, reload the Herdr mod before you restart Sandbox.
+Restarting a shared container or VM interrupts other sessions.
+
+After a session ends, the mod checks the session inventory before removing an unreachable temporary peer.
+It waits if the runtime changed or the inventory is incomplete.
+
 ## Update an existing sidebar
 
 Check that `sandbox exec --help` works on the host.
 Close existing Sandbox sessions and let the old mod remove its temporary peers.
-Replace `sandbox-peers.js` in your installed mod, reload Herdr App and start a new session.
-
-The mod now uses the same command for all four runtimes:
-
-```bash
-sandbox exec --session "$ID" -- \
-  /usr/bin/socat STDIO "UNIX-CONNECT:/tmp/shc-$ID/core.sock"
-```
-
-`ID` is the full `SANDBOX_SESSION_ID` from the guest.
-The connection carries the `hc` protocol, not an interactive shell.
-Closing it does not stop the original session.
+Update both `sandbox-peers.js` and `main.js` in your installed mod.
+If you customized the sidebar, merge the changes to preserve your edits.
+Reload Herdr App and start a new session.
 
 ## Further customization
 

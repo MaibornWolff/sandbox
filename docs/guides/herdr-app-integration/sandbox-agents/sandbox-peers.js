@@ -70,28 +70,43 @@ function isValidContainerRow(container) {
 }
 
 function parseStatusDocument(doc) {
-  if (doc?.schemaVersion !== 1 || !Array.isArray(doc.containers)) {
+  if (
+    doc?.schemaVersion !== 1 ||
+    typeof doc.runtime !== "string" ||
+    !doc.runtime.trim() ||
+    !Array.isArray(doc.containers)
+  ) {
     return null;
   }
   return doc.containers.every(isValidContainerRow) ? doc : null;
 }
 
-export function parseSessionStatus(result, id) {
-  if (!usable(UUID, id)) return null;
+function sessionStatus(result, id) {
   const doc = parseStatusDocument(parseJson(result));
-  if (doc?.containers.length !== 1) return null;
+  if (doc?.containers.length !== 1)
+    return { reason: "Sandbox session lookup failed." };
   const [container] = doc.containers;
   const validSession =
-    container.ready === true &&
-    container.sessions?.length === 1 &&
-    container.sessions[0].id === id;
+    container.sessions?.length === 1 && container.sessions[0].id === id;
   const validProject =
     isAbsolutePath(container.project.dir) && container.project.dir !== "/";
-  if (!validSession || !validProject) return null;
+  if (container.ready !== true)
+    return { reason: "Sandbox session is not ready." };
+  if (!validSession)
+    return { reason: "Could not verify the Sandbox session ID." };
+  if (!validProject)
+    return { reason: "Sandbox project directory is unavailable." };
   return {
+    runtime: doc.runtime,
     container: container.containerId,
     project: container.project.dir,
   };
+}
+
+export function parseSessionStatus(result, id) {
+  if (!usable(UUID, id)) return null;
+  const status = sessionStatus(result, id);
+  return status.reason ? null : status;
 }
 
 export function socketTransport(id, binary) {
@@ -213,15 +228,18 @@ function guestTree(rows, root, id) {
   );
   const tree = new Map(live.map((row) => [row.address, row]));
   const parent = tree.get(rootAddress);
+  if (!parent) return { reason: "Guest root terminal is missing." };
+  if (parent.labels?.[ROOT_LABEL] !== id)
+    return { reason: "Guest root session label does not match." };
   const invalidRoot =
     tree.size !== live.length ||
-    !parent ||
     parent.parent ||
-    parent.labels?.[ROOT_LABEL] !== id ||
     live.some(
       (row) => row !== parent && Object.hasOwn(row.labels ?? {}, ROOT_LABEL),
     );
-  if (invalidRoot || !hasValidLineage(tree, rootAddress, prefix)) return null;
+  if (invalidRoot) return { reason: "Guest root terminal is not unique." };
+  if (!hasValidLineage(tree, rootAddress, prefix))
+    return { reason: "A worker has no valid path to the guest root." };
   return { root: parent, children: live.filter((row) => row !== parent) };
 }
 
@@ -239,10 +257,15 @@ function persistedEntries(value) {
 }
 
 // Repository worktrees may share Sandbox's main-repo project.
-async function projectMatches(exec, cwd, project) {
+async function projectMatches(watcher, cwd, project) {
   const options = { on: null, timeout: 2500 };
   const physical = async (dir) => {
-    const result = await exec("/bin/pwd", ["-P"], { ...options, cwd: dir });
+    const result = await watcher.exec(
+      "Project directory validation",
+      "/bin/pwd",
+      ["-P"],
+      { ...options, cwd: dir },
+    );
     const resolved = result.stdout.trimEnd();
     return result.code === 0 && isAbsolutePath(resolved) ? resolved : null;
   };
@@ -252,7 +275,8 @@ async function projectMatches(exec, cwd, project) {
   ]);
   if (!actual || !expected || expected === "/") return false;
   if (actual === expected || actual.startsWith(`${expected}/`)) return true;
-  const git = await exec(
+  const git = await watcher.exec(
+    "Git worktree lookup",
     "git",
     ["rev-parse", "--path-format=absolute", "--git-common-dir"],
     { ...options, cwd: actual },
@@ -264,13 +288,12 @@ async function projectMatches(exec, cwd, project) {
   return (await physical(common.slice(0, -5))) === expected;
 }
 
-async function resolveBinary(exec, name) {
-  const result = await exec("/bin/sh", ["-c", 'command -v "$1"', "_", name], {
-    timeout: 2500,
-    on: null,
-  });
-  const binary = result.stdout.trim();
-  return result.code === 0 && isAbsolutePath(binary) ? binary : null;
+class DiscoveryError extends Error {}
+
+function diagnostic(error) {
+  return error instanceof DiscoveryError
+    ? error.message
+    : "Sandbox discovery failed.";
 }
 
 export class SandboxPeers {
@@ -280,6 +303,48 @@ export class SandboxPeers {
     this.retry = new Map();
     this.misses = new Map();
     this.machines = null;
+    this.pending = new Set();
+  }
+
+  async bounded(operation, timeout, start) {
+    const request = { until: this.api.now() + timeout };
+    const deadline = new Promise((_, reject) => {
+      request.expire = () =>
+        reject(new DiscoveryError(`${operation} timed out.`));
+    });
+    this.pending.add(request);
+    try {
+      return await Promise.race([start(), deadline]);
+    } catch (error) {
+      if (error instanceof DiscoveryError) throw error;
+      throw new DiscoveryError(`${operation} failed.`);
+    } finally {
+      this.pending.delete(request);
+    }
+  }
+
+  exec(operation, command, args, options) {
+    return this.bounded(operation, options.timeout, () =>
+      this.api.exec(command, args, options),
+    );
+  }
+
+  hc(operation, args) {
+    return this.bounded(operation, 10_000, () => this.api.hc(args));
+  }
+
+  async resolveBinary() {
+    const result = await this.exec(
+      "Sandbox executable lookup",
+      "/bin/sh",
+      ["-c", 'command -v "$1"', "_", "sandbox"],
+      {
+        timeout: 2500,
+        on: null,
+      },
+    );
+    const binary = result.stdout.trim();
+    return result.code === 0 && isAbsolutePath(binary) ? binary : null;
   }
 
   entries() {
@@ -303,16 +368,32 @@ export class SandboxPeers {
   }
 
   resolveClaimTree(claim, claims, entries, machines, snapshot) {
-    if (!claim.valid || claims.get(claim.id)?.length !== 1) return null;
-    const entry = entries.find((e) => e.id === claim.id);
+    if (!claim.id)
+      return { reason: "Waiting for the Sandbox session announcement." };
+    if (!claim.valid) return { reason: "Could not verify the Sandbox pane." };
+    if (claims.get(claim.id)?.length !== 1)
+      return { reason: "Multiple panes claim this Sandbox session." };
+    if (this.machineError) return { reason: this.machineError };
     const verified = this.resolved.get(claim.id);
-    const machine = entry ? machines?.get(peerName(entry.id)) : null;
-    const fresh =
-      sameClaim(claim, verified?.claim) &&
-      verified.until > this.api.now() &&
-      this.api.now() - this.machineSeen <= FRESH_MS;
-    if (!fresh || machine?.state !== "connected") return null;
-    if (!isOwnedMachine(machine, entry)) return null;
+    if (!verified)
+      return {
+        reason:
+          this.retry.get(claim.id)?.reason ??
+          "Waiting for Sandbox session discovery.",
+      };
+    if (!sameClaim(claim, verified.claim))
+      return { reason: "Sandbox pane changed. Waiting for verification." };
+    if (
+      verified.until <= this.api.now() ||
+      this.api.now() - this.machineSeen > FRESH_MS
+    )
+      return { reason: "Session verification expired." };
+    const entry = entries.find((e) => e.id === claim.id);
+    const machine = machines?.get(peerName(claim.id));
+    if (machine?.state !== "connected")
+      return { reason: "Guest peer is unreachable." };
+    if (!isOwnedMachine(machine, entry))
+      return { reason: "Guest peer transport does not match." };
     return guestTree(snapshot.terminals, claim.rootId, claim.id);
   }
 
@@ -330,8 +411,12 @@ export class SandboxPeers {
         machines,
         snapshot,
       );
-      aliases.set(claim.terminal.address, { ...claim, root: tree?.root });
-      if (!tree) {
+      aliases.set(claim.terminal.address, {
+        ...claim,
+        root: tree.root,
+        reason: tree.reason,
+      });
+      if (tree.reason) {
         unknown.add(claim.terminal.address);
       } else {
         workers.push(
@@ -367,19 +452,22 @@ export class SandboxPeers {
 
   async machineList() {
     const list = parseJson(
-      await this.api.hc(["machine", "ls", "--json"]),
+      await this.hc("Herdr machine list", ["machine", "ls", "--json"]),
     )?.machines;
     if (
       !Array.isArray(list) ||
       list.some((m) => typeof m?.name !== "string") ||
       new Set(list.map((m) => m.name)).size !== list.length
     ) {
-      return null;
+      throw new DiscoveryError("Herdr machine list failed.");
     }
     return new Map(list.map((m) => [m.name, m]));
   }
 
   tick() {
+    for (const request of this.pending) {
+      if (request.until <= this.api.now()) request.expire();
+    }
     if (!this.api.ready() || !this.hasEvidence(this.api.snapshot())) {
       return null;
     }
@@ -388,10 +476,14 @@ export class SandboxPeers {
     }
     this.nextTick = this.api.now() + POLL_MS;
     const poll = this.machineList()
-      .catch(() => null)
       .then((machines) => {
         this.machines = machines;
+        this.machineError = undefined;
         this.machineSeen = this.api.now();
+      })
+      .catch((error) => {
+        this.machineError = diagnostic(error);
+        this.machines = null;
       })
       .finally(() => {
         this.polling = null;
@@ -421,7 +513,7 @@ export class SandboxPeers {
     }
     if (!this.machines) return;
     await this.resolveDueEntries(entries, claims);
-    await this.cleanupDetached(entries);
+    await this.cleanupDetached(this.entries());
   }
 
   async resolveDueEntries(entries, claims) {
@@ -436,18 +528,24 @@ export class SandboxPeers {
     await Promise.all(
       due.slice(0, 4).map(async (entry) => {
         const [claim] = claims.get(entry.id);
-        let ok = false;
+        let reason;
         try {
-          ok = await this.resolve(entry, claim);
-        } catch {
-          // Retry with backoff.
+          reason = await this.resolve(entry, claim);
+        } catch (error) {
+          reason = diagnostic(error);
         }
-        const attempts = ok ? 0 : (this.retry.get(entry.id)?.attempts ?? 0) + 1;
-        const delay = ok
-          ? 30_000
-          : Math.min(30_000, 3000 * 2 ** Math.min(4, attempts - 1));
-        this.retry.set(entry.id, { attempts, at: this.api.now() + delay });
-        if (!ok) this.resolved.delete(entry.id);
+        const attempts = reason
+          ? (this.retry.get(entry.id)?.attempts ?? 0) + 1
+          : 0;
+        const delay = reason
+          ? Math.min(30_000, POLL_MS * 2 ** Math.min(4, attempts - 1))
+          : 30_000;
+        this.retry.set(entry.id, {
+          reason,
+          attempts,
+          at: this.api.now() + delay,
+        });
+        if (reason) this.resolved.delete(entry.id);
       }),
     );
   }
@@ -469,25 +567,35 @@ export class SandboxPeers {
     const { api } = this;
     const stillCurrent = () =>
       api.ready() && sameClaim(claim, this.unique(entry.id));
-    const binary = await resolveBinary(api.exec, "sandbox");
-    if (!binary || (entry.binary && entry.binary !== binary)) return false;
-    const status = parseSessionStatus(
-      await api.exec(binary, ["status", "--session", entry.id, "--json"], {
-        timeout: 10_000,
-        on: null,
-      }),
+    const binary = await this.resolveBinary();
+    if (!binary) return "Sandbox executable lookup failed.";
+    if (entry.binary && entry.binary !== binary)
+      return "Sandbox executable changed.";
+    const status = sessionStatus(
+      await this.exec(
+        "Sandbox session lookup",
+        binary,
+        ["status", "--session", entry.id, "--json"],
+        {
+          timeout: 10_000,
+          on: null,
+        },
+      ),
       entry.id,
     );
+    if (status.reason) return status.reason;
     if (
-      !status ||
-      !stillCurrent() ||
-      !(await projectMatches(api.exec, claim.cwd, status.project))
+      (entry.runtime && entry.runtime !== status.runtime) ||
+      (entry.container && entry.container !== status.container)
     ) {
-      return false;
+      return "The Sandbox runtime or instance changed.";
     }
-    if (entry.container && entry.container !== status.container) return false;
+    if (!(await projectMatches(this, claim.cwd, status.project)))
+      return "Could not match the pane directory to the Sandbox project.";
     const target = socketTransport(entry.id, binary);
-    if (!target || !this.machines || !stillCurrent()) return false;
+    if (!this.machines) return "Herdr machine list is unavailable.";
+    if (!target || !stillCurrent())
+      return "Sandbox pane changed during discovery.";
     return this.ensureMachine(entry, claim, status, binary, target);
   }
 
@@ -498,12 +606,19 @@ export class SandboxPeers {
       machine &&
       (!isOwnedMachine(machine, entry) || machine.target !== target)
     ) {
-      return false;
+      return "Guest peer transport does not match.";
+    }
+    if (!entry.runtime) {
+      // Journal before adding the peer so cleanup still knows it if the app exits.
+      this.save({
+        id: entry.id,
+        runtime: status.runtime,
+        container: status.container,
+        binary,
+      });
     }
     if (!machine) {
-      // Journal before adding the peer so cleanup still knows it if the app exits.
-      this.save({ id: entry.id, container: status.container, binary });
-      const result = await this.api.hc([
+      const result = await this.hc("Herdr machine registration", [
         "machine",
         "add",
         "--json",
@@ -513,31 +628,38 @@ export class SandboxPeers {
         "--via",
         target,
       ]);
-      if (result.code !== 0) return false;
+      if (result.code !== 0) return "Herdr machine registration failed.";
       if (!this.api.ready() || !sameClaim(claim, this.unique(entry.id))) {
-        return false;
+        return "Sandbox pane changed during registration.";
       }
     }
     this.resolved.set(entry.id, { claim, until: this.api.now() + 36_000 });
-    return true;
+    return undefined;
   }
 
   async cleanup(entries) {
     const doc = parseStatusDocument(
       parseJson(
-        await this.api.exec("sandbox", ["status", "--all", "--json"], {
-          timeout: 5000,
-          on: null,
-        }),
+        await this.exec(
+          "Sandbox session inventory",
+          "sandbox",
+          ["status", "--all", "--json"],
+          {
+            timeout: 5000,
+            on: null,
+          },
+        ),
       ),
     );
     const containers = doc?.containers ?? null;
     for (const entry of entries) {
       const stillActive =
         !containers ||
+        (entry.container && entry.runtime !== doc.runtime) ||
         containers.some(
           (c) =>
-            c.sessions === null || c.sessions.some((s) => s.id === entry.id),
+            c.sessions === null ||
+            c.sessions.some((s) => s.id === null || s.id === entry.id),
         ) ||
         claimSnapshot(this.api.snapshot()).claims.has(entry.id);
       if (stillActive) {
@@ -561,10 +683,10 @@ export class SandboxPeers {
     if (!isOwnedMachine(machine, entry)) return false;
     if (
       machine.state !== "unreachable" ||
-      entry.binary !== (await resolveBinary(this.api.exec, "sandbox"))
+      entry.binary !== (await this.resolveBinary())
     )
       return false;
-    const latest = (await this.machineList())?.get(machine.name);
+    const latest = (await this.machineList()).get(machine.name);
     const snapshot = this.api.snapshot();
     const stillGone =
       isOwnedMachine(latest, entry) &&
@@ -574,7 +696,12 @@ export class SandboxPeers {
         (t) => t.state === "live" && t.address?.startsWith(`${machine.name}/`),
       );
     if (!stillGone) return false;
-    const result = await this.api.hc(["machine", "rm", machine.name, "--json"]);
+    const result = await this.hc("Herdr machine removal", [
+      "machine",
+      "rm",
+      machine.name,
+      "--json",
+    ]);
     return result.code === 0;
   }
 }

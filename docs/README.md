@@ -32,6 +32,7 @@ Start with the [quickstart](../README.md#quickstart) to run your first agent.
 
 ## Guides
 
+- [External applications](guides/external-applications.md): connect a host tool to a guest process or Unix socket.
 - [Herdr App integration](guides/herdr-app-integration.md): use Herdr safely inside Sandbox for subagents, agent teams, and background jobs, and view them in Herdr App.
 
 For development and maintenance, see [Contributing](../CONTRIBUTING.md).

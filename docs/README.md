@@ -5,7 +5,8 @@ Start with the [quickstart](../README.md#quickstart) to run your first agent.
 ## Set up your environment
 
 - [Standalone installation](INSTALL.md): install without Node.js or Bun.
-- [Runtimes](RUNTIMES.md): choose Docker, Podman, or Apple `container`.
+- [Runtimes](RUNTIMES.md): choose a container engine or VM.
+- [Microsandbox](MICROSANDBOX.md): run a workspace in a local VM.
 - [Custom tools and images](LAYERED-IMAGES.md): install tools for yourself or a project.
 - [Project configuration](PROJECTS.md): share settings and review project trust.
 - [Agent authentication](AUTHENTICATION.md): configure API keys and logins.
@@ -23,8 +24,6 @@ Start with the [quickstart](../README.md#quickstart) to run your first agent.
 
 ## Daily work
 
-- [Agent skills](AGENT-SKILLS.md): share reusable agent instructions.
-- [Shell customization](SHELL.md): add aliases and environment setup.
 - [Sessions](SESSIONS.md): run commands and manage containers.
 - [AI-assisted help](ASSIST.md): ask an agent about Sandbox.
 - [Updates and cleanup](UPDATES.md): update tools or remove data.
@@ -33,6 +32,7 @@ Start with the [quickstart](../README.md#quickstart) to run your first agent.
 
 ## Guides
 
+- [External applications](guides/external-applications.md): connect a host tool to a guest process or Unix socket.
 - [Herdr App integration](guides/herdr-app-integration.md): use Herdr safely inside Sandbox for subagents, agent teams, and background jobs, and view them in Herdr App.
 
 For development and maintenance, see [Contributing](../CONTRIBUTING.md).

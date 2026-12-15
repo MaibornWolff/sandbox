@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { cleanupTestDir, createTestDir } from "#test/utils.js";
 import {
+  allocationInfo,
   createFile,
   ensureDirectory,
   ensurePath,
@@ -19,6 +20,23 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanupTestDir(testDir);
+});
+
+it("counts allocated blocks rather than sparse file capacity and rejects symlinks", () => {
+  const file = path.join(testDir, "disk.raw");
+  fs.writeFileSync(file, "seed");
+  fs.truncateSync(file, 16 * 1024 ** 2);
+  const stats = fs.statSync(file);
+  expect(allocationInfo(file)).toEqual({
+    device: stats.dev,
+    allocatedBytes:
+      process.platform === "win32"
+        ? 0
+        : Math.min(stats.size, stats.blocks * 512),
+  });
+  const link = path.join(testDir, "link");
+  fs.symlinkSync(file, link, "file");
+  expect(() => allocationInfo(link)).toThrow("regular file");
 });
 
 describe("removeOwnedDirectory", () => {

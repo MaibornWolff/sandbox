@@ -12,12 +12,12 @@ import { cleanupCurrentSandboxRuntimeCache } from "#modules/sandbox-runtime/inde
 import { getProjectPersistDir } from "#modules/storage/index.js";
 import {
   getRuntimeProvider,
+  type RuntimeId,
+  runtimeCapabilities,
   type SandboxRuntime,
   type SandboxRuntimeSelection,
 } from "#platform/container-runtime/index.js";
-import { getHostEnvironment } from "#platform/environment/index.js";
 import { pathExists, removeDirectory } from "#platform/filesystem/index.js";
-import { getRepoRootPath } from "#platform/git/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import { confirmDestruction } from "#platform/terminal/index.js";
 import { getErrorMessage } from "#shared/errors/index.js";
@@ -34,7 +34,11 @@ async function removeContainers(
   const logger = getLogger();
   for (const id of containerIds) {
     try {
-      await service.instances.remove(id, { force: true });
+      if (service.capabilities.kind === "vm") {
+        await service.instances.stopAndRemove(id);
+      } else {
+        await service.instances.remove(id, { force: true });
+      }
       logger.success(`Removed container: ${id.substring(0, 12)}`);
     } catch (err) {
       logger.error(`Failed to remove container ${id}: ${getErrorMessage(err)}`);
@@ -105,17 +109,26 @@ export function shouldPromptForConfirmation(options: CleanOptions): boolean {
  * Build confirmation message
  * @testonly
  */
-export async function buildConfirmationMessage(
+export function buildConfirmationMessage(
   options: CleanOptions,
-): Promise<string> {
-  if (options.data) {
-    const projectRoot = await getRepoRootPath(
-      getHostEnvironment().currentWorkingDirectory,
-    );
-    const dataPath = getProjectPersistDir(projectRoot);
-    return `This will delete all sandbox containers, Docker volumes, and persistent data (${dataPath}).`;
-  }
-  return "This will delete all sandbox containers.";
+  runtime: RuntimeId,
+  projectRoot: string,
+): string {
+  const vm = runtimeCapabilities(runtime).kind === "vm";
+  const instances = vm ? "Sandbox VMs" : "Sandbox containers";
+  const removal = options.all
+    ? `This will stop running ${instances} and remove all ${instances} across projects.`
+    : `This will remove only stopped ${instances} across projects.`;
+  if (!options.data) return removal;
+  const storage =
+    vm || runtime === "apple-container" ? "named directories" : "named volumes";
+  return [
+    removal,
+    `It will delete the current project's persistent data from bind mounts at ${getProjectPersistDir(projectRoot)}.`,
+    `It will also delete the shared cache and configured ${storage}.`,
+    "This can affect other projects.",
+    ...(vm ? ["Persistent engine disks will be kept."] : []),
+  ].join("\n");
 }
 
 /**
@@ -148,7 +161,7 @@ export async function cleanCommand(options: CleanOptions): Promise<void> {
 
   if (shouldPromptForConfirmation(options)) {
     const confirmed = await confirmDestruction(
-      await buildConfirmationMessage(options),
+      buildConfirmationMessage(options, runtime.runtime, projectRoot),
     );
     if (!confirmed) {
       logger.info("Cancelled");
@@ -173,6 +186,7 @@ export async function cleanCommand(options: CleanOptions): Promise<void> {
     logger.info("No containers to remove");
   }
 
+  await runtime.instances.reconcileOrphans?.();
   if (options.data) {
     logger.info("Removing volumes...");
     await removeVolumes(runtime, config.persistPaths);

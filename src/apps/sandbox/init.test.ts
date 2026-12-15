@@ -80,6 +80,7 @@ describe("sandbox init", () => {
     expect(dockerfile).toContain("FROM sandbox-base:latest");
     expect(dockerfile).toContain("# Tools: node,bun,pnpm,python,uv");
     expect(dockerfile).toContain("python@3.13");
+    expect(dockerfile).not.toContain("sandbox-install-engines");
   });
 
   test("copies detected agent settings and enables the selected bypass", async () => {
@@ -283,6 +284,110 @@ describe("sandbox init", () => {
     expect(config).not.toMatch(/^runtime =/m);
   });
 
+  test("offers Microsandbox without automatically selecting it", async () => {
+    await using app = await setupSandboxAppTest();
+    app.runtime.system.givenProbes([]);
+    const execution = app.cli.run("init");
+    await app.tui.waitForText("Select the container runtime");
+    expect(app.tui.screen()).toMatch(/┃ Auto-detect/);
+    await app.tui.user.down();
+    await app.tui.user.enter();
+    await reviewUserCapabilities(app);
+    expect((await execution).exitCode).toBe(0);
+    expect(app.workspace.readConfigFile("config.toml")).toMatch(
+      /^runtime = "microsandbox"$/m,
+    );
+    expect(app.workspace.readConfigFile("docker/Dockerfile")).toEndWith(
+      "RUN sandbox-install-engines docker\n",
+    );
+    expect(app.runtime.resolvedConfigurations()).toEqual(["microsandbox"]);
+    expect(app.runtime.images.builds()).toHaveLength(0);
+  });
+
+  test.each(["docker", "podman", "microsandbox"])(
+    "installs only the chosen %s tool independently of the runtime",
+    async (tool) => {
+      await using app = await setupSandboxAppTest();
+      const execution = app.cli.run("init", "--runtime", "podman");
+      await confirmInitialAgents(app);
+      await selectCapability(app, tool);
+      expect((await execution).exitCode).toBe(0);
+      expect(app.workspace.readConfigFile("docker/Dockerfile")).toEndWith(
+        `RUN sandbox-install-engines ${tool}\n`,
+      );
+      expect(app.workspace.readConfigFile("config.toml")).toMatch(
+        /^runtime = "podman"$/m,
+      );
+    },
+  );
+
+  test("configures both selected engines as rootless without a second selection", async () => {
+    await using app = await setupSandboxAppTest();
+    const execution = app.cli.run("init", "--runtime", "microsandbox");
+    await confirmInitialAgents(app);
+    await selectCapability(app, "podman");
+    expect((await execution).exitCode).toBe(0);
+    expect(app.workspace.readConfigFile("config.toml")).not.toContain(
+      "container_engines =",
+    );
+    const result = await app.cli.run("config");
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stdout).toContain(
+      "Container engines: rootless docker, rootless podman",
+    );
+  });
+
+  test("deselecting Docker leaves no guest engine or engine disk", async () => {
+    await using app = await setupSandboxAppTest();
+    const execution = app.cli.run("init", "--runtime", "microsandbox");
+    await confirmInitialAgents(app);
+    await selectCapability(app, "docker");
+    const result = await execution;
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).not.toContain("container_engines = []");
+    const config = await app.cli.run("config");
+    expect(config.exitCode, config.stderr).toBe(0);
+    expect(config.stdout).toContain("Container engines: none");
+    expect(config.stdout).not.toContain("Engine disk:");
+    expect(app.workspace.readConfigFile("docker/Dockerfile")).not.toContain(
+      "sandbox-install-engines",
+    );
+    expect(app.workspace.readConfigFile("config.toml")).not.toMatch(
+      /^(container_engines|guest_root|nested_virtualization)\s*=/m,
+    );
+  });
+
+  test("restores selected tools without overwriting manual pins or adding Docker", async () => {
+    await using app = await setupSandboxAppTest();
+    const existing =
+      "# Tools: podman,microsandbox\nFROM sandbox-base:latest\nUSER root\nRUN sandbox-install-engines podman@5.4.2 microsandbox\n";
+    app.global.writeDockerfile(existing);
+    const execution = app.cli.run("init", "--runtime", "microsandbox");
+    await reviewUserCapabilities(app);
+    await openDiffActions(app, "docker/Dockerfile");
+    expect(app.tui.screen()).toContain(
+      "+RUN sandbox-install-engines podman microsandbox",
+    );
+    await app.tui.user.down();
+    await app.tui.user.enter();
+    expect((await execution).exitCode).toBe(0);
+    expect(app.workspace.readConfigFile("docker/Dockerfile")).toBe(existing);
+  });
+
+  test.each(["docker", "podman", "microsandbox"])(
+    "rejects user tool %s in project init",
+    async (tool) => {
+      await using app = await setupSandboxAppTest();
+      resetNonGitProject(app);
+      const result = await app.cli.run("init", "--project", "--tools", tool);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain(`Install ${tool} in the user image`);
+      expect(
+        app.workspace.projectFileExists(".sandbox/docker/Dockerfile"),
+      ).toBe(false);
+    },
+  );
+
   test("writes the runtime from --runtime to the user config", async () => {
     await using app = await setupSandboxAppTest();
 
@@ -360,7 +465,9 @@ describe("sandbox init", () => {
 
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain("Unknown runtime: foo");
-    expect(result.stdout).toContain("docker, podman, apple-container, auto");
+    expect(result.stdout).toContain(
+      "docker, podman, apple-container, microsandbox, auto",
+    );
     expect(app.workspace.configFileExists("config.toml")).toBe(false);
   });
 

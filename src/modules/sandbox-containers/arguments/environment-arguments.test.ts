@@ -6,6 +6,7 @@ test.each([
   "XAUTHORITY",
   "WAYLAND_DISPLAY",
   "WAYLAND_SOCKET",
+  "SANDBOX_SUPERVISOR_STATUS",
   "SANDBOX_HOST_BRIDGE_TOKEN",
   "SANDBOX_HOST_BRIDGE_CERTIFICATE",
 ])("reserves session-owned %s", (name) => {

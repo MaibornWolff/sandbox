@@ -16,7 +16,10 @@ import {
 import { getProjectFileDefinitions } from "../files/generated-file-definition.js";
 import { detectProjectCapabilities } from "../tools/detection.js";
 import type { ToolDefinition } from "../tools/tool-definition.js";
-import { TOOL_REGISTRY } from "../tools/tool-registry.js";
+import {
+  PROJECT_TOOL_REGISTRY,
+  TOOL_REGISTRY,
+} from "../tools/tool-registry.js";
 import { getToolsById, selectTools } from "../tools/tool-selection.js";
 import {
   copyBuildContextFiles,
@@ -25,8 +28,16 @@ import {
 import { displayInitAssistHint } from "./initialization-display.js";
 
 function validateToolIds(toolIds: string[]): string[] {
-  const validIds = TOOL_REGISTRY.map((tool) => tool.id);
+  const validIds = PROJECT_TOOL_REGISTRY.map((tool) => tool.id);
   const invalidIds = toolIds.filter((id) => !validIds.includes(id));
+  const userOnly = invalidIds.filter((id) =>
+    TOOL_REGISTRY.some((tool) => tool.id === id),
+  );
+  if (userOnly.length > 0) {
+    throw new Error(
+      `Install ${userOnly.join(", ")} in the user image. Run sandbox init without --project.`,
+    );
+  }
   if (invalidIds.length > 0) {
     writeStandardOutput(
       chalk.red(`Unknown tool IDs: ${invalidIds.join(", ")}`),
@@ -109,7 +120,7 @@ export async function initializeProject(toolIds?: string[]): Promise<void> {
   const projectRoot = await getRepoRootPath(currentDirectory);
   const selectedToolIds = nonInteractive
     ? validateToolIds(toolIds)
-    : await selectProjectTools(projectRoot, TOOL_REGISTRY);
+    : await selectProjectTools(projectRoot, PROJECT_TOOL_REGISTRY);
 
   writeStandardOutput();
   if (nonInteractive)

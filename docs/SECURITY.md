@@ -9,7 +9,8 @@ It does not make untrusted code safe or protect data from an agent you give acce
   The complete project is writable by default, including hidden files, `.git`, and project secrets.
   Starting in a subdirectory does not narrow that access.
 - **Network.** The [network allowlist](NETWORK-FIREWALL.md) limits where outbound connections can go.
-- **Privileges.** Sessions run as a non-root user after privileged startup configures the environment and firewall.
+- **Privileges.** Sessions start as a non-root user after privileged setup.
+  With Microsandbox, you can grant that user [passwordless sudo](#microsandbox-privileges).
 - **Project configuration.** [Project trust](PROJECTS.md) requires approval before Sandbox applies project settings or Dockerfiles.
 
 These controls reduce the reach of mistakes and prompt injection.
@@ -41,6 +42,20 @@ See [file mounts](MOUNTS.md#expose-another-host-path) for setup and review steps
   State what access the user approved and what extra access the agent received.
 - **Fix the boundary, not the feature.** Preserve approved external mounts when fixing an approval or isolation failure.
 
+## Microsandbox privileges
+
+The host enforces [network rules](NETWORK-FIREWALL.md#microsandbox-network-access) and read-only host mounts outside the VM.
+Two optional user settings give **all workspace processes** more access:
+
+- `guest_root = true` grants passwordless sudo.
+  Guest root can change guest services and read files hidden by other mounts.
+  [Rootful engines](MICROSANDBOX.md#select-guest-engines) also give effective guest root.
+- `nested_virtualization = true` lets workspace processes create VMs through `/dev/kvm`.
+  It does not require sudo.
+
+Both settings default to `false`.
+[Project settings](CONFIGURATION.md#microsandbox-settings) cannot turn them on.
+
 ## What remains exposed
 
 - **Secrets.** The agent can read secrets in project files, mounts, settings, persisted credentials, and forwarded environment variables.
@@ -69,7 +84,7 @@ See [file mounts](MOUNTS.md#expose-another-host-path) for setup and review steps
 - **Container escapes and root escalation.** Sandbox relies on the runtime and host for isolation.
   Kernel and runtime vulnerabilities can break that boundary.
   A container does not necessarily have a separate kernel or the same boundary as a dedicated microVM.
-  Container root can change protected state, including the firewall.
+  On Docker, Podman and Apple `container`, container root can change protected state, including the guest firewall.
 - **Image builds.** The session firewall does not protect builds that execute Dockerfile instructions and download third-party tools.
   Review project Dockerfiles, dependency sources, and tools before you trust them.
 - **Automatic approval.** An agent can edit the writable `.sandbox/` directory.

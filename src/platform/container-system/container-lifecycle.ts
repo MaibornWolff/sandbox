@@ -27,6 +27,39 @@ function containerPath(absolutePath: string): string {
   );
 }
 
+export async function syncGuestStorage(): Promise<void> {
+  await executeContainerCommand("/usr/bin/sync", [
+    "-f",
+    "/var/lib/sandbox-engine",
+  ]);
+}
+
+export function reportSupervisorStatus(code: number): void {
+  const target = getSandboxEnvironment().variables.SANDBOX_SUPERVISOR_STATUS;
+  if (target === undefined) return;
+  if (
+    target !== "/run/sb-supervisor.status" ||
+    !Number.isInteger(code) ||
+    code < 0 ||
+    code > 255
+  ) {
+    throw new Error("Invalid Microsandbox supervisor status.");
+  }
+  const fd = fs.openSync(
+    containerPath(target),
+    fs.constants.O_WRONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
+  );
+  try {
+    const file = fs.fstatSync(fd);
+    if (!file.isFile() || file.size !== 0) {
+      throw new Error("Expected an empty Microsandbox supervisor status file.");
+    }
+    fs.writeFileSync(fd, String(code));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 export function prepareContainerState(): void {
   clearContainerReady();
   fs.rmSync(containerPath(CONTAINER_START_PHASE_FILE), { force: true });

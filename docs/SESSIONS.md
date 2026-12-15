@@ -68,6 +68,30 @@ Stopping a container interrupts its sessions.
 Use `sandbox container start` for foreground startup diagnostics, not a normal agent session.
 It does not provide session environment values or host bridge capabilities.
 
+## Run a command in an existing sandbox
+
+Use `sandbox run` to start a session, with a new container or VM if necessary.
+Use `sandbox exec` to run a command only if the selected session is still running.
+
+On the host, set `ID` to a session ID from `sandbox status --all`:
+
+```bash
+sandbox exec --session "$ID" -- ls /tmp
+printf 'Hello from the host\n' | sandbox exec --session "$ID" -- cat
+```
+
+Like `status --session`, `exec` accepts a full ID or a unique prefix of at least six characters.
+It fails if the session is missing or the prefix is ambiguous.
+
+The command runs as `sandbox` in the same container or VM, without a new session, a command wrapper or a TTY.
+It does not inherit the selected shell's environment or working directory.
+The command can send binary data back before you close stdin.
+Only the command writes to stdout.
+Sandbox keeps stderr separate and returns the command's exit code.
+Closing the connection leaves the original session running.
+
+To use `exec` from an editor or another host tool, see [Connect a host application to a running sandbox](guides/external-applications.md).
+
 ## Machine-readable status
 
 ```bash
@@ -109,14 +133,14 @@ Document fields:
 | Field | Type | Meaning |
 |---|---|---|
 | `schemaVersion` | number | Version of the format, currently `1` |
-| `runtime` | string | The runtime that status used: `"docker"`, `"podman"`, or `"apple-container"` |
+| `runtime` | string | The runtime that status used: `"docker"`, `"podman"`, `"apple-container"`, or `"microsandbox"` |
 | `containers` | array | Running Sandbox containers of the current project, or of all projects with `--all`. With `--session`, only the container of that session, with only that session in `sessions`. |
 
 Container fields:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `containerId` | string | Container ID as the runtime reports it. Use it with the commands of the CLI that `runtime` names, for example `docker stats <containerId>`. With `apple-container`, the ID is equal to the container name. |
+| `containerId` | string | Opaque ID of the container or VM. Apple `container` reports the container name. Microsandbox reports a VM ID such as `local:58` and uses `name` for the Sandbox alias. |
 | `name` | string | Container name |
 | `project.slug` | string | Project slug |
 | `project.dir` | string or `null` | Project folder on the host. `null` for containers from older Sandbox versions. |
@@ -137,6 +161,8 @@ Session fields:
 
 Rules for tools:
 
+- Use the full session `id` for `status --session` and `exec --session`.
+  To check whether the instance changed, compare `runtime` and `containerId` without parsing the ID.
 - Read the document from stdout. Sandbox writes logs, warnings, and errors to stderr.
 - Exit code 0 means that stdout contains the document.
   Without running containers, `containers` is an empty array.

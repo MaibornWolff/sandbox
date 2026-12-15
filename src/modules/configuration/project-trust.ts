@@ -23,6 +23,7 @@ interface ProjectTrustOptions {
 }
 
 interface ProjectTrust {
+  readonly hash: string | null;
   readonly trusted: boolean;
   readonly reason: TrustReason;
   approve(trustedAt: string, currentMounts: readonly string[]): void;
@@ -100,6 +101,7 @@ export function inspectProjectTrust(
   const hash = computeProjectTrustHash(options.sandboxDir, options.mounts);
   const reason = getTrustReason(options, hash);
   return {
+    hash,
     trusted: reason === "trusted" || reason === "no-config",
     reason,
     approve(trustedAt, currentMounts) {

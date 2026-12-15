@@ -4,6 +4,20 @@ import {
 } from "./container-paths.js";
 import { SESSION_MARKER_READ_LIMIT } from "./session-status.js";
 
+export function buildVsockRelayCommand(
+  runtimeDirectory: string,
+  guestPort: number,
+) {
+  return [
+    "/usr/bin/python3",
+    "-I",
+    "-S",
+    "-u",
+    `${runtimeDirectory}/src/platform/container-system/guest/vsock-relay.py`,
+    String(guestPort),
+  ];
+}
+
 function buildSessionOperation(
   runtimeDirectory: string,
   operation: "__launch-session" | "__stop-session",

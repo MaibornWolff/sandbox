@@ -84,6 +84,34 @@ describe("capability tree editor", () => {
     }
   });
 
+  test("explains guest runtime support while selecting and reviewing an engine", async () => {
+    const terminal = createTestTerminal({ columns: 120 });
+    try {
+      const answer = terminal.run(() => selectTools());
+      await terminal.waitForText("Configure capabilities");
+      await terminal.user.type("/podman");
+      await terminal.waitForText("Podman");
+      await terminal.user.enter();
+      await terminal.user.down(2);
+      await terminal.waitForText("Install Podman in the workspace.");
+      const selection = terminal.screen();
+      await terminal.user.space();
+      await terminal.user.type("G");
+      await terminal.user.enter();
+      await terminal.waitForText("Review capabilities");
+      const review = terminal.screen();
+      await terminal.user.enter();
+      expect(await answer).toEqual(["podman"]);
+      for (const screen of [selection, review]) {
+        expect(screen).toContain(
+          "Only the Microsandbox runtime supports guest engines.",
+        );
+      }
+    } finally {
+      await terminal.dispose();
+    }
+  });
+
   test("shows direct and automatic dependency reasons in review", async () => {
     const terminal = createTestTerminal({ columns: 120 });
     try {

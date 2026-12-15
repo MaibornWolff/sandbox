@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
+import { createReadStream, statSync } from "node:fs";
 import path from "node:path";
 import { listFilesRecursively } from "./file.js";
 
@@ -16,6 +16,14 @@ function getNormalizedMode(directory: string, entry: DirectoryEntry): number {
     (statSync(path.join(directory, entry.relativePath)).mode & 0o111) !== 0 ||
     content.subarray(0, 2).toString() === "#!";
   return executable ? 0o555 : 0o444;
+}
+
+export async function fileIntegrity(file: string) {
+  const hash = createHash("sha512");
+  for await (const chunk of createReadStream(file)) {
+    hash.update(chunk);
+  }
+  return `sha512-${hash.digest("base64")}`;
 }
 
 export function hashDirectoryContents(directory: string): string {

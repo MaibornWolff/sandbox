@@ -20,7 +20,7 @@ export { assertSandboxSuccess } from "#test/e2e-sandbox-helpers.js";
 
 import { findExecutable } from "./executable.js";
 import { log, logError, logLines } from "./log.js";
-import { getE2eRuntime } from "./runtime.js";
+import { getE2eRuntime, stageVmProvider } from "./runtime.js";
 
 const SANDBOX_BIN = resolve(
   process.env.SANDBOX_BIN ?? "./dist/apps/sandbox/main.js",
@@ -249,7 +249,13 @@ function createIsolatedHome(configDir: string): string {
 function preservePodmanConnection(
   runtime: string | undefined,
 ): Readonly<Record<string, string>> {
-  if (runtime !== undefined && runtime !== "podman") return {};
+  if (
+    runtime !== undefined &&
+    runtime !== "podman" &&
+    runtime !== "microsandbox"
+  ) {
+    return {};
+  }
   if (process.env.PODMAN_CONNECTIONS_CONF !== undefined) return {};
 
   const configHome = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
@@ -262,9 +268,113 @@ function preservePodmanConnection(
     : {};
 }
 
+function vmEnvironment(
+  runtime: string | undefined,
+  dataHome?: string,
+): Record<string, string> {
+  if (runtime !== "microsandbox") return {};
+  const root = process.env.SANDBOX_TEST_VM_ROOT;
+  if (!root) {
+    throw new Error(
+      "Use bun run test:e2e:microsandbox for an isolated VM store.",
+    );
+  }
+  const data = dataHome ?? join(root, "data");
+  stageVmProvider(data);
+  const env: Record<string, string> = {
+    MSB_HOME: join(root, "msb"),
+    XDG_DATA_HOME: data,
+  };
+  // The isolated HOME hides Podman machine metadata from builder discovery.
+  if (
+    process.platform === "darwin" &&
+    !process.env.CONTAINER_HOST &&
+    !process.env.CONTAINER_CONNECTION
+  ) {
+    const socket = join(
+      process.env.XDG_DATA_HOME ?? join(homedir(), ".local/share"),
+      "containers/podman/machine/podman.sock",
+    );
+    if (existsSync(socket)) {
+      env.CONTAINER_HOST = `unix://${socket}`;
+    }
+  }
+  return env;
+}
+
+export async function executeSandbox(options: {
+  binary: string;
+  args: string[];
+  cwd: string;
+  env: Readonly<Record<string, string | undefined>>;
+  outputDirectory: string;
+  timeoutSeconds: number;
+  terminal?: boolean;
+  input?: string;
+  expectedExitCode?: number;
+}): Promise<SandboxResult> {
+  const {
+    binary,
+    args: sandboxArgs,
+    cwd,
+    terminal,
+    timeoutSeconds: timeout,
+  } = options;
+  const commandArgs = [timeoutBin];
+  // Keep interactive children in the terminal's foreground process group.
+  if (terminal) commandArgs.push("--foreground");
+  commandArgs.push(String(timeout), binary, ...sandboxArgs);
+  const allArgs = terminal
+    ? buildTerminalCommandArgs({
+        scriptPath: resolveTerminalBin(),
+        commandArgs,
+        platform: process.platform,
+      })
+    : commandArgs;
+
+  log(
+    `→ sandbox ${sandboxArgs.join(" ")} (${terminal ? "terminal, " : ""}cwd: ${cwd}, timeout: ${timeout}s)`,
+  );
+  const start = performance.now();
+
+  const proc = spawnCapturedProcess({
+    command: allArgs,
+    cwd,
+    env: options.env,
+    input: options.input,
+    outputDirectory: options.outputDirectory,
+  });
+
+  const exitCode = await proc.exited;
+  const { stdout: stdoutBuf, stderr: stderrBuf } = proc.readOutput();
+  const elapsed = ((performance.now() - start) / 1000).toFixed(1);
+
+  const result: SandboxResult = {
+    command: ["sandbox", ...sandboxArgs],
+    stdout: sanitizeSandboxOutput(stdoutBuf),
+    stderr: sanitizeSandboxOutput(stderrBuf),
+    rawStdout: stdoutBuf,
+    rawStderr: stderrBuf,
+    exitCode,
+  };
+
+  if (exitCode !== (options.expectedExitCode ?? 0)) {
+    logError(`✗ exit=${exitCode} (${elapsed}s)`);
+    logLines("stderr", result.rawStderr);
+    logLines("stdout", result.rawStdout);
+  } else {
+    log(`✓ exit=${exitCode} (${elapsed}s)`);
+  }
+
+  return result;
+}
+
 export function createSandbox(opts?: SandboxOptions) {
   const cwd = opts?.cwd ?? process.cwd();
-  const defaultTimeout = opts?.timeoutSeconds ?? DEFAULT_TIMEOUT;
+  const runtime = getE2eRuntime();
+  const defaultTimeout =
+    opts?.timeoutSeconds ??
+    (runtime === "microsandbox" ? 120 : DEFAULT_TIMEOUT);
 
   // Keep bind-mounted fixtures under the E2E project. Colima shares
   // project paths but does not necessarily share the host OS temp directory.
@@ -275,7 +385,6 @@ export function createSandbox(opts?: SandboxOptions) {
     process.env.DOCKER_CONFIG ??
     (process.env.HOME ? join(process.env.HOME, ".docker") : undefined);
 
-  const runtime = getE2eRuntime();
   const podmanEnvironment = preservePodmanConnection(runtime);
 
   const templateConfigPath = process.env.SANDBOX_RUNTIME_ROOT
@@ -290,6 +399,7 @@ export function createSandbox(opts?: SandboxOptions) {
 
   const binary = opts?.binary ?? SANDBOX_BIN;
   const sandboxEnvironment = {
+    ...vmEnvironment(runtime, opts?.env?.XDG_DATA_HOME),
     ...podmanEnvironment,
     ...opts?.env,
     ...(dockerConfigDir ? { DOCKER_CONFIG: dockerConfigDir } : {}),
@@ -301,64 +411,22 @@ export function createSandbox(opts?: SandboxOptions) {
     execOptions: SandboxExecOptions,
     terminal: boolean,
   ): Promise<SandboxResult> {
-    const timeout = execOptions.timeoutSeconds ?? defaultTimeout;
-    const sandboxArgs = [...args];
-    const commandArgs = [timeoutBin];
-    // Keep interactive children in the terminal's foreground process group.
-    if (terminal) commandArgs.push("--foreground");
-    commandArgs.push(String(timeout), binary, ...sandboxArgs);
-    const allArgs = terminal
-      ? buildTerminalCommandArgs({
-          scriptPath: resolveTerminalBin(),
-          commandArgs,
-          platform: process.platform,
-        })
-      : commandArgs;
-
-    log(
-      `→ sandbox ${sandboxArgs.join(" ")} (${terminal ? "terminal, " : ""}cwd: ${cwd}, timeout: ${timeout}s)`,
-    );
-    const start = performance.now();
-
-    const proc = spawnCapturedProcess({
-      command: allArgs,
+    return executeSandbox({
+      binary,
+      args,
       cwd,
+      terminal,
+      timeoutSeconds: execOptions.timeoutSeconds ?? defaultTimeout,
       env: {
         ...process.env,
-        ...podmanEnvironment,
-        ...opts?.env,
-        ...execOptions.env,
-        ...(dockerConfigDir ? { DOCKER_CONFIG: dockerConfigDir } : {}),
-        HOME: homeDir,
+        ...sandboxEnvironment,
         SANDBOX_TRUST_ALL: "1",
+        ...execOptions.env,
         SANDBOX_CONFIG_DIR: configDir,
       },
       input: execOptions.stdin,
       outputDirectory: configDir,
     });
-
-    const exitCode = await proc.exited;
-    const { stdout: stdoutBuf, stderr: stderrBuf } = proc.readOutput();
-    const elapsed = ((performance.now() - start) / 1000).toFixed(1);
-
-    const result: SandboxResult = {
-      command: ["sandbox", ...sandboxArgs],
-      stdout: sanitizeSandboxOutput(stdoutBuf),
-      stderr: sanitizeSandboxOutput(stderrBuf),
-      rawStdout: stdoutBuf,
-      rawStderr: stderrBuf,
-      exitCode,
-    };
-
-    if (exitCode !== 0) {
-      logError(`✗ exit=${exitCode} (${elapsed}s)`);
-      logLines("stderr", result.rawStderr);
-      logLines("stdout", result.rawStdout);
-    } else {
-      log(`✓ exit=0 (${elapsed}s)`);
-    }
-
-    return result;
   }
 
   function exec(

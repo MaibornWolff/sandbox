@@ -245,6 +245,17 @@ describe("file-definitions", () => {
       });
     }
 
+    it("does not restore user-only installers from project tool comments", () => {
+      const content = scoped(
+        () =>
+          getProjectFileDefinitions()[1]?.getTemplate({
+            toolIds: ["podman", "node", "microsandbox", "docker"],
+          }) ?? "",
+      );
+      expect(content).toContain("# Tools: node\n");
+      expect(content).not.toContain("sandbox-install-engines");
+    });
+
     it("extends the base image without a user Dockerfile", () => {
       const content = scoped(
         () =>

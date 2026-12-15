@@ -4,7 +4,7 @@
 
 <h1 align="center">Sandbox</h1>
 
-Run coding agents in a container with your tools, your settings, and limits on host and network access.
+Run coding agents in a container or local VM with your tools, your settings, and limits on host and network access.
 Use [Claude Code](https://code.claude.com/docs/en/overview), [Codex](https://developers.openai.com/codex/cli/), [OpenCode](https://opencode.ai/docs/), [Pi](https://github.com/badlogic/pi-mono), or any command.
 
 ```bash
@@ -36,7 +36,7 @@ Remove entries you do not need.
 - **Customize your tools.** Keep personal tools in a user image and project dependencies in a project image.
 - **Share project settings.** Commit team configuration without replacing personal settings.
 - **Keep state between runs.** Reuse agent state and dependency caches.
-- **Choose your runtime.** Use Docker, Podman, or Apple `container` with the same CLI.
+- **Choose your runtime.** Use Docker, Podman, Apple `container` or [Microsandbox](docs/MICROSANDBOX.md) with the same CLI.
 
 See [alternatives](#alternatives) if you need a different isolation boundary.
 
@@ -45,11 +45,18 @@ See [alternatives](#alternatives) if you need a different isolation boundary.
 ### 1. Install the prerequisites
 
 Install and start a supported container engine: [Docker](https://docs.docker.com/engine/), [Podman](https://podman.io/docs/installation), or [Apple `container`](https://github.com/apple/container).
-Follow [runtime setup](docs/RUNTIMES.md) before installing one, especially on Windows or Apple silicon.
+For a local VM instead, see [Microsandbox setup](docs/MICROSANDBOX.md).
+Review [runtime requirements](docs/RUNTIMES.md) before installing a runtime, especially on Windows or Apple silicon.
 
 ### 2. Install and configure Sandbox
 
-Download a [standalone release](docs/INSTALL.md) to install Sandbox without Node.js or Bun.
+On macOS or Linux with glibc, install with Homebrew:
+
+```bash
+brew install maibornwolff/tap/sandbox
+```
+
+Homebrew and [standalone release downloads](docs/INSTALL.md) do not require Node.js or Bun.
 
 To install from the npm registry, first install [Node.js](https://nodejs.org/en/download) 24.22.1 or a later Node.js 24 release.
 Then use npm, [pnpm](https://pnpm.io/cli/add), or [Bun](https://bun.sh/docs/pm/cli/install):
@@ -100,8 +107,6 @@ Later runs reuse cached images and compatible containers.
 - [Project configuration](docs/PROJECTS.md): share team settings and review trust prompts.
 - [Shared settings](docs/SETTINGS-SYNC.md): reuse agent configuration without replacing container defaults.
 - [Persistence](docs/PERSISTENCE.md): keep agent state and separate container dependencies from host dependencies.
-- [Agent skills](docs/AGENT-SKILLS.md): share skills between agents and projects.
-- [Shell customization](docs/SHELL.md): add aliases, environment variables, and shell setup.
 
 ### Control access
 
@@ -119,6 +124,7 @@ Later runs reuse cached images and compatible containers.
 
 ### Integrations
 
+- [External applications](docs/guides/external-applications.md): connect a host tool to a guest process or Unix socket.
 - [Herdr App integration](docs/guides/herdr-app-integration.md): use Herdr safely inside Sandbox for subagents, agent teams, and background jobs, and view them in Herdr App.
 
 ## Reference and help

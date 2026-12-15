@@ -12,11 +12,11 @@ import {
   type ContainerRuntimeOptions,
   DEFAULT_CONTAINER_RUNTIME_OPTIONS,
 } from "./runtime-options.js";
-import type { RuntimeProbe } from "./runtime-types.js";
+import type { RuntimeId, RuntimeProbe } from "./runtime-types.js";
 import type { SandboxRuntimeSelection } from "./sandbox-contract.js";
 
 export interface RuntimeResolutionRequest {
-  readonly configuredRuntime?: string;
+  readonly configuredRuntime?: RuntimeId;
   readonly options: ContainerRuntimeOptions;
 }
 

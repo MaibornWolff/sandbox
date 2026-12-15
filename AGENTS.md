@@ -15,7 +15,7 @@ If [AGENTS.local.md](AGENTS.local.md) exists, read it once per checkout per sess
 - Run `bun check` after changes to code, scripts, or configuration. Use individual checks only for targeted debugging.
 - For documentation-only changes, check links and run `git diff --check`. Run `bun check` only if the user requests it.
 - Keep deprecation diagnostics fatal and fix their causes rather than suppressing them.
-- For user-visible changes, update `CHANGELOG.md` under `Unreleased` and include migration steps for breaking changes. Write for product users, not contributors. Keep released sections unchanged except for factual corrections.
+- In `CHANGELOG.md`, describe user-visible changes since the last release under `Unreleased`. For follow-ups to unreleased features, revise the existing entry only if users need different information to adopt or use the feature. Otherwise leave it unchanged. Include migration steps for breaking changes. Keep released sections unchanged except for factual corrections.
 - Create repository worktrees under `.agents/worktrees/`.
 - After creating a worktree, symlink its `AGENTS.local.md` to the main checkout's `AGENTS.local.md` if that file exists. For a worktree directly under `.agents/worktrees/`, use `../../../AGENTS.local.md` as the link target.
 

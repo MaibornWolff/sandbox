@@ -1,12 +1,16 @@
+import path from "node:path";
 import { getClock, waitWithTimeout } from "#platform/clock/index.js";
+import { getHostEnvironment } from "#platform/environment/index.js";
+import { fileIntegrity } from "#platform/filesystem/index.js";
 import {
   ExecError,
+  executeProcessCommand,
   getProcessManager,
   type ManagedProcess,
   type ProcessResult,
 } from "#platform/process/index.js";
 
-import { getErrorMessage } from "#shared/errors/index.js";
+import { getErrorMessage, isFileNotFoundError } from "#shared/errors/index.js";
 
 const REGISTRY_HINT =
   "Check your network connection and configured npm registry.";
@@ -17,29 +21,31 @@ const PERMISSION_HINT =
 
 async function boundedResult(
   child: ManagedProcess<ProcessResult>,
-  timeout: number,
+  timeout: { milliseconds: number; operation: string },
 ): Promise<ProcessResult> {
   const result = await waitWithTimeout(child.result, {
     clock: getClock(),
-    milliseconds: timeout,
+    milliseconds: timeout.milliseconds,
   });
   if (result.completed) return result.value;
   await child.stop({
     gracefulTimeoutMilliseconds: 1_000,
     forceTimeoutMilliseconds: 1_000,
   });
-  throw new Error("npm update check timed out");
+  throw new Error(`npm ${timeout.operation} timed out`);
 }
 
 async function executeNpm(options: {
   readonly command: string;
   readonly args: readonly string[];
   readonly interactive?: boolean;
-  readonly timeout?: number;
+  readonly cwd?: string;
+  readonly timeout?: { milliseconds: number; operation: string };
 }): Promise<string> {
   await using child = getProcessManager().start({
     command: options.command,
     args: options.args,
+    cwd: options.cwd,
     lifetime: "application",
     interaction: { mode: "non-interactive" },
     stdio: options.interactive ? "inherit" : "capture",
@@ -75,6 +81,59 @@ function classifiedError(message: string, cause: unknown): Error {
   return new Error(message);
 }
 
+export async function unpackVerifiedPackage(
+  name: string,
+  version: string,
+  integrity: string,
+  directory: string,
+) {
+  const archive = path.join(
+    directory,
+    `${name.replace(/^@/u, "").replace("/", "-")}-${version}.tgz`,
+  );
+  const processes = getProcessManager();
+  try {
+    await executeNpm({
+      command: "npm",
+      args: ["pack", "--ignore-scripts", `${name}@${version}`],
+      cwd: directory,
+      timeout: { milliseconds: 120_000, operation: "package download" },
+    });
+  } catch (error) {
+    if (!isFileNotFoundError(error)) {
+      throw error;
+    }
+    const { variables } = getHostEnvironment();
+    const registry =
+      variables.npm_config_registry ??
+      variables.NPM_CONFIG_REGISTRY ??
+      "https://registry.npmjs.org";
+    const url = `${registry.replace(/\/$/u, "")}/${name}/-/${path.basename(name)}-${version}.tgz`;
+    await executeProcessCommand(processes, "curl", [
+      "-q",
+      "-fsSL",
+      "--proto",
+      "=https",
+      "--max-time",
+      "120",
+      "-o",
+      archive,
+      "--",
+      url,
+    ]);
+  }
+  if ((await fileIntegrity(archive)) !== integrity) {
+    throw new Error(`Checksum mismatch for ${name}@${version}.`);
+  }
+  await executeProcessCommand(processes, "tar", [
+    "-xzf",
+    archive,
+    "-C",
+    directory,
+  ]);
+  return path.join(directory, "package");
+}
+
 /** Fetch the latest version of a package from the npm registry. */
 export async function fetchLatestVersion(packageName: string): Promise<string> {
   try {
@@ -82,7 +141,7 @@ export async function fetchLatestVersion(packageName: string): Promise<string> {
       await executeNpm({
         command: "npm",
         args: ["view", packageName, "version"],
-        timeout: 15_000,
+        timeout: { milliseconds: 15_000, operation: "update check" },
       })
     ).trim();
   } catch (error) {

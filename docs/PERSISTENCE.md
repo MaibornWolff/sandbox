@@ -48,11 +48,23 @@ persist_paths = [{ path = "/nix", use_named_volume = "nix" }]
 
 This storage is global across projects.
 Docker and Podman use named volumes.
-Apple uses runtime-owned host directories and initializes new storage from image contents.
+Apple and Microsandbox use runtime-managed directories and initialize new storage from image contents.
 
 Use an absolute or home-relative path.
 Do not combine `use_named_volume` with `default`, `only_if_exists`, or a glob.
 Use each volume name once.
+
+## Microsandbox engine data
+
+Docker and Podman share disk space but keep separate images and volumes.
+By default, Sandbox discards both stores when the VM stops.
+
+To keep them, set `container_engine_persist = true` under `[runtimes.microsandbox]` in your user configuration.
+
+- Stop the previous VM before reusing its disk.
+- Changing permissions or engine modes can select a different disk.
+- `container_engine_disk` sets the size of new disks only.
+- **Sandbox cannot delete retained disks**, even with `sandbox clean --data`.
 
 ## Remove data
 

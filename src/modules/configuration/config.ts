@@ -1,9 +1,9 @@
 import type { CommandPattern } from "#modules/host-command-escape/index.js";
-import type { ContainerRuntimeOptions } from "#platform/container-runtime/index.js";
+import type {
+  ContainerRuntimeOptions,
+  RuntimeId,
+} from "#platform/container-runtime/index.js";
 import type { NetworkPortSelection } from "./network-port-selection.js";
-
-export const RUNTIME_IDS = ["docker", "podman", "apple-container"] as const;
-export type RuntimeId = (typeof RUNTIME_IDS)[number];
 
 export const CLIPBOARD_MODES = ["enabled", "disabled"] as const;
 type ClipboardMode = (typeof CLIPBOARD_MODES)[number];

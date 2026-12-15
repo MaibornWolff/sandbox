@@ -12,6 +12,7 @@ import { getTerminal } from "#platform/terminal/index.js";
 import { diagnoseContainerX11 } from "#platform/x11-clipboard/index.js";
 import { runClipboardProxyCommand } from "./clipboard-proxy-command.js";
 import { runContainerEntrypoint } from "./entrypoint.js";
+import { guestLaunch } from "./guest-engine.js";
 
 export function createContainerToolsProgram(
   version: string,
@@ -34,8 +35,20 @@ export function createContainerToolsProgram(
   program
     .command("entrypoint [defaultCommand...]")
     .description("Run the container entrypoint")
-    .action(async (defaultCommand: string[]) => {
-      setExitCode(await runContainerEntrypoint(defaultCommand));
+    .action(async () => {
+      setExitCode(await runContainerEntrypoint());
+    });
+
+  program
+    .command("microsandbox-entrypoint <engine>")
+    .description("Run the Microsandbox guest supervisor")
+    .option("--guest-root", "Allow passwordless guest sudo")
+    .action(async (engine: string, options: { guestRoot?: boolean }) => {
+      setExitCode(
+        await runContainerEntrypoint(
+          guestLaunch(engine, options.guestRoot === true),
+        ),
+      );
     });
 
   program

@@ -1,5 +1,6 @@
 import { aiAgentsPreset } from "./ai-agents.js";
 import { browserDocumentsPreset } from "./browser-documents.js";
+import { containerToolsPreset } from "./container-tools.js";
 import { developerToolsPreset } from "./developer-tools.js";
 import { dotnetPreset } from "./dotnet.js";
 import { goPreset } from "./go.js";
@@ -21,5 +22,6 @@ export const PRESET_REGISTRY = [
   developerToolsPreset,
   platformToolsPreset,
   browserDocumentsPreset,
+  containerToolsPreset,
   aiAgentsPreset,
 ] as const;

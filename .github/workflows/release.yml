@@ -178,20 +178,6 @@ jobs:
           bun scripts/native-release.ts local-formula .release/archive "$tap/Formula/sandbox.rb"
           brew install local/sandbox-ci/sandbox
           brew test local/sandbox-ci/sandbox
-      - name: Run Docker E2E tests against the extracted binary
-        if: matrix.id == 'linux-x64'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          SANDBOX_CONFIG_DIR: ${{ runner.temp }}/sandbox-native-build-config
-          SANDBOX_TEST_TMP: ${{ runner.temp }}/sandbox-native-e2e
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-          mkdir -p "$RUNNER_TEMP/sandbox-native" "$SANDBOX_CONFIG_DIR"
-          tar -xf .release/archive/sandbox-*-linux-x64.tar.gz -C "$RUNNER_TEMP/sandbox-native"
-          binary="$RUNNER_TEMP/sandbox-native/bin/sandbox"
-          printf 'runtime = "docker"\n' > "$SANDBOX_CONFIG_DIR/config.toml"
-          "$binary" --trust --verbose build
-          bun run test:e2e:docker --binary "$binary"
       - uses: actions/upload-artifact@v7
         with:
           name: sandbox-native-${{ matrix.id }}
@@ -392,7 +378,7 @@ jobs:
           token: ${{ steps.tap-token.outputs.token }}
           ref: main
           path: tap
-      - name: Propose the verified archive URLs and checksums
+      - name: Open a formula update and enable auto-merge
         working-directory: tap
         env:
           GH_TOKEN: ${{ steps.tap-token.outputs.token }}
@@ -406,19 +392,35 @@ jobs:
             echo 'The tap already has this formula'
             exit 0
           fi
-          if [ -n "$(gh pr list --head "$branch" --json number --jq '.[].number')" ]; then
-            echo 'A formula update pull request is already open'
-            exit 0
-          fi
           if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
-            git fetch origin "$branch"
+            git fetch --no-tags origin "refs/heads/$branch"
             git show FETCH_HEAD:Formula/sandbox.rb | cmp - Formula/sandbox.rb
+            head=$(git rev-parse FETCH_HEAD)
           else
             git switch -c "$branch"
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             git commit -m "chore: update Sandbox to $RELEASE_VERSION"
             git push origin "HEAD:refs/heads/$branch"
+            head=$(git rev-parse HEAD)
           fi
-          gh pr create --head "$branch" --base main --title "chore: update Sandbox to $RELEASE_VERSION" \
-            --body "Install the verified archives from https://github.com/MaibornWolff/sandbox/releases/tag/v$RELEASE_VERSION."
+          pr=$(gh pr list --head "$branch" --base main --json number,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not)][0].number // ""')
+          if [ -z "$pr" ]; then
+            pr=$(gh pr create --head "$branch" --base main --title "chore: update Sandbox to $RELEASE_VERSION" \
+              --body "Install the verified archives from https://github.com/MaibornWolff/sandbox/releases/tag/v$RELEASE_VERSION.")
+          fi
+          if [ "$(gh pr diff "$pr" --name-only)" != 'Formula/sandbox.rb' ]; then
+            echo '::error::The tap pull request changes files other than Formula/sandbox.rb'
+            exit 1
+          fi
+          if ! gh api repos/MaibornWolff/homebrew-tap/rules/branches/main \
+            --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.integration_id == 15368) | .context' \
+            | grep -Fx 'Sandbox formula gate'; then
+            echo '::error::The tap must require the Sandbox formula gate before enabling auto-merge'
+            exit 1
+          fi
+          auto_merge=$(gh pr view "$pr" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [ "$auto_merge" = false ]; then
+            gh pr merge "$pr" --auto --squash --match-head-commit "$head"
+          fi

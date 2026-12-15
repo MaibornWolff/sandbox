@@ -147,6 +147,7 @@ function mergeSandboxAliases(rawAgents, native) {
       program: root?.program ?? original?.program ?? pane.program,
       pinned: original?.pinned ?? Boolean(terminal.labels?.["herdr.pinned"]),
       status: original?.status ?? rootStatus,
+      workerReason: claim.reason,
     };
     if (original) list[index] = alias;
     else list.push(alias);
@@ -216,6 +217,7 @@ function groupRows(list, byPriority, rankOf) {
 
 export default class Agents extends View {
   timers = new Set();
+  pendingRefreshes = new Set();
 
   init(_props, cx) {
     if (props()?.sortMenu) return;
@@ -254,13 +256,13 @@ export default class Agents extends View {
 
   refreshPeers(cx) {
     const task = this.peers?.tick();
-    if (!task || this.peerNotifying) return;
-    this.peerNotifying = true;
+    if (!task || this.pendingRefreshes.has(task)) return;
+    this.pendingRefreshes.add(task);
     cx.spawn(async (c) => {
       try {
         await task;
       } finally {
-        this.peerNotifying = false;
+        this.pendingRefreshes.delete(task);
         if (!this.closed) c.notify();
       }
     });
@@ -531,6 +533,16 @@ export default class Agents extends View {
       );
   }
 
+  unknownWorkers(t, a, compact = false) {
+    return div()
+      .id(`workers-${a.address}`)
+      .flex_none()
+      .text_size(10.5)
+      .text_color(t.muted)
+      .tooltip(a.workerReason)
+      .child(compact ? "?" : "Unknown");
+  }
+
   collapsedAgentRow(t, a, i) {
     return h_flex()
       .id(`ag-${a.address}`)
@@ -552,6 +564,9 @@ export default class Agents extends View {
           .text_right()
           .text_color(a.focused ? t.foreground : t.muted)
           .child(String(i + 1)),
+      )
+      .when(Boolean(a.workerReason), (el) =>
+        el.child(this.unknownWorkers(t, a, true)),
       )
       .child(
         h_flex()
@@ -645,6 +660,9 @@ export default class Agents extends View {
             .text_color(t.dim)
             .child(duration(now - when)),
         ),
+      )
+      .when(Boolean(a.workerReason), (el) =>
+        el.child(this.unknownWorkers(t, a)),
       )
       .child(this.status(t, a, byPriority && !a.pinned));
   }

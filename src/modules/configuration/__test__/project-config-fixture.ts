@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { stringify as stringifyToml } from "smol-toml";
 import type { CommandPattern } from "#modules/host-command-escape/index.js";
+import type { RuntimeId } from "#platform/container-runtime/index.js";
 import type { AllowedNetwork, Config } from "../config.js";
 import { createConfigFromDefaults } from "../config-defaults.js";
 import { parseAllowedNetwork } from "../config-value-parsing.js";
@@ -17,7 +18,7 @@ interface TrustedProjectConfigOptions {
   readonly trustStorePath: string;
   readonly allowNetwork?: readonly AllowedNetwork[];
   readonly allowHostCommands?: readonly CommandPattern[];
-  readonly runtime?: "apple-container" | "docker" | "podman";
+  readonly runtime?: RuntimeId;
   readonly content?: string;
 }
 

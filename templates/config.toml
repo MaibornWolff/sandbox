@@ -1,6 +1,6 @@
 # Sandbox configuration - see README for details
 
-# Runtime: "docker", "podman", or "apple-container" (auto-detected if not set)
+# Runtime: "docker", "podman", "apple-container", or "microsandbox" (auto-detected if not set)
 # Automatic order: Docker, Podman, then Apple container.
 # Auto-detect selects the first running runtime, else the first installed one.
 # runtime = "docker"
@@ -245,6 +245,20 @@ mounts = [
 # Use "host" for primary macOS DNS, or "host-ipv6" for its bridge DNS proxy.
 # [runtimes.apple-container]
 # dns = "host"
+
+# Microsandbox is opt-in. Set runtime = "microsandbox" at the top of this file.
+# [runtimes.microsandbox]
+# builder = "auto"  # auto | podman | docker | vm
+# cpus = 4
+# memory = "4G"  # M and G mean MiB and GiB
+# root_disk = "4G"
+# net_strict = false  # true inspects HTTPS and can break SSH and TLS clients
+# dns_rebind_protection = false  # true blocks private DNS answers and can block VPN services
+# guest_root = false  # true grants passwordless sudo to scripts and hooks too
+# nested_virtualization = false  # true exposes /dev/kvm on supported hosts without granting sudo
+# Select Docker and Podman in sandbox init. Both run rootless by default.
+# container_engine_disk = "6G"  # shared by all selected engines
+# container_engine_persist = false  # true keeps project engine data after VM deletion
 
 # Session command prefix. Install or mount the executable and interpreter in the
 # container and grant execute permission. Bare names use the container PATH.

@@ -11,7 +11,10 @@ export {
   type SandboxContainer,
 } from "./lifecycle/container-discovery.js";
 /** @lintignore Public sandbox container lifecycle API. */
-export { executeInSandbox } from "./lifecycle/container-execution.js";
+export {
+  execInSession,
+  executeInSandbox,
+} from "./lifecycle/container-execution.js";
 /** @lintignore Public sandbox container models. */
 export type {
   CleanOptions,

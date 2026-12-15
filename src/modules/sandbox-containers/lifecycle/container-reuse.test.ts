@@ -4,11 +4,14 @@ import type { Clock } from "#platform/clock/index.js";
 import { provideClock } from "#platform/clock/index.js";
 import { createStatefulContainerRuntimeHarness } from "#platform/container-runtime/__test__/index.js";
 import {
+  type SandboxInstanceDetails,
   SandboxInstanceNameConflictError,
   type SandboxInstanceSpec,
+  type SandboxVmSpec,
 } from "#platform/container-runtime/index.js";
 import { runWithDependencies } from "#platform/dependency-injection/index.js";
 import { runWithTestLogger } from "#test/host-test-scope.js";
+import { computeContainerHash } from "../container-hashing.js";
 import {
   createFreshContainer,
   findOrCreateContainer,
@@ -56,7 +59,163 @@ async function startingContainerFixture() {
   };
 }
 
+function vmSpec(kinds: SandboxVmSpec["engines"]["kinds"]) {
+  const spec: SandboxInstanceSpec = {
+    ...createSpec(),
+    vm: {
+      cpus: 1,
+      memoryBytes: 2 ** 30,
+      rootDiskBytes: 2 ** 31,
+      network: { mode: "dns-sni", dnsRebindProtection: false, allow: [] },
+      guestRoot: false,
+      nestedVirtualization: false,
+      engines: {
+        kinds,
+        diskBytes: 2 ** 32,
+        persistent: false,
+      },
+      hostEndpoints: [{ guestPort: 49152, socketPath: "/tmp/new" }],
+    },
+    security: { capabilities: [], nestedContainerRuntime: false },
+  };
+
+  return spec;
+}
+
 describe("container reuse", () => {
+  test("concurrent clients with reversed engine order join the winner after an alias conflict", async () => {
+    const { runtime } = await createStatefulContainerRuntimeHarness({
+      runtime: "microsandbox",
+    }).provider.resolve();
+    const guests: SandboxInstanceDetails[] = [];
+    runtime.instances.list = async () => [...guests];
+    runtime.instances.inspect = async (id) =>
+      guests.find((guest) => guest.id === id) ?? null;
+    runtime.instances.startDetached = async (spec) => {
+      if (guests.some((guest) => guest.name === spec.name)) {
+        throw new SandboxInstanceNameConflictError(spec.name);
+      }
+      const id = "local:13";
+      guests.push({
+        ...spec,
+        id,
+        physicalName: "sb-first",
+        startedAt: null,
+        state: "running",
+      });
+      return { id, physicalName: "sb-first" };
+    };
+    const join = (spec: SandboxInstanceSpec) =>
+      findOrCreateContainer(
+        runtime,
+        "project",
+        computeContainerHash({
+          runtime: "microsandbox",
+          runtimeCompatibilityIdentity: "sdk",
+          version: "1",
+          imageIdentity: spec.image.digest,
+          spec,
+        }),
+        spec,
+      );
+    const sessions = await runWithTestLogger(
+      () =>
+        Promise.all([
+          join(vmSpec(["docker", "podman"])),
+          join(vmSpec(["podman", "docker"])),
+        ]),
+      { clock: { now: () => 0, sleep: async () => {} } },
+    );
+    expect(guests).toHaveLength(1);
+    expect(sessions.map((session) => session.containerId)).toEqual([
+      "local:13",
+      "local:13",
+    ]);
+    expect(sessions.filter((session) => session.created)).toHaveLength(1);
+  });
+
+  test("uses the physical VM ID for fresh and reused sessions and checks live access even with a matching hash", async () => {
+    const { runtime } = await createStatefulContainerRuntimeHarness({
+      runtime: "microsandbox",
+    }).provider.resolve();
+    const spec = vmSpec(["docker", "podman"]);
+    const id = "local:117";
+    const active = {
+      ...spec,
+      id,
+      name: "sandbox-project",
+      physicalName: "sb-unique",
+      state: "running" as const,
+      startedAt: null,
+      labels: { ...spec.labels, "sandbox.hash": "expected" },
+      vm: spec.vm && {
+        ...spec.vm,
+        hostEndpoints: [{ guestPort: 49152, socketPath: "/tmp/existing" }],
+      },
+    };
+    const reuse = () =>
+      runWithTestLogger(() =>
+        findOrCreateContainer(runtime, "project", "expected", spec),
+      );
+    runtime.instances.startDetached = async () => ({
+      id,
+      physicalName: "sb-unique",
+    });
+    expect(await reuse()).toEqual({
+      containerId: id,
+      containerName: "sandbox-project",
+      created: true,
+    });
+    expect(
+      await runWithTestLogger(() =>
+        createFreshContainer(runtime, "project", spec),
+      ),
+    ).toMatchObject({ containerId: id, containerName: "sandbox-project" });
+    runtime.instances.list = async () => [active];
+    runtime.instances.inspect = async (actual) => {
+      expect(actual).toBe(id);
+      return active;
+    };
+    expect(await reuse()).toEqual({
+      containerId: id,
+      containerName: active.name,
+      created: false,
+    });
+    if (!active.vm) {
+      throw new Error("Missing VM");
+    }
+    for (const override of [
+      {
+        mounts: [
+          {
+            type: "workspace",
+            sourcePath: "/extra",
+            targetPath: "/extra",
+            readOnly: false,
+          },
+        ],
+      },
+      { ports: [{ instancePort: 80, hostPort: 8080, protocol: "tcp" }] },
+      { labels: { ...active.labels, "sandbox.project-dir": "/other" } },
+      { image: { ...spec.image, digest: "changed" } },
+      {
+        vm: {
+          ...active.vm,
+          network: { mode: "full", dnsRebindProtection: false },
+        },
+      },
+      { vm: { ...active.vm, guestRoot: true } },
+      { vm: { ...active.vm, nestedVirtualization: true } },
+      { vm: { ...active.vm, hostEndpoints: [] } },
+      { vm: undefined },
+    ] as const) {
+      runtime.instances.inspect = async () => ({ ...active, ...override });
+      await expect(reuse()).rejects.toThrow(
+        "Cannot verify approved Microsandbox workspace",
+      );
+    }
+  });
+
   test.each(["reuse", "fresh"])(
     "uses one safe snapshot for %s creation",
     async (mode) => {
@@ -136,6 +295,7 @@ describe("container reuse", () => {
       findOrCreateContainer(runtime, "project", "expected", createSpec()),
     );
     expect(result).toEqual({
+      containerId: "sandbox-project",
       containerName: "sandbox-project",
       created: false,
     });
@@ -155,6 +315,7 @@ describe("container reuse", () => {
       fixture.container.givenStatus("running");
       await fixture.clock.advanceBy(50);
       expect(await preparation).toEqual({
+        containerId: "sandbox-project",
         containerName: "sandbox-project",
         created: true,
       });
@@ -170,6 +331,7 @@ describe("container reuse", () => {
       fixture.container.givenStatus("exited");
       await fixture.clock.advanceBy(50);
       expect(await preparation).toEqual({
+        containerId: "sandbox-project",
         containerName: "sandbox-project",
         created: true,
       });
@@ -246,6 +408,7 @@ describe("container reuse", () => {
       { clock },
     );
     expect(result).toEqual({
+      containerId: "sandbox-project",
       containerName: "sandbox-project",
       created: false,
     });
@@ -266,6 +429,7 @@ describe("container reuse", () => {
       findOrCreateContainer(runtime, "project", "new", createSpec()),
     );
     expect(result).toEqual({
+      containerId: "sandbox-project-2",
       containerName: "sandbox-project-2",
       created: true,
     });
@@ -277,7 +441,7 @@ describe("container reuse", () => {
   test("creates a fresh container with no hash label", async () => {
     const harness = createStatefulContainerRuntimeHarness();
     const runtime = (await harness.provider.resolve()).runtime;
-    const name = await runWithTestLogger(() =>
+    const { containerName: name } = await runWithTestLogger(() =>
       createFreshContainer(runtime, "project", createSpec()),
     );
     expect(name).toBe("sandbox-project");

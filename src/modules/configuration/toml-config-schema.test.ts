@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { RUNTIME_IDS } from "./config.js";
+import { RUNTIME_IDS } from "#platform/container-runtime/index.js";
 import {
   normalizePersistPath,
   normalizeSettingsEntry,

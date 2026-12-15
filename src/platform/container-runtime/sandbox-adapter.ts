@@ -55,7 +55,16 @@ function toSandboxMount(mount: ContainerMount): SandboxMount {
   };
 }
 
+export function assertContainerSpec(spec: SandboxInstanceSpec): void {
+  if (spec.vm) {
+    throw new Error(
+      "This container runtime cannot enforce a Microsandbox VM specification.",
+    );
+  }
+}
+
 function toLegacySpec(spec: SandboxInstanceSpec): ContainerSpec {
+  assertContainerSpec(spec);
   return {
     ...spec,
     image: spec.image.reference,
@@ -128,7 +137,7 @@ export function createSandboxInstanceOperations(
     async startDetached(spec) {
       return { id: await operations.startDetached(toLegacySpec(spec)) };
     },
-    runAttached: (spec, session) =>
+    runAttached: async (spec, session) =>
       operations.runAttached(toLegacySpec(spec), session),
     signal: (id, signal) => operations.signal(id, signal),
     stopAndRemove: (id) => operations.stopAndRemove(id),

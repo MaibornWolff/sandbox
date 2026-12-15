@@ -462,7 +462,7 @@ describe("AppleContainerService", () => {
     const service = new AppleContainerService(commands.executor);
 
     await expect(
-      service.build({
+      service.imageBuilder.build({
         contextDirectory: "/tmp",
         dockerfilePath: "/tmp/Dockerfile",
         tag: "sandbox-project:latest",
@@ -543,7 +543,7 @@ describe("AppleContainerService", () => {
       "",
     );
     const service = new AppleContainerService(commands.executor);
-    const image = await service.build({
+    const image = await service.imageBuilder.build({
       contextDirectory: "/tmp",
       dockerfilePath: "/tmp/Dockerfile",
       tag: "sandbox-project:latest",

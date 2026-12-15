@@ -50,7 +50,7 @@ async function candidateSet() {
   };
 }
 
-test("collects verified archives and links each Mac archive to its own checksum", async () => {
+test("collects verified archives and links each Homebrew platform to its own archive and checksum", async () => {
   await using fixture = await candidateSet();
   await collectNativeCandidates(fixture.options);
   const output = fixture.options.releaseDirectory;
@@ -64,9 +64,16 @@ test("collects verified archives and links each Mac archive to its own checksum"
       target,
     );
     expect(checksums).toContain(`${digest}  ${name}\n`);
-    if (target.startsWith("darwin-")) {
-      expect(formula).toContain(
-        `/releases/download/v${fixture.options.version}/${name}"\n    sha256 "${digest}"`,
+    if (target.startsWith("windows-")) {
+      expect(formula).not.toContain(name);
+    } else {
+      const os = target.startsWith("linux-") ? "linux" : "macos";
+      const arch = target.endsWith("arm64") ? "arm" : "intel";
+      const start = formula.indexOf(`  on_${os} do\n`);
+      expect(start).toBeGreaterThanOrEqual(0);
+      const block = formula.slice(start, formula.indexOf("\n  end", start));
+      expect(block).toContain(
+        `on_${arch} do\n      url "https://github.com/MaibornWolff/sandbox/releases/download/v${fixture.options.version}/${name}"\n      sha256 "${digest}"`,
       );
     }
   }
@@ -82,20 +89,23 @@ test("rejects an archive that differs from the tested candidate", async () => {
   );
 });
 
-test("generates a local Homebrew formula only from a verified archive", async () => {
-  await using fixture = await candidateSet();
-  const input = fixture.entries.find(({ target }) => target === "darwin-arm64");
-  if (!input) throw new Error("Missing macOS fixture");
-  const directory = path.dirname(input.archive);
-  const formulaPath = path.join(directory, "sandbox.rb");
-  await writeLocalFormula(directory, formulaPath);
-  const formula = await readFile(formulaPath, "utf8");
-  expect(formula).toContain(`url "file://`);
-  expect(formula).toContain(`${input.name}"\n    sha256 "${input.digest}"`);
-  expect(formula).not.toContain("on_intel do");
+test.each(["darwin-arm64", "linux-arm64"])(
+  "generates a local Homebrew formula only from a verified %s archive",
+  async (targetId) => {
+    await using fixture = await candidateSet();
+    const input = fixture.entries.find(({ target }) => target === targetId);
+    if (!input) throw new Error(`Missing ${targetId} fixture`);
+    const directory = path.dirname(input.archive);
+    const formulaPath = path.join(directory, "sandbox.rb");
+    await writeLocalFormula(directory, formulaPath);
+    const formula = await readFile(formulaPath, "utf8");
+    expect(formula).toContain(`url "file://`);
+    expect(formula).toContain(`${input.name}"\n      sha256 "${input.digest}"`);
+    expect(formula).not.toContain("on_intel do");
 
-  await writeFile(input.archive, "changed");
-  await expect(writeLocalFormula(directory, formulaPath)).rejects.toThrow(
-    "SHA-256 mismatch",
-  );
-});
+    await writeFile(input.archive, "changed");
+    await expect(writeLocalFormula(directory, formulaPath)).rejects.toThrow(
+      "SHA-256 mismatch",
+    );
+  },
+);

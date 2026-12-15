@@ -1,0 +1,10 @@
+services:
+  verify:
+    image: localhost/pilot:local
+    pull_policy: never
+    volumes:
+      - pilot-data:/data
+      - ./barrier:/barrier
+volumes:
+  pilot-data:
+    external: true

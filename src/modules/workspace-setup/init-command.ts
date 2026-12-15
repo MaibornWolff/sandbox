@@ -1,4 +1,4 @@
-import { RUNTIME_IDS } from "#modules/configuration/index.js";
+import { RUNTIME_IDS } from "#platform/container-runtime/index.js";
 import { writeStandardOutput } from "#platform/terminal/index.js";
 import { isPromptCancellation } from "#shared/errors/index.js";
 import { initializeProject } from "./initialization/project-initialization.js";

@@ -64,6 +64,51 @@ command = ["./cleanup"]
     );
   });
 
+  test("rejects a trusted engine escalation before the build reaches the runtime", async () => {
+    await using app = await setupSandboxAppTest();
+    app.global.writeConfig(
+      'runtime = "microsandbox"\n[runtimes.microsandbox]\nguest_root = true\n',
+    );
+    app.project.writeConfig(
+      '[runtimes.microsandbox]\ncontainer_engines = ["docker-rootful"]\n',
+      { trusted: true },
+    );
+    const result = await app.cli.run("build");
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr).toContain("container_engines");
+    expect(app.runtime.resolvedConfigurations()).toEqual([]);
+    expect(app.runtime.events()).toEqual([]);
+  });
+
+  test("shows the opt-in VM defaults without loading a runtime", async () => {
+    await using app = await setupSandboxAppTest({ runtimeBoundary: "process" });
+    app.global.writeConfig('runtime = "microsandbox"\n');
+    const result = await app.cli.run("config");
+    expect(result.exitCode).toBe(0);
+    const output = stripAnsi(result.stdout);
+    expect(output).toContain("Runtime: microsandbox");
+    expect(output).toContain("Builder: auto");
+    expect(output).toContain("Container engines: none");
+    expect(output).toContain("Passwordless sudo: disabled");
+    expect(output).toContain("Nested virtualization: disabled");
+    expect(output).toContain("Host network enforcement: DNS/SNI");
+    expect(output).toContain("Managed proxy: disabled");
+    expect(output).not.toContain("Engine disk:");
+  });
+
+  test("shows enabled nesting without sudo or container engines", async () => {
+    await using app = await setupSandboxAppTest({ runtimeBoundary: "process" });
+    app.global.writeConfig(
+      'runtime = "microsandbox"\n[runtimes.microsandbox]\nnested_virtualization = true\n',
+    );
+    const result = await app.cli.run("config");
+    expect(result.exitCode).toBe(0);
+    const output = stripAnsi(result.stdout);
+    expect(output).toContain("Nested virtualization: enabled");
+    expect(output).toContain("Passwordless sudo: disabled");
+    expect(output).toContain("Container engines: none");
+  });
+
   test("shows Apple container as a first-class runtime value", async () => {
     await using app = await setupSandboxAppTest({ runtime: "apple-container" });
     app.global.writeConfig(
@@ -104,6 +149,36 @@ command = ["./cleanup"]
     expect(output).toContain("cli.example");
     expect(output).toContain("API_TOKEN=<redacted>");
     expect(output).not.toContain("top-secret");
+  });
+
+  test("rejects strict SSH rules before checking images or starting the VM", async () => {
+    await using app = await setupSandboxAppTest({ runtime: "microsandbox" });
+    app.global.writeConfig(
+      'runtime = "microsandbox"\n[runtimes.microsandbox]\nnet_strict = true\n',
+    );
+    app.project.writeConfig('allow_network = ["github.com:{22,80,443}"]\n', {
+      trusted: true,
+    });
+    const result = await app.cli.run("run", "true");
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("net_strict");
+    expect(result.stderr).toContain("github.com");
+    expect(app.runtime.events()).toEqual([]);
+  });
+
+  test("shows IPv6 ports unambiguously for file and CLI entries", async () => {
+    await using app = await setupSandboxAppTest();
+    app.global.writeConfig(
+      'runtime = "microsandbox"\nallow_network = ["[2001:db8::1]:80"]\n',
+    );
+    const result = await app.cli.run(
+      "--allow-network",
+      "[2001:db8::2]:22",
+      "config",
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("[2001:db8::1]:80");
+    expect(result.stdout).toContain("[2001:db8::2]:22");
   });
 
   test("shows all-port network rules in canonical host:* form", async () => {

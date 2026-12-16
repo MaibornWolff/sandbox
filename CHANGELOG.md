@@ -14,13 +14,17 @@ Homebrew and standalone installations download and verify the VM provider on fir
 
 For an existing setup, set `runtime` above the first table in your [user configuration](docs/CONFIGURATION.md#paths) (`~/.config/sandbox/config.toml` by default).
 If you already have a `[runtimes.microsandbox]` table, keep it and edit its settings in place.
+Uncomment only the settings you want to change.
+See the [configuration template](templates/config.toml) for all Microsandbox settings and their defaults.
 
 ```toml
 runtime = "microsandbox"
 
 [runtimes.microsandbox]
+# cpus = 4
+# memory = "4G"
 # root_disk = "16G"
-# guest_root = true
+# guest_root = false  # true grants passwordless sudo to all workspace processes
 ```
 
 **VM disk space:** The root disk defaults to 16 GiB.
@@ -28,7 +32,7 @@ Uncomment `root_disk` and edit the [size limit](docs/MICROSANDBOX.md#set-resourc
 Sandbox checks the host space needed for setup and image transfers.
 The disks use additional host space as the VM writes data.
 
-**Passwordless `sudo` in Microsandbox:** Uncomment `guest_root = true` to grant it to **all workspace processes**.
+**Passwordless `sudo` in Microsandbox:** Set `guest_root = true` to grant it to **all workspace processes**.
 Guest root can [read files and folders hidden by other mounts](docs/SECURITY.md#microsandbox-privileges).
 Keep secrets outside mounted folders.
 The host still enforces read-only mounts and network rules.

@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Breaking change: Shared settings are read-only by default
+
+This applies to **existing and new configurations**, including `mode = "copy"`.
+Sandbox shares only the selected settings and no longer copies new files back at shutdown.
+
+**Migration:** Edit the entries in `settings` that need write access.
+Leave all other entries unchanged.
+
+```toml
+settings = [
+  # Replace a string with a table to keep edits on the host.
+  { path = "~/.claude/settings.json", readonly = false },
+  # Let a tool replace its local copy without changing the host file.
+  { path = "~/.codex/config.toml", mode = "copy", readonly = false },
+]
+```
+
+To share new files, create their directory under `{config}/settings/` on the host and mount the directory instead of a glob.
+For example, replace `"~/.tool/*"` with `{ path = "~/.tool/", readonly = false }`.
+This grants write access to the entire directory.
+Check the [shared settings](docs/SETTINGS-SYNC.md) with `sandbox config show` and start a new container or VM.
+
 ### Breaking change: Git worktrees outside the project
 
 Sandbox no longer mounts external Git worktrees automatically.

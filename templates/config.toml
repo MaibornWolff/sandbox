@@ -65,8 +65,8 @@ persist_paths = [
 ]
 
 # Settings - shared config from ~/.config/sandbox/settings/
-# Strings are mounted read-write. New matching mount paths sync on exit.
-# Copy mode replaces the container path from the host at each start.
+# Mounts and copies are read-only by default. Set readonly = false to allow edits.
+# Mount edits change the host file. Copy edits last until the next container starts.
 settings = [
   # Claude Code
   "~/.claude/settings.json",

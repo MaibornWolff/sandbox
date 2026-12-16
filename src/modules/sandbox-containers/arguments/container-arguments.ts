@@ -69,6 +69,7 @@ function vmSpec(
   network: SandboxNetworkPolicy,
   projectRoot: string,
   mounts: readonly SandboxMount[],
+  snapshotSources: ReadonlyMap<string, string>,
 ): SandboxVmSpec {
   const options = config.runtimes.microsandbox;
   const kinds = [...options.containerEngines].sort();
@@ -77,7 +78,11 @@ function vmSpec(
     .update(
       JSON.stringify({
         projectRoot,
-        mounts,
+        // Editing a copied setting changes the VM snapshot, not the engine disk's access scope.
+        mounts: mounts.map((mount) => {
+          const sourcePath = snapshotSources.get(mount.targetPath);
+          return sourcePath ? { ...mount, sourcePath } : mount;
+        }),
         network,
         ports: config.ports,
         settings: config.settings,
@@ -234,6 +239,7 @@ export async function buildSandboxInstanceSpec(
     }));
   const customMounts = config.mounts.map(parseMount);
   const preparedSettings = await getSandboxSettings().createContainerSetup({
+    projectRoot,
     entries: config.settings,
     persistentMounts: persistentResult.mounts,
     directMounts: [
@@ -302,7 +308,13 @@ export async function buildSandboxInstanceSpec(
   mounts.push(...customMounts);
   const instanceMounts = runtime.hostNetwork ? mounts.map(vmMount) : mounts;
   const vm = runtime.hostNetwork
-    ? vmSpec(config, runtime.hostNetwork, projectRoot, instanceMounts)
+    ? vmSpec(
+        config,
+        runtime.hostNetwork,
+        projectRoot,
+        instanceMounts,
+        preparedSettings.snapshotSources,
+      )
     : undefined;
   const packageMount = options.runtimePackage.mount;
   const runtimeMount = {

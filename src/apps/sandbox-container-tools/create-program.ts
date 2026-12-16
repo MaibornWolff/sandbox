@@ -90,12 +90,6 @@ export function createContainerToolsProgram(
     .action(async () => {
       await getSandboxSettings().applyOnContainerStart();
     });
-  settings
-    .command("sync")
-    .description("Sync new mounted settings to the host")
-    .action(async () => {
-      await getSandboxSettings().syncNewSettingsOnContainerStop();
-    });
 
   program
     .command("x11")

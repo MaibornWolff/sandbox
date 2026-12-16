@@ -68,9 +68,9 @@ Both settings default to `false`.
   Repository mise configuration is trusted inside the container without a separate prompt.
   This is independent of Sandbox's `.sandbox/` trust check.
 - [Shared settings](SETTINGS-SYNC.md) and global persistent data connect projects.
-  The complete settings directory is mounted read-write at `/etc/sandbox/settings`, even for copy-mode sources.
-  Settings patterns do not hide other files in that directory.
-  Do not treat projects that share it as separate security domains.
+  With `readonly = false`, a mounted setting lets agents change the shared source for other projects.
+  Use a writable copy for local edits.
+  Avoid sharing writable settings across projects that do not trust each other.
 - [Clipboard access](CLIPBOARD.md) lets attached container processes read and replace the host clipboard by default.
 - [Allowed host commands](HOST-COMMANDS.md) run with the host user permissions and environment.
   Broad rules, a mounted runtime socket, or unrestricted container-runtime commands can expose the whole host.

@@ -53,6 +53,7 @@ const settingsEntryInputSchema = z.union([
   z.strictObject({
     path: z.string(),
     mode: z.enum(["mount", "copy"]).optional(),
+    readonly: z.boolean().optional(),
   }),
 ]);
 
@@ -247,9 +248,9 @@ export const CONFIG_FIELD_CATALOG = {
   settings: defineField({
     configKey: "settings",
     schema: z.array(settingsEntryInputSchema).optional(),
-    type: 'array of strings or { path, mode = "mount" | "copy" }',
+    type: 'array of strings or { path, mode = "mount" | "copy", readonly = true | false }',
     description:
-      'Settings from ~/.config/sandbox/settings/. Strings use mount mode. Tables can select mode = "mount" or "copy". Copy paths must be literal.',
+      "Settings from ~/.config/sandbox/settings/. Strings mount read-only. Set readonly = false for a writable mount or local copy. Copy paths must be literal.",
     mergeStrategy: "accumulate",
     defaultDecision: "value",
     defaultValue: [],

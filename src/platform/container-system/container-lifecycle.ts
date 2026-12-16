@@ -13,7 +13,6 @@ import {
 } from "./container-paths.js";
 
 const CONTAINER_MOUNTS_FILE = "/proc/mounts";
-const SETTINGS_DIRECTORY = "/etc/sandbox/settings";
 const SESSION_CONTROL_DIRECTORY_NAME = ".controls";
 
 export function getSessionControlMarkerDirectory(): string {
@@ -113,7 +112,7 @@ export function repairMountOwnership(): readonly string[] {
   const owner = fs.statSync(environment.homeDirectory);
   const targets = getMountOwnershipTargets(
     fs.readFileSync(containerPath(CONTAINER_MOUNTS_FILE), "utf8"),
-    [environment.homeDirectory, containerPath(SETTINGS_DIRECTORY)],
+    [environment.homeDirectory],
   );
   for (const target of targets) {
     try {
@@ -324,24 +323,13 @@ export async function terminateContainerSessions(
   }
 }
 
-async function runSettingsCommandAsSandbox(
-  command: "apply" | "sync",
-  signal?: AbortSignal,
-): Promise<void> {
-  const output = await executeContainerCommand(
-    "/usr/sbin/gosu",
-    ["sandbox", "/usr/local/bin/sandbox-container-tools", "settings", command],
-    signal ? { signal } : {},
-  );
-  if (output.trim()) getTerminal().stdout.write(`${output.trimEnd()}\n`);
-}
-
 export async function runSettingsApplyAsSandbox(
   signal: AbortSignal,
 ): Promise<void> {
-  await runSettingsCommandAsSandbox("apply", signal);
-}
-
-export async function runSettingsSyncAsSandbox(): Promise<void> {
-  await runSettingsCommandAsSandbox("sync");
+  const output = await executeContainerCommand(
+    "/usr/sbin/gosu",
+    ["sandbox", "/usr/local/bin/sandbox-container-tools", "settings", "apply"],
+    { signal },
+  );
+  if (output.trim()) getTerminal().stdout.write(`${output.trimEnd()}\n`);
 }

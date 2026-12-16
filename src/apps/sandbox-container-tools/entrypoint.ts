@@ -17,7 +17,6 @@ import {
   prepareContainerState,
   repairMountOwnership,
   runSettingsApplyAsSandbox,
-  runSettingsSyncAsSandbox,
   startIdeBridge,
   syncGuestStorage,
   terminateContainerSessions,
@@ -209,7 +208,6 @@ async function finishContainer({
   if (guest && guest.variant !== "none") {
     shutdown.defer(syncGuestStorage);
   }
-  shutdown.defer(syncSettings);
 
   const services = new AsyncDisposableStack();
   services.defer(() => shutdownManagedChildren(getProcessManager(), signal));
@@ -231,16 +229,6 @@ async function finishContainer({
   }
   if (ready) {
     clearContainerReady();
-  }
-}
-
-async function syncSettings() {
-  const logger = getLogger();
-  logger.debug("syncing settings");
-  try {
-    await runSettingsSyncAsSandbox();
-  } catch (error) {
-    logger.debug(`settings sync failed (non-fatal): ${getErrorMessage(error)}`);
   }
 }
 

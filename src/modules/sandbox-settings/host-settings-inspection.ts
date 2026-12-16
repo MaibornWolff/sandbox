@@ -7,12 +7,13 @@ import {
   pathExists,
   resolveRealPath,
 } from "#platform/filesystem/index.js";
-import { resolveSettingsPaths } from "./settings-mount-resolution.js";
+import { selectSettingsMatches } from "./settings-mount-resolution.js";
 import { getSettingsDir } from "./settings-paths.js";
 
 export interface InspectedSetting {
   readonly path: string;
   readonly mode: SettingsMode;
+  readonly readonly: boolean;
 }
 
 export interface SettingsInspection {
@@ -38,12 +39,10 @@ export async function inspectHostSettings(
   }
   const resolvedDirectory = await resolveRealPath(directory);
   const mountEntries = entries.filter((entry) => entry.mode === "mount");
-  const mountPaths = await resolveSettingsPaths(
-    resolvedDirectory,
-    mountEntries.map((entry) => entry.path),
-  );
-  const settings: InspectedSetting[] = mountPaths.map((path) => ({
+  const matches = await selectSettingsMatches(resolvedDirectory, mountEntries);
+  const settings: InspectedSetting[] = matches.map(({ path, readonly }) => ({
     path,
+    readonly,
     mode: "mount",
   }));
   const missingPaths: string[] = [];
@@ -53,22 +52,17 @@ export async function inspectHostSettings(
   )) {
     const cleanPath = entry.path.replace(/\/$/, "");
     if (pathExists(`${resolvedDirectory}/${cleanPath}`)) {
-      settings.push({ path: cleanPath, mode: "copy" });
+      settings.push({ ...entry, path: cleanPath });
     } else {
       missingPaths.push(entry.path);
     }
   }
-  const exclusions = mountEntries
-    .filter((entry) => entry.path.startsWith("!"))
-    .map((entry) => entry.path);
-  for (const entry of mountEntries.filter(
-    (candidate) => !candidate.path.startsWith("!"),
-  )) {
-    const entryMatches = await resolveSettingsPaths(resolvedDirectory, [
-      entry.path,
-      ...exclusions,
-    ]);
-    if (entryMatches.length === 0) missingPaths.push(entry.path);
+  for (const entry of mountEntries) {
+    if (
+      !entry.path.startsWith("!") &&
+      !matches.some((match) => match.pattern === entry.path)
+    )
+      missingPaths.push(entry.path);
   }
   return { directory, directoryExists: true, settings, missingPaths };
 }

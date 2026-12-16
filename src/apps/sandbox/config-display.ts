@@ -269,7 +269,7 @@ async function displaySettings(
     );
     for (const setting of inspection.settings) {
       writeLine(
-        `    ${formatPath(setting.path)} ${chalk.dim("→")} ${formatPath(`/home/sandbox/${setting.path}`)} ${formatMode(setting.mode)}`,
+        `    ${formatPath(setting.path)} ${chalk.dim("→")} ${formatPath(`/home/sandbox/${setting.path}`)} ${setting.mode} ${formatMode(setting.readonly ? "ro" : "rw")}`,
       );
     }
   }

@@ -1,18 +1,61 @@
 # Shared settings
 
-Use `settings` to share selected configuration between projects.
-Sources live under `{config}/settings/`, not directly in your host home.
-For example, `~/.claude/settings.json` selects `{config}/settings/.claude/settings.json`.
+Use `settings` to share selected files between projects.
+Sandbox reads the sources from `{config}/settings/` on the host.
+For example, `~/.claude/settings.json` selects `{config}/settings/.claude/settings.json` and makes it available at `~/.claude/settings.json` inside the sandbox.
+See [configuration paths](CONFIGURATION.md#paths) to locate the source directory.
+
+## Choose how tools can edit settings
+
+Mounts and copies are **read-only by default**.
+Set `readonly = false` only on entries that a tool must edit.
 
 ```toml
 settings = [
-  "~/.claude/settings.json",
-  "~/.claude/commands/",
-  { path = "~/.codex/config.toml", mode = "copy" },
+  "~/.claude/CLAUDE.md",
+  { path = "~/.claude/commands/", readonly = false },
+  { path = "~/.tool/policy.json", mode = "copy" },
+  { path = "~/.codex/config.toml", mode = "copy", readonly = false },
 ]
 ```
 
-See [configuration paths](CONFIGURATION.md#paths) to locate the source directory.
+- **Mount** (default): The tool reads the host file directly.
+  With `readonly = false`, edits affect every project that uses the file.
+- **Copy**: The tool reads a snapshot of the host file.
+  With `readonly = false`, the tool can edit or replace its local copy without changing the shared file.
+  Use this option for tools that save files by renaming a replacement.
+
+Run `sandbox config show` to check the selected paths, modes and permissions.
+Start a new container or VM to apply changes.
+Sessions in a running workspace share the same settings.
+
+## Mount mode
+
+A string is equivalent to a table with `mode = "mount"` and `readonly = true`.
+Mount entries accept glob patterns and exclusions.
+The first matching entry sets the access mode for each path.
+
+```toml
+settings = [
+  { path = "~/.tool/state.json", readonly = false },
+  "~/.tool/*.json",
+  "!~/.tool/private.json",
+]
+```
+
+Globs select existing paths when Sandbox prepares the workspace.
+To share new files, create a directory on the host under `{config}/settings/` and mount it with `readonly = false`.
+For example, `{ path = "~/.tool/commands/", readonly = false }` shares all files created in that directory immediately.
+Exclusions do not hide files inside a mounted directory.
+
+## Copy mode
+
+Use a literal file or directory path.
+Sandbox skips missing sources.
+At each container start, Sandbox restores writable copies from the selected sources.
+This replaces local edits, even under a persistent parent directory.
+A running container keeps its snapshot when the host source changes.
+Snapshots remain in the project's [persistent data](PERSISTENCE.md#remove-data) until you remove it.
 
 ## Customize the shell
 
@@ -23,61 +66,24 @@ Edit these files on the host, then start a new session:
 
 For variables that need no shell code, use [`env`](CONFIGURATION.md#session-environment).
 
-## Mount mode
-
-Strings and `mode = "mount"` create read-write mounts.
-Changes to existing mounted paths are immediate in both directions.
-
-Mount entries accept glob patterns and exclusions:
-
-```toml
-settings = ["~/.claude/**", "!~/.claude/projects"]
-```
-
-New matching container paths are copied back when the container stops normally.
-A forced stop can lose these new paths.
-
-All projects share this source directory.
-An agent can change settings used by another project.
-Use copy mode for tools that replace configuration files atomically or when you do not want normal edits through the home path to update the source.
-
-## Copy mode
-
-At each container start, Sandbox copies the source and replaces the destination.
-Changes through the copied home path do not update the source.
-The next container start restores the host version.
-This is not source isolation: the complete settings directory is also mounted read-write at `/etc/sandbox/settings`.
-Container processes can change files there, including copy-mode sources and files not selected by settings patterns.
-
-Copy entries require literal paths.
-They do not accept glob or exclusion patterns.
-A missing host source is skipped.
-A copy failure stops startup.
-
-A persistent parent can contain a copied child, but the copied destination cannot itself be a mount point:
-
-```toml
-settings = [{ path = "~/.codex/config.toml", mode = "copy" }]
-persist_paths = [{ path = "~/.codex" }]
-```
-
 ## Symbolic links and overlapping paths
 
-Mount-mode settings must resolve inside the settings directory.
-Sandbox stops startup if a selected link points outside it.
-For an external dotfile source, remove the setting or its link and use an explicit mount:
+Settings must resolve inside the settings directory.
+Copy mode accepts relative links within that directory.
+Glob patterns do not traverse linked directories.
+For an external source, remove the setting or its link and use an explicit mount:
 
 ```toml
 mounts = ["~/dotfiles/example-tool:~/.example-tool:ro"]
 ```
 
-Copy mode accepts relative links only when their targets stay inside the source settings directory.
-It rejects absolute links.
-Glob patterns do not traverse linked directories.
+A persistent directory can contain a setting:
 
-Mount-mode settings take precedence over overlapping persistent mounts.
-Do not configure the same destination as an additional mount and a setting.
+```toml
+settings = [{ path = "~/.codex/config.toml", mode = "copy", readonly = false }]
+persist_paths = [{ path = "~/.codex" }]
+```
 
-The link check and runtime mount are separate operations.
-A compromised concurrent container could replace a checked path before mounting.
+Keep copy destinations separate from other settings and direct mount points.
+A read-only path does not protect the same file through a separate writable mount.
 See [security](SECURITY.md#what-remains-exposed) before sharing settings between untrusted projects.

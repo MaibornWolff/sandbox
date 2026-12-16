@@ -17,7 +17,6 @@ import {
   renderSshProxyConfiguration,
   repairMountOwnership,
   runSettingsApplyAsSandbox,
-  runSettingsSyncAsSandbox,
   startIdeBridge,
   terminateContainerSessions,
 } from "./container-lifecycle.js";
@@ -154,7 +153,7 @@ describe("container lifecycle mechanics", () => {
     expect(environment.run(repairMountOwnership)).toEqual([]);
   });
 
-  test("repairs scoped settings mounts so new destination files can be created", () => {
+  test("does not change ownership of staged settings outside the home directory", () => {
     const root = createTestDir("container-lifecycle-settings-mount");
     using cleanup = new DisposableStack();
     cleanup.defer(() => cleanupTestDir(root));
@@ -179,14 +178,7 @@ describe("container lifecycle mechanics", () => {
       platform: "linux",
     });
 
-    expect(environment.run(repairMountOwnership)).toEqual([
-      seededFile,
-      phaseDirectory,
-      settings,
-    ]);
-    const generatedFile = path.join(phaseDirectory, "generated.txt");
-    fs.writeFileSync(generatedFile, "generated");
-    expect(fs.readFileSync(generatedFile, "utf8")).toBe("generated");
+    expect(environment.run(repairMountOwnership)).toEqual([]);
   });
 
   test("skips mounts that already have the expected ownership", () => {
@@ -504,47 +496,6 @@ describe("container lifecycle mechanics", () => {
       ],
       signal: expect.any(AbortSignal),
     });
-  });
-
-  test("runs settings sync as sandbox and forwards its output", async () => {
-    const processes = createProcessTestHarness();
-    const terminal = createTestTerminal();
-    processes
-      .expectStart({
-        match: {
-          command: "/usr/sbin/gosu",
-          args: [
-            "sandbox",
-            "/usr/local/bin/sandbox-container-tools",
-            "settings",
-            "sync",
-          ],
-        },
-      })
-      .resolveResult({
-        exitCode: 0,
-        stdout: "→ Synced ~/.claude/new.json to host\n",
-        stderr: "",
-      });
-
-    await runWithDependencies(
-      [provideProcessManager(processes.manager), provideTerminal(terminal.io)],
-      () => runSettingsSyncAsSandbox(),
-    );
-
-    // Debian's gosu apt package installs to /usr/sbin/gosu, not /usr/bin/gosu.
-    expect(processes.requests).toEqual([
-      {
-        command: "/usr/sbin/gosu",
-        args: [
-          "sandbox",
-          "/usr/local/bin/sandbox-container-tools",
-          "settings",
-          "sync",
-        ],
-      },
-    ]);
-    expect(terminal.stdout()).toBe("→ Synced ~/.claude/new.json to host\n");
   });
 
   test("renders private SSH bypasses and Squid proxy command", () => {

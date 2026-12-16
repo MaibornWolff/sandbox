@@ -47,14 +47,14 @@ describe("container-tools PID 1 harness contract", () => {
     second.sockets.listen(dnsEndpoint);
     first.networkState.givenFile("/var/run/network.state", "first");
     second.networkState.givenFile("/var/run/network.state", "second");
-    first.settings.givenFinalSync({
+    first.settings.givenInitialApply({
       exitCode: 0,
-      stdout: "first sync\n",
+      stdout: "first apply\n",
       stderr: "",
     });
-    second.settings.givenFinalSync({
+    second.settings.givenInitialApply({
       exitCode: 0,
-      stdout: "second sync\n",
+      stdout: "second apply\n",
       stderr: "",
     });
 
@@ -74,7 +74,7 @@ describe("container-tools PID 1 harness contract", () => {
     firstChild.exit({ signal: "SIGINT" });
     expect(await firstStarted.execution).toMatchObject({
       exitCode: 130,
-      stdout: "first sync\n",
+      stdout: "first apply\n",
     });
     expect(firstChild.signals).toEqual(["SIGINT"]);
     expect(secondChild.signals).toEqual([]);
@@ -86,7 +86,7 @@ describe("container-tools PID 1 harness contract", () => {
     secondChild.exit({ signal: "SIGTERM" });
     expect(await secondStarted.execution).toMatchObject({
       exitCode: 143,
-      stdout: "second sync\n",
+      stdout: "second apply\n",
     });
 
     expect(first.environment.variables.INSTANCE).toBe("first");
@@ -99,8 +99,8 @@ describe("container-tools PID 1 harness contract", () => {
     expect(second.sockets.open()).toEqual([dnsEndpoint]);
     expect(first.output.stderr()).toContain("[container-tools] ready");
     expect(second.output.stderr()).toContain("[container-tools] ready");
-    expect(first.settings.finalSyncRequests()).toBe(1);
-    expect(second.settings.finalSyncRequests()).toBe(1);
+    expect(first.settings.initialApplyRequests()).toBe(1);
+    expect(second.settings.initialApplyRequests()).toBe(1);
     expect(first.idle.pendingTicks()).toBe(0);
     expect(second.idle.pendingTicks()).toBe(0);
 

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   assignConfiguredHostOwnership,
@@ -19,29 +19,17 @@ let mountedFile: string;
 let copiedFile: string;
 let sb: SandboxInstance;
 
-async function waitForFile(filePath: string): Promise<string> {
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
-    try {
-      return await readFile(filePath, "utf8");
-    } catch {
-      await Bun.sleep(250);
-    }
-  }
-  const status = await sb.exec(["status"]);
-  throw new Error(
-    `Timed out waiting for settings backsync: ${filePath}\nsandbox status (exit code ${status.exitCode}):\n${status.stdout}\nstderr:\n${status.stderr}`,
-  );
-}
-
 beforeAll(async () => {
   projectDir = await createTempProject("container-settings");
   await writeProjectFile(
     projectDir,
     ".sandbox/config.toml",
     `settings = [
-  "~/.phase11/**",
-  { path = "~/.phase11-copy/config.toml", mode = "copy" },
+  { path = "~/.phase11/shared/", readonly = false },
+  "~/.phase11/*.txt",
+  { path = "~/.phase11/editable", readonly = false },
+  { path = "~/.phase11-copy/snapshot", mode = "copy" },
+  { path = "~/.phase11-copy/config.toml", mode = "copy", readonly = false },
 ]
 `,
   );
@@ -53,13 +41,16 @@ beforeAll(async () => {
   const mountedDirectory = join(settingsRoot, ".phase11");
   const copiedDirectory = join(settingsRoot, ".phase11-copy");
   await Promise.all([
-    mkdir(mountedDirectory, { recursive: true }),
+    mkdir(join(mountedDirectory, "shared"), { recursive: true }),
     mkdir(copiedDirectory, { recursive: true }),
   ]);
-  mountedFile = join(mountedDirectory, "seeded.txt");
+  mountedFile = join(mountedDirectory, "editable");
   copiedFile = join(copiedDirectory, "config.toml");
   await Promise.all([
     writeFile(mountedFile, "from-host", "utf8"),
+    writeFile(join(mountedDirectory, "seeded.txt"), "mounted"),
+    writeFile(join(copiedDirectory, "snapshot"), "copied"),
+    writeFile(join(settingsRoot, "unselected"), "private"),
     writeFile(copiedFile, 'model = "host-model"\n', "utf8"),
   ]);
   await chmod(mountedFile, 0o600);
@@ -71,13 +62,28 @@ afterAll(async () => {
 });
 
 describe("container settings lifecycle", () => {
+  test("shares new files immediately inside a writable directory", async () => {
+    const result = await sb.run(
+      "sh",
+      "-ec",
+      "printf new > ~/.phase11/shared/new.txt",
+    );
+    assertSandboxSuccess(result);
+    expect(
+      await readFile(
+        join(sb.configDir, "settings/.phase11/shared/new.txt"),
+        "utf8",
+      ),
+    ).toBe("new");
+  }, 120_000);
+
   test("mounts an existing host file read-write", async () => {
     const result = await sb.run(
       "sh",
-      "-c",
+      "-ec",
       [
-        'test "$(cat ~/.phase11/seeded.txt)" = "from-host"',
-        'printf updated-from-container > "$HOME/.phase11/seeded.txt"',
+        'test "$(cat ~/.phase11/editable)" = "from-host"',
+        'printf updated-from-container > "$HOME/.phase11/editable"',
       ].join("\n"),
     );
 
@@ -85,33 +91,30 @@ describe("container settings lifecycle", () => {
     expect(await readFile(mountedFile, "utf8")).toBe("updated-from-container");
   }, 120_000);
 
-  test("syncs a mount file that did not exist on the host", async () => {
+  test("protects mounts and snapshots by default and exposes only selected settings", async () => {
     const result = await sb.run(
       "sh",
-      "-c",
-      'nc -z 127.0.0.1 "$CLAUDE_CODE_SSE_PORT" && mkdir -p ~/.phase11 && printf synced > ~/.phase11/generated.txt',
+      "-ec",
+      `test "$(cat ~/.phase11/seeded.txt)" = mounted
+       test "$(cat ~/.phase11-copy/snapshot)" = copied
+       test ! -e /etc/sandbox/settings/unselected
+       for file in ~/.phase11/seeded.txt ~/.phase11-copy/snapshot; do
+         if echo changed > "$file" || rm "$file"; then exit 1; fi
+       done
+       nc -z 127.0.0.1 "$CLAUDE_CODE_SSE_PORT"
+       echo local > ~/.phase11/generated.txt`,
     );
-
     assertSandboxSuccess(result);
-    const syncedFile = join(
-      sb.configDir,
-      "settings",
-      ".phase11",
-      "generated.txt",
-    );
-    expect(await waitForFile(syncedFile)).toBe("synced");
-    if (process.getuid) {
-      const expectedUid = Number(
-        process.env.SANDBOX_HOST_UID ?? process.getuid(),
-      );
-      expect((await stat(syncedFile)).uid).toBe(expectedUid);
-    }
+    assertSandboxSuccess(await sb.stop());
+    await expect(
+      readFile(join(sb.configDir, "settings/.phase11/generated.txt")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
   }, 120_000);
 
   test("copies an existing host file and restores it after atomic replacement", async () => {
     const replacement = await sb.run(
       "sh",
-      "-c",
+      "-ec",
       [
         'test "$(cat ~/.phase11-copy/config.toml)" = \'model = "host-model"\'',
         "printf 'model = \"container-model\"\\n' > ~/.phase11-copy/config.toml.tmp",

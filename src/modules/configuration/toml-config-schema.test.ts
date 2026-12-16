@@ -60,7 +60,7 @@ describe("tomlConfigSchema", () => {
         settings: [
           "~/.claude/settings.json",
           { path: "~/.codex/config.toml" },
-          { path: "~/.tool/config", mode: "copy" },
+          { path: "~/.tool/config", mode: "copy", readonly: false },
         ],
       }).success,
     ).toBe(true);
@@ -75,10 +75,14 @@ describe("tomlConfigSchema", () => {
     expect(normalizeSettingsEntry("~/.claude/settings.json")).toEqual({
       path: ".claude/settings.json",
       mode: "mount",
+      readonly: true,
     });
     expect(
       normalizeSettingsEntry({ path: "~/.codex/config.toml", mode: "copy" }),
-    ).toEqual({ path: ".codex/config.toml", mode: "copy" });
+    ).toEqual({ path: ".codex/config.toml", mode: "copy", readonly: true });
+    expect(
+      normalizeSettingsEntry({ path: "~/tool", readonly: false }).readonly,
+    ).toBe(false);
   });
 
   test("validates empty config", () => {

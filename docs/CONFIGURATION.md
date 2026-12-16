@@ -93,7 +93,7 @@ timeout = "10s"
 | Event | When it runs |
 | --- | --- |
 | `container.start` | After workspace setup, before the first session can start. |
-| `container.stop` | During graceful shutdown, after stopping sessions and before syncing settings. |
+| `container.stop` | During graceful shutdown, after stopping sessions. |
 | `session.start` | Before each attached command. |
 | `session.end` | When an attached session ends. |
 

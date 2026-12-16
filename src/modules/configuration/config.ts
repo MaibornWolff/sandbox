@@ -37,11 +37,13 @@ export type SettingsEntryInput =
   | {
       path: string;
       mode?: SettingsMode;
+      readonly?: boolean;
     };
 
 export interface SettingsEntry {
   path: string;
   mode: SettingsMode;
+  readonly: boolean;
 }
 
 export const HOOK_EVENTS = [

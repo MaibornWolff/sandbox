@@ -183,7 +183,6 @@ export const architecture = defineArchitecture({
         "filesystem",
         "environment",
         "logging",
-        "terminal",
         "errors",
         "text",
       ],

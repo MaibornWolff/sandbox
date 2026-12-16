@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Config } from "#modules/configuration/index.js";
 import { compileHostNetworkPolicy } from "#modules/network/index.js";
 import { runWithTestLogger } from "#test/host-test-scope.js";
@@ -315,6 +317,34 @@ describe("buildSandboxInstanceSpec", () => {
     expect(await key({ fullNetwork: true })).not.toBe(first);
     expect(await key({ mounts: ["/data:/work:ro"] })).not.toBe(
       await key({ mounts: ["/data:/work:rw"] }),
+    );
+  });
+
+  test("a copied setting refreshes the VM without switching engine disks", async () => {
+    using scope = createScope();
+    const source = join(scope.root, "settings", "tool");
+    mkdirSync(join(scope.root, "settings"));
+    const spec = (readonly: boolean) =>
+      buildSpec(
+        createTestConfig({
+          settings: [{ path: "tool", mode: "copy", readonly }],
+        }),
+        {
+          runtime: "microsandbox",
+          variables: {
+            SANDBOX_CONFIG_DIR: scope.root,
+            XDG_DATA_HOME: scope.root,
+          },
+        },
+      );
+    writeFileSync(source, "first");
+    const first = await spec(true);
+    writeFileSync(source, "second");
+    const second = await spec(true);
+    expect(second.mounts).not.toEqual(first.mounts);
+    expect(second.vm?.engines.storageKey).toBe(first.vm?.engines.storageKey);
+    expect((await spec(false)).vm?.engines.storageKey).not.toBe(
+      first.vm?.engines.storageKey,
     );
   });
 

@@ -17,6 +17,7 @@ import { getSettingsDir } from "./settings-paths.js";
 export interface SettingsMatch {
   readonly path: string;
   readonly pattern: string;
+  readonly readonly: boolean;
 }
 
 interface EscapingSettingsLink {
@@ -136,7 +137,7 @@ function formatMountLines(
   const mounts = new Set(
     links.map(
       (link) =>
-        `${formatHostPath(link.mountSource, homeDirectory)}:~/${link.mountPath}:rw`,
+        `${formatHostPath(link.mountSource, homeDirectory)}:~/${link.mountPath}:ro`,
     ),
   );
   return [...mounts].map((mount) =>
@@ -165,8 +166,7 @@ export function createSettingsLinkEscapeError(
     [
       "Sandbox did not start: settings links point outside the settings directory.",
       "",
-      "Every container can write the settings directory. A container could create such a link",
-      "and make Sandbox mount any host path. For this reason, Sandbox does not follow these links.",
+      "These links could expose unrelated host files.",
       "",
       ...formatLinkLines(links, homeDirectory),
       "",
@@ -177,7 +177,7 @@ export function createSettingsLinkEscapeError(
       "",
       ...formatMountLines(links, homeDirectory),
       "",
-      '     These mounts are writable. Use ":ro" if the tool only reads the files.',
+      '     Use ":rw" only if the tool must change the host files.',
       '     A mount must not use the same container path as an entry in "persist_paths" or "mounts".',
       "",
       "Did you not create these links? A container may have changed your settings.",

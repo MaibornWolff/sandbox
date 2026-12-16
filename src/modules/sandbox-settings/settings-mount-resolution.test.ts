@@ -24,10 +24,12 @@ function getSettingsDir(): string {
   return inSettingsScope(getSettingsDirWithoutScope);
 }
 
-function getSettingsMounts(
-  ...args: Parameters<typeof getSettingsMountsWithoutScope>
-): ReturnType<typeof getSettingsMountsWithoutScope> {
-  return inSettingsScope(() => getSettingsMountsWithoutScope(...args));
+function getSettingsMounts(patterns: string[]) {
+  return inSettingsScope(() =>
+    getSettingsMountsWithoutScope(
+      patterns.map((path) => ({ path, mode: "mount", readonly: true })),
+    ),
+  );
 }
 
 function cleanStaleSettingsSymlinks(
@@ -80,21 +82,14 @@ describe("getSettingsMounts with patterns", () => {
     cleanupTestDir(tmpDir);
   });
 
-  test("includes base /etc/sandbox/settings mount plus pattern mounts", async () => {
+  test("mounts only the selected path read-only", async () => {
     const mounts = await getSettingsMounts([".claude/settings.json"]);
-
-    // Base mount always present
-    const basMount = mounts.find(
-      (m) => m.containerPath === "/etc/sandbox/settings",
-    );
-    expect(basMount).toBeDefined();
-
-    // Pattern mount resolved
+    expect(mounts).toHaveLength(1);
     const patternMount = mounts.find(
       (m) => m.containerPath === "/home/sandbox/.claude/settings.json",
     );
     expect(patternMount).toBeDefined();
-    expect(patternMount?.mode).toBe("rw");
+    expect(patternMount?.mode).toBe("ro");
   });
 
   test("resolves glob patterns through full pipeline", async () => {
@@ -137,18 +132,8 @@ describe("getSettingsMounts with patterns", () => {
     );
   });
 
-  test("returns only base mount when no patterns provided", async () => {
-    const mounts = await getSettingsMounts([]);
-
-    const patternMounts = mounts.filter((m) =>
-      m.containerPath.startsWith("/home/sandbox/"),
-    );
-    expect(patternMounts).toHaveLength(0);
-
-    const baseMount = mounts.find(
-      (m) => m.containerPath === "/etc/sandbox/settings",
-    );
-    expect(baseMount).toBeDefined();
+  test("exposes nothing when no paths are selected", async () => {
+    expect(await getSettingsMounts([])).toEqual([]);
   });
 });
 
@@ -199,7 +184,7 @@ describe("getSettingsMounts with symbolic links", () => {
     expect(message).toContain(
       "~/.claude/  link ~/.config/sandbox/settings/.claude -> ../../claude",
     );
-    expect(message).toContain('"~/.config/claude:~/.claude:rw",');
+    expect(message).toContain('"~/.config/claude:~/.claude:ro",');
   });
 
   test("suggests the entry path for an absolute intermediate link", async () => {
@@ -211,7 +196,7 @@ describe("getSettingsMounts with symbolic links", () => {
       "~/.claude/settings.json  link ~/.config/sandbox/settings/.claude -> ~/.config/claude",
     );
     expect(message).toContain(
-      '"~/.config/claude/settings.json:~/.claude/settings.json:rw",',
+      '"~/.config/claude/settings.json:~/.claude/settings.json:ro",',
     );
   });
 
@@ -224,7 +209,7 @@ describe("getSettingsMounts with symbolic links", () => {
     const message = await getErrorMessage([".claude/agent/*"]);
 
     expect(message.match(/ link /g)).toHaveLength(1);
-    expect(message).toContain('"~/.config/claude/agent:~/.claude/agent:rw",');
+    expect(message).toContain('"~/.config/claude/agent:~/.claude/agent:ro",');
   });
 
   test("does not traverse linked directories in recursive globs", async () => {
@@ -247,7 +232,7 @@ describe("getSettingsMounts with symbolic links", () => {
 
       expect(message.match(/ link /g)).toHaveLength(1);
       expect(
-        message.match(/"~\/\.config\/claude:~\/\.claude:rw"/g),
+        message.match(/"~\/\.config\/claude:~\/\.claude:ro"/g),
       ).toHaveLength(1);
     },
   );
@@ -271,9 +256,9 @@ describe("getSettingsMounts with symbolic links", () => {
     );
     expect(message).toContain(
       [
-        '     "~/.config/claude/settings.json:~/.claude/settings.json:rw",',
-        '     "~/.config/claude/other.json:~/.claude/other.json:rw",',
-        `     ${JSON.stringify(`${codexDirectory}:~/.codex:rw`)},`,
+        '     "~/.config/claude/settings.json:~/.claude/settings.json:ro",',
+        '     "~/.config/claude/other.json:~/.claude/other.json:ro",',
+        `     ${JSON.stringify(`${codexDirectory}:~/.codex:ro`)},`,
       ].join("\n"),
     );
     expect(message).toContain('"settings" in ~/.config/sandbox/config.toml');
@@ -291,7 +276,7 @@ describe("getSettingsMounts with symbolic links", () => {
       {
         hostPath: path.join(realSettings, ".claude"),
         containerPath: "/home/sandbox/.claude",
-        mode: "rw",
+        mode: "ro",
       },
     ]);
   });
@@ -311,7 +296,7 @@ describe("getSettingsMounts with symbolic links", () => {
       {
         hostPath: path.join(settingsDirectory, "shared", "claude"),
         containerPath: "/home/sandbox/.claude",
-        mode: "rw",
+        mode: "ro",
       },
     ]);
   });
@@ -329,7 +314,7 @@ describe("getSettingsMounts with symbolic links", () => {
       {
         hostPath: path.join(settingsDirectory, ".claude"),
         containerPath: "/home/sandbox/.claude",
-        mode: "rw",
+        mode: "ro",
       },
     ]);
   });

@@ -10,7 +10,6 @@ import {
   type SettingsInspection,
 } from "./host-settings-inspection.js";
 import { getSettingsDir } from "./settings-paths.js";
-import { syncNewContainerSettings } from "./settings-synchronization.js";
 
 /** @lintignore Public lifecycle-oriented settings contract. */
 export interface SandboxSettings {
@@ -19,7 +18,6 @@ export interface SandboxSettings {
     options: CreateSettingsContainerSetupOptions,
   ): Promise<PreparedSettings>;
   applyOnContainerStart(): Promise<void>;
-  syncNewSettingsOnContainerStop(): Promise<readonly string[]>;
   inspectHost(entries: readonly SettingsEntry[]): Promise<SettingsInspection>;
 }
 
@@ -27,7 +25,6 @@ const sandboxSettings: SandboxSettings = {
   getHostDirectory: getSettingsDir,
   createContainerSetup: createContainerSettingsSetup,
   applyOnContainerStart: applyContainerStartSettings,
-  syncNewSettingsOnContainerStop: syncNewContainerSettings,
   inspectHost: inspectHostSettings,
 };
 

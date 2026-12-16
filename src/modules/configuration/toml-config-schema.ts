@@ -48,6 +48,7 @@ export function normalizeSettingsEntry(
   const path = typeof input === "string" ? input : input.path;
   return {
     path: normalizeSettingsPattern(path),
+    readonly: typeof input === "string" || (input.readonly ?? true),
     mode: typeof input === "string" ? "mount" : (input.mode ?? "mount"),
   };
 }

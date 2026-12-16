@@ -114,7 +114,7 @@ describe("Microsandbox guest engines", () => {
     expect(app.entrypoint.isReady()).toBe(true);
     await app.idle.advanceBy(1_000);
     expect((await execution).exitCode).toBe(0);
-    expect(app.settings.finalSyncRequests()).toBe(1);
+    expect(app.entrypoint.isReady()).toBe(false);
   });
 
   test("keeps the surviving session and resets idle grace when a new one joins", async () => {
@@ -132,7 +132,7 @@ describe("Microsandbox guest engines", () => {
     await app.idle.advanceBy(4_000);
     app.sessions.givenActive(23);
     await app.idle.advanceBy(2_000);
-    expect(app.settings.finalSyncRequests()).toBe(0);
+    expect(app.entrypoint.isReady()).toBe(true);
     await app.idle.waitForTick();
     app.sessions.end(23);
     for (let tick = 0; tick < 6; tick++) {
@@ -140,7 +140,7 @@ describe("Microsandbox guest engines", () => {
       await app.idle.advanceToNextTick();
     }
     expect((await execution).exitCode).toBe(0);
-    expect(app.settings.finalSyncRequests()).toBe(1);
+    expect(app.entrypoint.isReady()).toBe(false);
   });
 
   for (const [variant, dockerMode, podman, guestRoot] of [

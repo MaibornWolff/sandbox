@@ -12,7 +12,6 @@ export {
   repairMountOwnership,
   reportSupervisorStatus,
   runSettingsApplyAsSandbox,
-  runSettingsSyncAsSandbox,
   startIdeBridge,
   syncGuestStorage,
   terminateContainerSessions,

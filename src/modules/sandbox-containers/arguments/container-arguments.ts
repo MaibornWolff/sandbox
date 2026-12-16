@@ -6,7 +6,6 @@ import {
 } from "#modules/sandbox-hooks/index.js";
 import { getFinalImage } from "#modules/sandbox-images/index.js";
 import {
-  CACHE_VOLUME,
   ensureRuntimeStorage,
   getNamedVolumeName,
 } from "#modules/sandbox-resources/index.js";
@@ -281,16 +280,6 @@ export async function buildSandboxInstanceSpec(
       readOnly: mount.mode === "ro",
     });
   }
-  const cacheStorage = await ensureRuntimeStorage(runtime, {
-    key: CACHE_VOLUME,
-    scope: "global",
-  });
-  mounts.push({
-    type: "storage",
-    storage: cacheStorage,
-    targetPath: "/var/cache",
-    readOnly: false,
-  });
   for (const persistPath of config.persistPaths) {
     if (!persistPath.useNamedVolume) continue;
     const storage = await ensureRuntimeStorage(runtime, {

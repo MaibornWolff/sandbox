@@ -2,44 +2,6 @@
 
 ## [Unreleased]
 
-### Breaking change: Shared settings are read-only by default
-
-This applies to **existing and new configurations**, including `mode = "copy"`.
-Sandbox shares only the selected settings and no longer copies new files back at shutdown.
-
-**Migration:** Edit the entries in `settings` that need write access.
-Leave all other entries unchanged.
-
-```toml
-settings = [
-  # Replace a string with a table to keep edits on the host.
-  { path = "~/.claude/settings.json", readonly = false },
-  # Let a tool replace its local copy without changing the host file.
-  { path = "~/.codex/config.toml", mode = "copy", readonly = false },
-]
-```
-
-To share new files, create their directory under `{config}/settings/` on the host and mount the directory instead of a glob.
-For example, replace `"~/.tool/*"` with `{ path = "~/.tool/", readonly = false }`.
-This grants write access to the entire directory.
-Check the [shared settings](docs/SETTINGS-SYNC.md) with `sandbox config show` and start a new container or VM.
-
-### Breaking change: Git worktrees outside the project
-
-Sandbox no longer mounts external Git worktrees automatically.
-Worktrees inside the project need no changes.
-
-**Migration:** In the main project's `.sandbox/config.toml`, add the worktrees you use to `mounts`:
-
-```toml
-mounts = ["../worktrees/feature:rw", "../worktrees/fix:rw"]
-```
-
-Alternatively, use `mounts = ["../worktrees:rw"]` to share their parent folder.
-This gives the sandbox write access to **everything in that folder**, including future worktrees.
-Use `:ro` instead of `:rw` for read-only access.
-Review the [mounts](docs/MOUNTS.md#expose-another-host-path) at the next trust prompt.
-
 ### New Runtime: Microsandbox
 
 The new [Microsandbox runtime](docs/MICROSANDBOX.md) lets you run Docker and Podman directly inside your sandbox!
@@ -94,10 +56,67 @@ Open a new session to use the new settings.
 After extended testing, we plan to make it the only Sandbox runtime and remove support for Docker and Podman as host runtimes.
 You will still be able to run both engines inside Microsandbox.
 
+### Security
+
+These changes limit what agents can read or change outside the current project.
+
+#### Breaking change: Shared settings are read-only by default
+
+This applies to **existing and new configurations**, including `mode = "copy"`.
+Sandbox shares only the selected settings and no longer copies new files back at shutdown.
+
+**Migration:** Edit the entries in `settings` that need write access.
+Leave all other entries unchanged.
+
+```toml
+settings = [
+  # Replace a string with a table to keep edits on the host.
+  { path = "~/.claude/settings.json", readonly = false },
+  # Let a tool replace its local copy without changing the host file.
+  { path = "~/.codex/config.toml", mode = "copy", readonly = false },
+]
+```
+
+To share new files, create their directory under `{config}/settings/` on the host and mount the directory instead of a glob.
+For example, replace `"~/.tool/*"` with `{ path = "~/.tool/", readonly = false }`.
+This grants write access to the entire directory.
+Check the [shared settings](docs/SETTINGS-SYNC.md) with `sandbox config show` and start a new container or VM.
+
+#### Breaking change: Git worktrees outside the project
+
+Sandbox no longer mounts external Git worktrees automatically.
+Worktrees inside the project need no changes.
+
+**Migration:** In the main project's `.sandbox/config.toml`, add the worktrees you use to `mounts`:
+
+```toml
+mounts = ["../worktrees/feature:rw", "../worktrees/fix:rw"]
+```
+
+Alternatively, use `mounts = ["../worktrees:rw"]` to share their parent folder.
+This gives the sandbox write access to **everything in that folder**, including future worktrees.
+Use `:ro` instead of `:rw` for read-only access.
+Review the [mounts](docs/MOUNTS.md#expose-another-host-path) at the next trust prompt.
+
+#### Breaking change: Separate system caches
+
+Sandbox no longer shares `/var/cache` across projects by default.
+This prevents a process with root access in one project from changing cached files that another project uses.
+The upgrade leaves existing cache volumes intact.
+
+**Migration:** If trusted projects need the previous shared cache, add this entry to [`persist_paths`](docs/PERSISTENCE.md#runtime-managed-storage):
+
+```toml
+persist_paths = [{ path = "/var/cache", use_named_volume = "cache" }]
+```
+
+#### Read-only project configuration
+
+`sandbox init --project` now adds `"./.sandbox:ro"` to `mounts` so agents can read the project configuration but cannot edit it through this mount.
+Existing projects can [opt in](docs/PROJECTS.md#trust) by adding the same entry.
+
 ### Added
 
-- `sandbox init --project` now adds `"./.sandbox:ro"` to `mounts` so agents can read the project configuration but cannot edit it through this mount.
-  Existing projects can [opt in](docs/PROJECTS.md#trust) by adding the same entry.
 - Paste [HTML or RTF](docs/CLIPBOARD.md#rich-text) from the host into an attached session.
   To keep formatting when copying back to the host, copy only HTML or only RTF.
 - Run [sandbox exec --session](docs/SESSIONS.md#run-a-command-in-an-existing-sandbox) to stream a command through an existing container or VM without starting a session.

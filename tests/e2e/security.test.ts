@@ -323,6 +323,7 @@ deny(() => readFileSync(${JSON.stringify(file)}));`);
 assert.ok(mounts.some(fields => fields[4] === '/opt/sandbox-cli' && fields[5].split(',').includes('ro')));
 deny(() => writeFileSync('/opt/sandbox-cli/.write-test', 'denied'));
 assert.equal(existsSync('/var/lib/sandbox-engine/docker'), false);
+assert.ok(!mounts.some(fields => fields[4] === '/var/cache'));
 assert.ok(!mounts.some(fields => fields[4] === '/var/lib/sandbox-engine'));`);
       return;
     }

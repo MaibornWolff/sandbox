@@ -15,7 +15,6 @@ import {
 import { mergeAllowedNetworks } from "#modules/network/index.js";
 import {
   BASE_IMAGE,
-  CACHE_VOLUME,
   getNamedVolumeName,
   getProjectImageName,
   USER_IMAGE,
@@ -167,8 +166,8 @@ function displayMounts(config: Config, projectRoot: string): void {
  * Display volumes configuration
  */
 function displayVolumes(config: Config): void {
+  if (!config.persistPaths.some((entry) => entry.useNamedVolume)) return;
   writeLine(`\n${chalk.bold("Volumes:")}`);
-  writeLine(`  ${chalk.cyan(CACHE_VOLUME)} ${chalk.dim("→")} /var/cache`);
   for (const p of config.persistPaths) {
     if (!p.useNamedVolume) continue;
     const volName = getNamedVolumeName(p.useNamedVolume);

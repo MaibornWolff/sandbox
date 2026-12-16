@@ -70,7 +70,7 @@ To keep them, set `container_engine_persist = true` under `[runtimes.microsandbo
 
 `sandbox clean --data` removes current-project bind-persisted data and shared runtime storage targeted by cleanup.
 It does not remove global bind-persisted data.
-It can delete project logins and history, and shared cache or named-volume data used by other projects.
+It can delete project logins and history, named volumes used by other projects, and the shared `/var/cache` volume from earlier versions.
 See [cleanup](UPDATES.md#cleanup) before running it.
 
 Use [shared settings](SETTINGS-SYNC.md) instead when you want selected configuration shared between projects.

@@ -35,13 +35,9 @@ function isSafeMount(line: string, projectDir: string): boolean {
   if (target === "/")
     return ["overlay", "ext4", "fuse.fuse-overlayfs"].includes(filesystem);
   if (
-    [
-      projectDir,
-      "/workspace",
-      "/var/cache",
-      "/home/sandbox",
-      "/etc/sandbox",
-    ].some((root) => isWithin(target, root))
+    [projectDir, "/workspace", "/home/sandbox", "/etc/sandbox"].some((root) =>
+      isWithin(target, root),
+    )
   )
     return true;
   if (["/etc/hosts", "/etc/hostname", "/etc/resolv.conf"].includes(target))

@@ -206,7 +206,7 @@ async function finalImage(
     image: { reference: layer.tag, digest },
     sizeBytes,
     async save(reference: string, archive: string) {
-      host.check(sizeBytes);
+      host.check(sizeBytes, "export");
       const file = `${data}/export.tar`;
       await command(
         vm,
@@ -230,7 +230,7 @@ async function finalImage(
       ) {
         throw new Error("Invalid VM builder archive.");
       }
-      host.check(info.size);
+      host.check(info.size, "copy");
       await vm.fs.copyToHost(file, archive);
       if (fileSizeBytes(archive) !== info.size) {
         throw new Error("Incomplete VM builder archive.");

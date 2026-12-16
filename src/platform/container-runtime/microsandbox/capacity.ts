@@ -10,7 +10,8 @@ import {
 import type { SandboxVmSpec } from "../sandbox-contract.js";
 
 const GiB = 1024 ** 3;
-const reserveGiB = 5;
+// Sparse disks need filesystem metadata at startup. Guest writes allocate data later.
+export const diskSetupBytes = 64 * 1024 ** 2;
 
 interface SpaceBudget {
   directory: string;
@@ -24,35 +25,25 @@ interface Allocation extends SpaceBudget {
 
 export function requireSpace(
   { directory, growth, available }: SpaceBudget,
-  operation:
-    | "VM startup"
-    | "VM builder"
-    | "image preparation"
-    | "image export"
-    | "image import",
+  operation: "VM startup" | "VM builder" | "image export" | "image import",
 ) {
-  const required = reserveGiB * GiB + growth;
   if (
     !Number.isSafeInteger(available) ||
     available < 0 ||
-    !Number.isSafeInteger(required) ||
+    !Number.isSafeInteger(growth) ||
     growth < 0
   ) {
     throw new Error(
       `Cannot verify disk space for Microsandbox ${operation} at ${chalk.dim(directory)}.`,
     );
   }
-  if (available >= required) return;
+  if (available >= growth) return;
 
-  const missing = Math.ceil(((required - available) / GiB) * 100) / 100;
-  const alternative =
-    operation === "VM startup"
-      ? " or reduce root_disk and container_engine_disk"
-      : "";
+  const missing = Math.ceil(((growth - available) / GiB) * 100) / 100;
   throw new Error(
     `Not enough free space for Microsandbox ${operation} at ${chalk.dim(directory)}: ` +
-      `${(required / GiB).toFixed(2)} GiB required (including a ${reserveGiB} GiB reserve), ` +
-      `${(available / GiB).toFixed(2)} GiB available. Free ${missing.toFixed(2)} GiB more${alternative}.`,
+      `${(growth / GiB).toFixed(2)} GiB required, ` +
+      `${(available / GiB).toFixed(2)} GiB available. Free ${missing.toFixed(2)} GiB more.`,
   );
 }
 
@@ -92,17 +83,11 @@ export async function preflight(
   const volumes = path.dirname(root);
   const home = path.dirname(volumes);
   const sandboxes = path.join(home, "sandboxes");
-  const disks = [
-    allocation(
-      getPathType(sandboxes) === null ? home : sandboxes,
-      vm.rootDiskBytes,
-    ),
-  ];
+  const workspace = getPathType(sandboxes) === null ? home : sandboxes;
+  const disks = [allocation(workspace, diskSetupBytes)];
   if (vm.engines.kinds.length) {
-    let directory = volumes;
-    let allocated = 0;
     if (existing) {
-      directory = path.join(volumes, existing.name);
+      const directory = path.join(volumes, existing.name);
       if (
         getPathType(directory) !== "directory" ||
         (await resolveRealPath(existing.path)) !== directory
@@ -113,11 +98,11 @@ export async function preflight(
       if (getPathType(file) !== "file") {
         throw new Error("Unverified Microsandbox engine disk.");
       }
-      allocated = allocationInfo(file).allocatedBytes;
+    } else {
+      disks.push(
+        allocation(vm.engines.persistent ? volumes : workspace, diskSetupBytes),
+      );
     }
-    disks.push(
-      allocation(directory, Math.max(0, vm.engines.diskBytes - allocated)),
-    );
   }
   checkCapacity(disks);
 }

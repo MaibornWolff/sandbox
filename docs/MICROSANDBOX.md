@@ -71,10 +71,18 @@ These are the defaults in `{config}/config.toml`:
 [runtimes.microsandbox]
 cpus = 4
 memory = "4G"
-root_disk = "4G"
+root_disk = "16G"
 container_engine_disk = "6G"
 ```
 
 Use 1 to 255 CPUs and whole sizes in `M` (MiB) or `G` (GiB).
+To change the workspace limit, edit `root_disk` in your user configuration and start a new VM.
+For example, set `root_disk = "32G"` for large package installations.
+A project can lower the user limit.
+
+Sparse disks use host space as the VM writes data.
+Sandbox checks the estimated space for VM setup and image transfers, not the full disk limits.
+Keep enough free host space for your workload.
+
 The two guest engines share one disk.
 The temporary builder also uses `container_engine_disk` for its own storage.

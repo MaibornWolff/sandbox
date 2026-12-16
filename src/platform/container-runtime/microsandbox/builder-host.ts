@@ -7,7 +7,7 @@ import {
 } from "#platform/filesystem/index.js";
 import type { Terminal } from "#platform/terminal/index.js";
 import type { MicrosandboxOptions } from "../runtime-options.js";
-import { allocation, checkCapacity } from "./capacity.js";
+import { allocation, checkCapacity, diskSetupBytes } from "./capacity.js";
 import { consume } from "./execution.js";
 import { loadMicrosandbox, vmBuilder } from "./sdk.js";
 import { catalog, MiB, size } from "./storage.js";
@@ -37,7 +37,7 @@ export interface BuilderGuest {
 }
 export interface BuilderHost {
   root: string;
-  check(extra: number): void;
+  check(bytes: number, stage: "export" | "copy"): void;
   create(
     name: string,
     token: string,
@@ -81,27 +81,16 @@ export async function builderHost(
       }
     }
   }
-  function check(archiveBytes: number, bootstrapBytes = 0) {
-    // Build and export are sequential. Docker can stage layers and write one tar
-    // during export. The VM is gone before the host expands that tar.
-    const growth = archiveBytes
-      ? Math.min(diskBytes, 2 * archiveBytes)
-      : diskBytes;
-    checkCapacity(
-      [
-        allocation(root, archiveBytes),
-        allocation(home, bootstrapBytes),
-        allocation(
-          getPathType(sandboxes) === null ? home : sandboxes,
-          rootBytes + growth + 64 * MiB,
-        ),
-      ],
-      "VM builder",
-    );
-  }
+  const workspace = getPathType(sandboxes) === null ? home : sandboxes;
   return {
     root,
-    check,
+    check(bytes, stage) {
+      // Docker stages layers and writes a tar before the host copies it.
+      const allocations = [allocation(root, bytes)];
+      if (stage === "export")
+        allocations.push(allocation(workspace, 2 * bytes));
+      checkCapacity(allocations, "VM builder");
+    },
     async lookup(name) {
       try {
         const vm = await context.sandboxes.get(name);
@@ -132,7 +121,13 @@ export async function builderHost(
           `Cached manifest does not match the builder image ${image}.`,
         );
       }
-      check(0, cached ? 0 : 1536 * MiB);
+      checkCapacity(
+        [
+          allocation(home, cached ? 0 : 1536 * MiB),
+          allocation(workspace, 2 * diskSetupBytes),
+        ],
+        "VM builder",
+      );
       const b = vmBuilder(context, name)
         .nestedVirt(false)
         .image(image)

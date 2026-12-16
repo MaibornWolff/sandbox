@@ -226,6 +226,7 @@ memory = "3072M"
         dnsRebindProtection: true,
         guestRoot: true,
         nestedVirtualization: true,
+        rootDiskBytes: 16 * 1024 ** 3,
         containerEngines: expected,
         containerEngineDiskBytes: 8 * 1024 ** 3,
         containerEnginePersist: true,
@@ -295,7 +296,7 @@ memory = "3072M"
     ...[
       'memory = "5G"',
       "cpus = 5",
-      'root_disk = "4097M"',
+      'root_disk = "16385M"',
       'container_engine_disk = "7G"',
       'builder = "docker"',
       "guest_root = true",

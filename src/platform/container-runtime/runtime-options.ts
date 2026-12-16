@@ -41,7 +41,7 @@ export const DEFAULT_CONTAINER_RUNTIME_OPTIONS: ContainerRuntimeOptions = {
     builder: "auto",
     cpus: 4,
     memoryBytes: 4 * 1024 ** 3,
-    rootDiskBytes: 4 * 1024 ** 3,
+    rootDiskBytes: 16 * 1024 ** 3,
     netStrict: false,
     dnsRebindProtection: false,
     guestRoot: false,

@@ -140,7 +140,7 @@ function fixture(
     { ...defaults, builder },
     {
       store: async () => store,
-      space: () => (failure === "space" ? 128 : available),
+      space: () => (failure === "space" ? 64 : available),
     },
   );
   if (!imageTransfer) {
@@ -261,9 +261,9 @@ test("a slow image transfer reports both stages and elapsed time on stderr", asy
 
 test("an export reports the available space, total budget and shortfall before writing", async () =>
   runFixture(async () => {
-    const f = fixture("podman", undefined, 6 * 1024 ** 3);
+    const f = fixture("podman", undefined, 7 * 1024 ** 3);
     await expect(f.transfer.buildAndImport(layers)).rejects.toThrow(
-      /image export.*23\.00 GiB required.*5 GiB reserve.*20\.00 GiB available.*3\.00 GiB more/,
+      /image export.*21\.00 GiB required.*20\.00 GiB available.*1\.00 GiB more/,
     );
     expect(f.summary().archive).toBe("");
   }));
@@ -272,10 +272,10 @@ test("a small compressed archive still needs space for expanded layers", async (
   runFixture(async () => {
     const GiB = 1024 ** 3;
     const f = fixture("podman", undefined, 5 * GiB, async () => {
-      f.setAvailable(14 * GiB);
+      f.setAvailable(9 * GiB);
     });
     await expect(f.transfer.buildAndImport(layers)).rejects.toThrow(
-      /image import.*15\.00 GiB required.*14\.00 GiB available.*1\.00 GiB more/,
+      /image import.*10\.00 GiB required.*9\.00 GiB available.*1\.00 GiB more/,
     );
     expect(f.summary().loads).toBe(0);
   }));

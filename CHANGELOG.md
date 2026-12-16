@@ -19,8 +19,14 @@ If you already have a `[runtimes.microsandbox]` table, keep it and edit its sett
 runtime = "microsandbox"
 
 [runtimes.microsandbox]
+# root_disk = "16G"
 # guest_root = true
 ```
+
+**VM disk space:** The root disk defaults to 16 GiB.
+Uncomment `root_disk` and edit the [size limit](docs/MICROSANDBOX.md#set-resource-limits) to change it.
+Sandbox checks the host space needed for setup and image transfers.
+The disks use additional host space as the VM writes data.
 
 **Passwordless `sudo` in Microsandbox:** Uncomment `guest_root = true` to grant it to **all workspace processes**.
 Guest root can [read files and folders hidden by other mounts](docs/SECURITY.md#microsandbox-privileges).

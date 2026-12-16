@@ -204,10 +204,6 @@ export function createMicrosandboxImages(
         throw new Error("MSB_HOME must be absolute.");
       }
       ensureDirectory(home);
-      requireSpace(
-        { directory: home, growth: 0, available: deps.space(home) },
-        "image preparation",
-      );
       const store = await deps.store();
       const selected = await selectBuilder(
         exec,

@@ -26,6 +26,7 @@ type Failure =
   | "boot"
   | "cancel"
   | "space"
+  | "copy-space"
   | "export"
   | "copy"
   | "import"
@@ -96,8 +97,11 @@ async function scenario(failure?: Failure, auto = false, silent = false) {
       };
       const host: BuilderHost = {
         root: work,
-        check(bytes) {
-          if (failure === "space" && bytes > 0) {
+        check(bytes, stage) {
+          if (failure === "copy-space" && stage === "copy" && bytes > 0) {
+            throw new Error("low host space");
+          }
+          if (failure === "space" && stage === "export" && bytes > 0) {
             throw new Error("low space");
           }
         },
@@ -268,6 +272,7 @@ async function scenario(failure?: Failure, auto = false, silent = false) {
           boot: "boot failed",
           cancel: "build cancelled",
           space: "low space",
+          "copy-space": "low host space",
           export: "Image export",
           copy: "Incomplete",
           import: "import failed",
@@ -339,6 +344,7 @@ test.each([
   "boot",
   "cancel",
   "space",
+  "copy-space",
   "export",
   "copy",
   "import",

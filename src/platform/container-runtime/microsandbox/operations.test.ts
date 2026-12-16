@@ -8,7 +8,7 @@ import type {
   SandboxInstanceSpec,
   SandboxVmSpec,
 } from "../sandbox-contract.js";
-import { checkCapacity } from "./capacity.js";
+import { checkCapacity, preflight } from "./capacity.js";
 import { linuxSignal, logCommand } from "./execution.js";
 import {
   createBuilder,
@@ -259,27 +259,44 @@ test("recovers a dead writer without deleting the lock of a new owner", async ()
   );
 });
 
-test("reserves free space once per filesystem and charges only remaining growth", () => {
+test("starts with sparse disks larger than the available host space", async () => {
+  const home = createTestDir("msb-capacity");
+  using _cleanup = { [Symbol.dispose]: () => cleanupTestDir(home) };
+  const root = path.join(home, "volumes", "sb-runtime-v1");
+  mkdirSync(root, { recursive: true });
+  const limit = 1024 ** 5;
+  await preflight(
+    root,
+    {
+      ...vm,
+      rootDiskBytes: limit,
+      engines: { ...vm.engines, kinds: ["docker"], diskBytes: limit },
+    },
+    null,
+  );
+});
+
+test("combines setup space only on the same filesystem", () => {
   const GiB = 1024 ** 3;
   const root = {
     device: 1,
     directory: "/sandboxes",
     growth: 4 * GiB,
-    available: 10 * GiB,
+    available: 5 * GiB,
   };
   const volume = {
     device: 1,
     directory: "/volumes",
     growth: 2 * GiB,
-    available: 10 * GiB,
+    available: 5 * GiB,
   };
   expect(() => checkCapacity([root, volume])).toThrow(
-    /11\.00 GiB required.*5 GiB reserve.*10\.00 GiB available.*1\.00 GiB more.*root_disk/,
+    /6\.00 GiB required.*5\.00 GiB available.*1\.00 GiB more/,
   );
   checkCapacity([root, { ...volume, device: 2 }]);
   checkCapacity([root, { ...volume, growth: GiB }]);
   expect(() =>
-    checkCapacity([root, { ...volume, device: 2, available: 6 * GiB }]),
+    checkCapacity([root, { ...volume, device: 2, available: GiB }]),
   ).toThrow("/volumes");
 });
 

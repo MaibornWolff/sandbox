@@ -9,7 +9,7 @@ import {
 } from "#platform/dependency-injection/index.js";
 import { getHostEnvironment } from "#platform/environment/index.js";
 import { pathExists } from "#platform/filesystem/index.js";
-import { resolveRepositoryContext } from "#platform/git/index.js";
+import { getRepoRootPath } from "#platform/git/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import { getTerminal, promptConfirmation } from "#platform/terminal/index.js";
 import {
@@ -163,10 +163,9 @@ export function createConfigurationService(): ConfigurationService {
   return {
     async load(options) {
       logger.startTiming("Load configuration");
-      const repositoryContext = await resolveRepositoryContext(
+      const projectRoot = await getRepoRootPath(
         environment.currentWorkingDirectory,
       );
-      const { projectRoot, ...repositoryRoots } = repositoryContext;
       const globalConfig = loadTomlConfig(globalConfigPath);
       const sandboxDir = getProjectSandboxDir(projectRoot);
       const projectConfig = loadTomlConfig(getProjectConfigPath(projectRoot));
@@ -209,7 +208,6 @@ export function createConfigurationService(): ConfigurationService {
       return {
         config,
         projectRoot,
-        repositoryRoots,
         projectTrustHash,
         runtimeResolution: {
           ...(configuredRuntime ? { configuredRuntime } : {}),

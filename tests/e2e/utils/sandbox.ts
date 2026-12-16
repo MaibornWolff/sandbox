@@ -34,6 +34,7 @@ interface SandboxOptions {
 }
 
 interface SandboxExecOptions {
+  cwd?: string;
   stdin?: string;
   timeoutSeconds?: number;
   env?: Readonly<Record<string, string | undefined>>;
@@ -414,7 +415,7 @@ export function createSandbox(opts?: SandboxOptions) {
     return executeSandbox({
       binary,
       args,
-      cwd,
+      cwd: execOptions.cwd ?? cwd,
       terminal,
       timeoutSeconds: execOptions.timeoutSeconds ?? defaultTimeout,
       env: {
@@ -443,7 +444,7 @@ export function createSandbox(opts?: SandboxOptions) {
     return startSandboxCommand({
       binary,
       args,
-      cwd,
+      cwd: execOptions.cwd ?? cwd,
       configDir,
       env: sandboxEnvironment,
       defaultTimeout,

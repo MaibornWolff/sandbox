@@ -499,10 +499,8 @@ async function execute(
   buildResult: BuildImagesResult,
 ): Promise<void> {
   const logger = getLogger();
-  const environment = getHostEnvironment();
   const { foreground } = executorOptions;
-  const { config, projectRoot, repositoryRoots } = ctx;
-  const currentDir = environment.currentWorkingDirectory;
+  const { config, projectRoot } = ctx;
   const projectSlug = generateProjectSlug(projectRoot);
   const hostInfo = await service.ensureHostReady();
 
@@ -523,9 +521,7 @@ async function execute(
       runtimePackage,
       config,
       projectRoot,
-      currentDir,
       projectSlug,
-      repositoryRoots,
     },
   );
 
@@ -711,13 +707,8 @@ export async function executeInSandbox(
 
   if (timingLabel && useVerboseTiming) logger.startTiming(timingLabel);
   if (useVerboseTiming) logger.startTiming("Load config");
-  const {
-    config,
-    projectRoot,
-    repositoryRoots,
-    runtimeResolution,
-    projectTrustHash,
-  } = await getConfigurationService().load(cliOptions);
+  const { config, projectRoot, runtimeResolution, projectTrustHash } =
+    await getConfigurationService().load(cliOptions);
   validateConfiguredEnvironment(config.env);
   if (executorOptions.foreground && config.env.length > 0) {
     logger.warn(
@@ -732,7 +723,6 @@ export async function executeInSandbox(
   const ctx: SandboxContext = {
     config,
     projectRoot,
-    repositoryRoots,
     projectTrustHash,
     hostNetwork:
       runtime.capabilities.networkEnforcement === "host"

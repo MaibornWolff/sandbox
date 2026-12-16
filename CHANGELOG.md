@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Breaking change: Git worktrees outside the project
+
+Sandbox no longer mounts external Git worktrees automatically.
+Worktrees inside the project need no changes.
+
+**Migration:** In the main project's `.sandbox/config.toml`, add the worktrees you use to `mounts`:
+
+```toml
+mounts = ["../worktrees/feature:rw", "../worktrees/fix:rw"]
+```
+
+Alternatively, use `mounts = ["../worktrees:rw"]` to share their parent folder.
+This gives the sandbox write access to **everything in that folder**, including future worktrees.
+Use `:ro` instead of `:rw` for read-only access.
+Review the [mounts](docs/MOUNTS.md#expose-another-host-path) at the next trust prompt.
+
 ### New Runtime: Microsandbox
 
 The new [Microsandbox runtime](docs/MICROSANDBOX.md) lets you run Docker and Podman directly inside your sandbox!
@@ -66,6 +82,7 @@ You will still be able to run both engines inside Microsandbox.
 
 ### Fixed
 
+- Sessions in Git worktrees under one project now reuse the running container or VM when the configuration matches.
 - Sandbox rejects malformed `allow_network` ports such as `443/udp` instead of silently using the leading number.
 - `sandbox clean --data` now explains which data it deletes and whether it stops running sessions.
 - The [Herdr App integration wrapper](docs/guides/herdr-app-integration.md#4-rebuild-your-user-image) keeps Sandbox proxy settings for subagents on `hc` 0.1.23 and later.

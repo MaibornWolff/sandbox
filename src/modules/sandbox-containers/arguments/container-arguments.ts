@@ -26,10 +26,6 @@ import type {
   SandboxVmSpec,
 } from "#platform/container-runtime/index.js";
 import { runtimeCapabilities } from "#platform/container-runtime/index.js";
-import {
-  getExternalWorktreePath,
-  type RepositoryRoots,
-} from "#platform/git/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import {
   resolveContainerPath,
@@ -61,9 +57,7 @@ interface BuildSandboxInstanceSpecOptions {
   readonly runtimePackage: CachedSandboxPackage;
   readonly config: Config;
   readonly projectRoot: string;
-  readonly currentDir: string;
   readonly projectSlug: string;
-  readonly repositoryRoots: RepositoryRoots;
 }
 
 function vmMount(mount: SandboxMount): SandboxMount {
@@ -198,8 +192,7 @@ export async function buildSandboxInstanceSpec(
   runtime: SandboxInstanceSpecRuntime,
   options: BuildSandboxInstanceSpecOptions,
 ): Promise<SandboxInstanceSpec> {
-  const { config, projectRoot, currentDir, projectSlug, repositoryRoots } =
-    options;
+  const { config, projectRoot, projectSlug } = options;
   const logger = getLogger();
   logger.startTiming("Build container specification");
 
@@ -227,19 +220,6 @@ export async function buildSandboxInstanceSpec(
       readOnly: workspaceReadOnly,
     },
   ];
-  const externalWorktree = await getExternalWorktreePath(
-    currentDir,
-    repositoryRoots,
-  );
-  if (externalWorktree) {
-    mounts.push({
-      type: "workspace",
-      sourcePath: externalWorktree,
-      targetPath: windowsPathToDocker(externalWorktree),
-      readOnly: workspaceReadOnly,
-    });
-  }
-
   const environment = bootEnvironment(runtime, config);
   logger.startTiming("Fetch mounts");
   const persistentResult = await getPersistentMounts(
@@ -274,7 +254,6 @@ export async function buildSandboxInstanceSpec(
     options.runtimePackage.mount.containerPath,
     [
       targetProjectRoot,
-      ...(externalWorktree ? [windowsPathToDocker(externalWorktree)] : []),
       ...persistentResult.mounts.map((mount) => mount.containerPath),
       ...preparedSettings.mounts.map((mount) => mount.containerPath),
       ...namedVolumeMounts.map((mount) => mount.containerPath),

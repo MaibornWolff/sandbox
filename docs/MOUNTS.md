@@ -2,7 +2,6 @@
 
 The agent works on your real project files.
 Sandbox uses the nearest `.sandbox` marker or the detected Git root and mounts the complete selected project, including hidden files.
-Git worktrees can also expose the main repository needed for Git operations.
 
 Starting from a subdirectory does not limit access to that subdirectory.
 The session starts in the corresponding working directory.
@@ -19,6 +18,9 @@ Additional mounts, settings, and persistent paths can still be writable.
 ## Expose another host path
 
 Additional mounts are read-only by default.
+
+To work in an external Git worktree, add the worktree or its parent folder to `mounts` in the main project's `.sandbox/config.toml`.
+For example, `"../worktrees/feature:rw"` shares a single worktree.
 
 Project configuration can mount paths outside the project after trust approval:
 

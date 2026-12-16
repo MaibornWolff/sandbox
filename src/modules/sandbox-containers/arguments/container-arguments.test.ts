@@ -19,8 +19,6 @@ const runtimePackage = {
   [Symbol.asyncDispose]: () => Promise.resolve(),
 };
 
-const repositoryRoots = { worktreeRoot: null, mainRepoRoot: null };
-
 function createScope(): Disposable & { readonly root: string } {
   const root = createTestDir("container-arguments");
   return { root, [Symbol.dispose]: () => cleanupTestDir(root) };
@@ -55,9 +53,7 @@ async function buildSpec(
         {
           config,
           projectRoot: options.projectRoot ?? "/test/project",
-          currentDir: options.projectRoot ?? "/test/project",
           projectSlug: "test-project-a1b2",
-          repositoryRoots,
           runtimePackage,
         },
       ),

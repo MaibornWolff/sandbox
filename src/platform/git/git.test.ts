@@ -7,11 +7,7 @@ import {
 } from "#platform/process/__test__/index.js";
 import { cleanupTestDir, createTestDir } from "#test/utils.js";
 import { createGitFixture, type GitFixture } from "./__test__/index.js";
-import {
-  getExternalWorktreePath,
-  getGitRootPath,
-  getRepoRootPath,
-} from "./git.js";
+import { getGitRootPath, getRepoRootPath } from "./git.js";
 
 describe("Git facade", () => {
   let root: string;
@@ -122,7 +118,7 @@ describe("Git facade", () => {
     );
   });
 
-  test("returns the external worktree but not an internal worktree", async () => {
+  test("uses the main project configuration from an external worktree", async () => {
     const repositoryRoot = path.join(root, "repository");
     const external = path.join(root, "worktree");
     fs.mkdirSync(repositoryRoot);
@@ -132,10 +128,11 @@ describe("Git facade", () => {
       queriedPath: external,
       worktreeRoot: external,
     });
-    expect(await scoped(() => getExternalWorktreePath(external))).toBe(
-      external,
-    );
+    expect(await scoped(() => getRepoRootPath(external))).toBe(repositoryRoot);
+  });
 
+  test("keeps an internal worktree in the main project", async () => {
+    const repositoryRoot = path.join(root, "repository");
     const internal = path.join(repositoryRoot, "worktrees", "feature");
     fs.mkdirSync(internal, { recursive: true });
     git.givenRepository({
@@ -143,19 +140,6 @@ describe("Git facade", () => {
       queriedPath: internal,
       worktreeRoot: internal,
     });
-    expect(await scoped(() => getExternalWorktreePath(internal))).toBeNull();
-  });
-
-  test("uses cached roots without executing Git", async () => {
-    const repositoryRoot = path.join(root, "repository");
-    const worktreeRoot = path.join(root, "worktree");
-    const result = await scoped(() =>
-      getExternalWorktreePath(worktreeRoot, {
-        mainRepoRoot: repositoryRoot,
-        worktreeRoot,
-      }),
-    );
-    expect(result).toBe(worktreeRoot);
-    expect(processes.requests).toHaveLength(0);
+    expect(await scoped(() => getGitRootPath(internal))).toBe(repositoryRoot);
   });
 });

@@ -88,6 +88,7 @@ command = ["./cleanup"]
     const output = stripAnsi(result.stdout);
     expect(output).toContain("Runtime: microsandbox");
     expect(output).toContain("Builder: auto");
+    expect(output).toContain("Bind mount quota: 65536 MiB");
     expect(output).toContain("Container engines: none");
     expect(output).toContain("Passwordless sudo: disabled");
     expect(output).toContain("Nested virtualization: disabled");
@@ -95,6 +96,25 @@ command = ["./cleanup"]
     expect(output).toContain("Managed proxy: disabled");
     expect(output).not.toContain("Engine disk:");
   });
+
+  test.each(["2G", "unlimited"])(
+    "shows the tighter project bind mount quota under %s",
+    async (quota) => {
+      await using app = await setupSandboxAppTest({
+        runtimeBoundary: "process",
+      });
+      app.global.writeConfig(
+        `runtime = "microsandbox"\n[runtimes.microsandbox]\nbind_mount_quota = "${quota}"\n`,
+      );
+      app.project.writeConfig(
+        '[runtimes.microsandbox]\nbind_mount_quota = "512M"\n',
+        { trusted: true },
+      );
+      const result = await app.cli.run("config", "show");
+      expect(result.exitCode).toBe(0);
+      expect(stripAnsi(result.stdout)).toContain("Bind mount quota: 512 MiB");
+    },
+  );
 
   test("shows enabled nesting without sudo or container engines", async () => {
     await using app = await setupSandboxAppTest({ runtimeBoundary: "process" });

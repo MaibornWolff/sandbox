@@ -1,7 +1,15 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   BASE_IMAGE,
@@ -17,6 +25,64 @@ import {
 } from "./utils/project.js";
 import { getE2eRuntime } from "./utils/runtime.js";
 import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
+
+describe.skipIf(getE2eRuntime() !== "microsandbox")(
+  "Microsandbox bind quotas",
+  () => {
+    let cwd: string;
+    let sb: SandboxInstance;
+
+    beforeEach(async () => {
+      cwd = await createTempProject("bind-quota");
+      sb = createSandbox({ cwd, timeoutSeconds: 300 });
+    });
+    afterEach(async () => {
+      await cleanupProject(cwd, sb);
+    });
+
+    test("writes more than 4 GiB to the project by default", async () => {
+      const { bavail, bsize } = await statfs(cwd);
+      assert(
+        bavail * bsize > 8 * 1024 ** 3,
+        "Need 8 GiB free for the bind quota test",
+      );
+      const result = await sb.run(
+        "dd",
+        "if=/dev/zero",
+        "of=quota-probe",
+        "bs=1M",
+        "count=4097",
+        "conv=fsync",
+      );
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect((await stat(join(cwd, "quota-probe"))).size).toBe(
+        4097 * 1024 ** 2,
+      );
+    });
+
+    test("enforces separate project and persistent cache limits", async () => {
+      await writeProjectFile(
+        cwd,
+        ".sandbox/config.toml",
+        'persist_paths = [{ path = "~/.quota-cache" }]\n[runtimes.microsandbox]\nbind_mount_quota = "8M"\n',
+      );
+      const result = await sb.run(
+        "sh",
+        "-ec",
+        `
+      export LC_ALL=C
+      for dir in . "$HOME/.quota-cache"; do
+        dd if=/dev/zero of="$dir/probe" bs=1M count=6 conv=fsync
+      done
+      for dir in . "$HOME/.quota-cache"; do
+        if error=$(dd if=/dev/zero of="$dir/overflow" bs=1M count=3 conv=fsync 2>&1); then exit 1; fi
+        echo "$error" | grep 'No space left on device'
+      done`,
+      );
+      expect(result.exitCode, result.stderr).toBe(0);
+    });
+  },
+);
 
 describe.skipIf(getE2eRuntime() !== "microsandbox")(
   "Microsandbox package",

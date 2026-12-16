@@ -227,6 +227,7 @@ memory = "3072M"
         guestRoot: true,
         nestedVirtualization: true,
         rootDiskBytes: 16 * 1024 ** 3,
+        bindMountQuotaBytes: 64 * 1024 ** 3,
         containerEngines: expected,
         containerEngineDiskBytes: 8 * 1024 ** 3,
         containerEnginePersist: true,
@@ -236,7 +237,7 @@ memory = "3072M"
         projectRoot: path.join(root, "project"),
         trustStorePath: path.join(root, "config", "trusted-projects.json"),
         content:
-          '[runtimes.microsandbox]\nroot_disk = "2G"\nnested_virtualization = false\nnet_strict = true\n',
+          '[runtimes.microsandbox]\nroot_disk = "2G"\nbind_mount_quota = "16G"\nnested_virtualization = false\nnet_strict = true\n',
       });
       const loaded = await withConfiguration(
         root,
@@ -247,6 +248,7 @@ memory = "3072M"
       expect(loaded.config.runtimes.microsandbox).toEqual({
         ...user.options.microsandbox,
         rootDiskBytes: 2 * 1024 ** 3,
+        bindMountQuotaBytes: 16 * 1024 ** 3,
         nestedVirtualization: false,
         netStrict: true,
       });
@@ -261,6 +263,8 @@ memory = "3072M"
     'memory = "0G"',
     'memory = "1.5G"',
     'root_disk = "-1G"',
+    'bind_mount_quota = "0M"',
+    'bind_mount_quota = "4294967296M"',
     'root_disk = "123456789012345G"',
     'container_engine_disk = "1"',
     'builder = "remote"',
@@ -297,6 +301,8 @@ memory = "3072M"
       'memory = "5G"',
       "cpus = 5",
       'root_disk = "16385M"',
+      'bind_mount_quota = "1025M"',
+      'bind_mount_quota = "unlimited"',
       'container_engine_disk = "7G"',
       'builder = "docker"',
       "guest_root = true",
@@ -308,7 +314,7 @@ memory = "3072M"
     ].map(
       (setting) =>
         [
-          'runtime = "microsandbox"\n[runtimes.microsandbox]\nnet_strict = true\ndns_rebind_protection = true',
+          'runtime = "microsandbox"\n[runtimes.microsandbox]\nnet_strict = true\ndns_rebind_protection = true\nbind_mount_quota = "1G"',
           `[runtimes.microsandbox]\n${setting}`,
         ] as const,
     ),

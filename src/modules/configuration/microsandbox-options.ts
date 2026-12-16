@@ -28,6 +28,7 @@ export const microsandboxSchema = z.strictObject({
   cpus: z.int().min(1).max(255).optional(),
   memory: size.optional(),
   root_disk: size.optional(),
+  bind_mount_quota: z.union([size, z.literal("unlimited")]).optional(),
   net_strict: z.boolean().optional(),
   dns_rebind_protection: z.boolean().optional(),
   guest_root: z.boolean().optional(),
@@ -94,7 +95,12 @@ export function mergeMicrosandboxOptions(
     const value = input?.[key] ?? previous;
     if (source === "global" || value === previous) return value;
     if (limit === "minimum" && value > previous) return value;
-    if (limit === "maximum" && value < previous) return value;
+    if (
+      limit === "maximum" &&
+      value !== "unlimited" &&
+      (previous === "unlimited" || value < previous)
+    )
+      return value;
     throw new Error(
       `Project runtimes.microsandbox.${key} conflicts with the user settings.`,
     );
@@ -106,6 +112,11 @@ export function mergeMicrosandboxOptions(
     cpus: setting("cpus", base.cpus, "maximum"),
     memoryBytes: setting("memory", base.memoryBytes, "maximum"),
     rootDiskBytes: setting("root_disk", base.rootDiskBytes, "maximum"),
+    bindMountQuotaBytes: setting(
+      "bind_mount_quota",
+      base.bindMountQuotaBytes,
+      "maximum",
+    ),
     containerEngineDiskBytes: setting(
       "container_engine_disk",
       base.containerEngineDiskBytes,
@@ -163,6 +174,7 @@ export function formatRuntimeOptions(
   return [
     `Builder: ${options.builder}`,
     `CPUs: ${options.cpus}, memory: ${mib(options.memoryBytes)}, root disk: ${mib(options.rootDiskBytes)}`,
+    `Bind mount quota: ${options.bindMountQuotaBytes === "unlimited" ? "unlimited (SDK maximum: just under 4 PiB)" : mib(options.bindMountQuotaBytes)}`,
     `Host network enforcement: ${mode}`,
     `DNS rebinding protection: ${options.dnsRebindProtection ? "enabled" : "disabled"}`,
     "Managed proxy: disabled. Network request logs are unavailable.",

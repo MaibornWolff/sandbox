@@ -220,7 +220,7 @@ async function boot(
   const name = `sb-${randomUUID()}`;
   const plan = await planLaunch(context, spec, vm, name, status);
   await prepareDisk(context, root, vm);
-  await seedVolumes(context, spec.image, spec.mounts, vm.rootDiskBytes);
+  await seedVolumes(context, spec.image, spec.mounts, vm);
   const b = createBuilder(context, plan, spec.environment);
   record(root, plan);
   let guest: Sandbox | undefined;

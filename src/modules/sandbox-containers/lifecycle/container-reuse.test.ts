@@ -66,6 +66,7 @@ function vmSpec(kinds: SandboxVmSpec["engines"]["kinds"]) {
       cpus: 1,
       memoryBytes: 2 ** 30,
       rootDiskBytes: 2 ** 31,
+      bindMountQuotaBytes: 64 * 1024 ** 3,
       network: { mode: "dns-sni", dnsRebindProtection: false, allow: [] },
       guestRoot: false,
       nestedVirtualization: false,

@@ -59,6 +59,7 @@ describe("computeContainerHash", () => {
       cpus: 2,
       memoryBytes: 2 ** 30,
       rootDiskBytes: 2 ** 31,
+      bindMountQuotaBytes: "unlimited",
       guestRoot: true,
       nestedVirtualization: false,
       engines: {
@@ -95,6 +96,7 @@ describe("computeContainerHash", () => {
       vmHash({ cpus: 4 }),
       vmHash({ memoryBytes: 2 ** 31 }),
       vmHash({ rootDiskBytes: 2 ** 32 }),
+      vmHash({ bindMountQuotaBytes: 2 ** 32 }),
       vmHash({ guestRoot: false }),
       vmHash({ nestedVirtualization: true }),
       vmHash({ network: { ...vm.network, dnsRebindProtection: true } }),

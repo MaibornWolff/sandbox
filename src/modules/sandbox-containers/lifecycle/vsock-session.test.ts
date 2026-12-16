@@ -49,6 +49,7 @@ function instance() {
       cpus: 1,
       memoryBytes: 1,
       rootDiskBytes: 1,
+      bindMountQuotaBytes: 1024 ** 3,
       guestRoot: false,
       nestedVirtualization: false,
       engines: { kinds: [], diskBytes: 1, persistent: false },

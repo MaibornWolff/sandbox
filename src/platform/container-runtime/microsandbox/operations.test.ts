@@ -26,6 +26,7 @@ const vm: SandboxVmSpec = {
   network: { mode: "dns-sni", dnsRebindProtection: true, allow: [] },
   memoryBytes: 256 * MiB,
   rootDiskBytes: 256 * MiB,
+  bindMountQuotaBytes: "unlimited",
   cpus: 1,
   guestRoot: false,
   nestedVirtualization: false,
@@ -314,6 +315,42 @@ describe("active inspection", () => {
     status: undefined,
     env: {},
   };
+  test.each([
+    [64 * 1024 * MiB, 65536],
+    ["unlimited", 0xffffffff],
+    [16 * 1024 * MiB, 16384],
+  ] as const)(
+    "sets the writable bind quota for %s without granting write access",
+    async (bindMountQuotaBytes, quotaMib) => {
+      const mounts = [false, true].map((readOnly) => ({
+        mount: {
+          type: "workspace" as const,
+          sourcePath: "/project",
+          targetPath: readOnly ? "/ro" : "/rw",
+          readOnly,
+        },
+        source: "/project",
+        mirror: !readOnly,
+      }));
+      const config = await runWithTestLogger(() =>
+        createBuilder(
+          new LocalContext(),
+          { ...plan, vm: { ...vm, bindMountQuotaBytes }, mounts },
+          {},
+        ).build(),
+      );
+      expect(config.mounts).toContainEqual(
+        expect.objectContaining({ guest: "/rw", quotaMib }),
+      );
+      expect(config.mounts).toContainEqual(
+        expect.objectContaining({
+          guest: "/ro",
+          quotaMib: null,
+          options: expect.objectContaining({ readonly: true }),
+        }),
+      );
+    },
+  );
   test("disables periodic metrics sampling in the VM configuration", async () => {
     const config = await runWithTestLogger(() =>
       createBuilder(new LocalContext(), plan, {}).build(),

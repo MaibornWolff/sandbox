@@ -95,6 +95,7 @@ function vmSpec(
     cpus: options.cpus,
     memoryBytes: options.memoryBytes,
     rootDiskBytes: options.rootDiskBytes,
+    bindMountQuotaBytes: options.bindMountQuotaBytes,
     guestRoot: options.guestRoot,
     nestedVirtualization: options.nestedVirtualization,
     engines: {

@@ -72,17 +72,22 @@ These are the defaults in `{config}/config.toml`:
 cpus = 4
 memory = "4G"
 root_disk = "16G"
+bind_mount_quota = "64G"
 container_engine_disk = "6G"
 ```
 
 Use 1 to 255 CPUs and whole sizes in `M` (MiB) or `G` (GiB).
-To change the workspace limit, edit `root_disk` in your user configuration and start a new VM.
-For example, set `root_disk = "32G"` for large package installations.
-A project can lower the user limit.
+A project can lower a user limit but cannot raise or remove it.
+Run `sandbox config show` to check the effective limits.
+
+- `root_disk` limits files on the VM’s root filesystem. Increasing it does not give mounted directories more space.
+- `bind_mount_quota` limits growth on **each writable host mount** separately, including the project, persistent dependency directories and caches. Set it to `"16G"` to allow 16 GiB of growth per mount. Existing files do not count against the allowance. A new VM starts with a fresh allowance.
+- `container_engine_disk` limits the disk shared by both guest engines. The temporary builder also uses this setting for its own storage.
+
+**Host storage can still fill up.** Mounts share the available host space, even when `df` inside the VM shows a larger allowance.
+As with Docker and Podman, `bind_mount_quota = "unlimited"` lets a mount exhaust host storage.
+[Microsandbox 0.8.5](https://github.com/microsandbox/microsandbox/blob/v0.8.5/sdk/rust/lib/runtime/spawn.rs) requires a numeric bind quota, so Sandbox uses its maximum for `"unlimited"` (4 PiB minus 1 MiB).
 
 Sparse disks use host space as the VM writes data.
 Sandbox checks the estimated space for VM setup and image transfers, not the full disk limits.
 Keep enough free host space for your workload.
-
-The two guest engines share one disk.
-The temporary builder also uses `container_engine_disk` for its own storage.

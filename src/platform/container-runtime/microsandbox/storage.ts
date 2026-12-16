@@ -34,6 +34,12 @@ export function size(bytes: number) {
   }
   return bytes / MiB;
 }
+export function bindQuotaMiB(vm: SandboxVmSpec) {
+  // Microsandbox 0.8.5 defaults omitted quotas to 4 GiB. Zero forbids growth.
+  return vm.bindMountQuotaBytes === "unlimited"
+    ? 0xffffffff
+    : size(vm.bindMountQuotaBytes);
+}
 export function owner() {
   const { SANDBOX_HOST_UID: uid, SANDBOX_HOST_GID: gid } =
     getHostEnvironment().variables;
@@ -296,7 +302,7 @@ export async function seedVolumes(
   context: LocalContext,
   image: SandboxImage,
   mounts: readonly SandboxMount[],
-  rootDiskBytes: number,
+  resources: SandboxVmSpec,
 ) {
   // Publish only complete seeds. A failed copy must not look like initialized storage.
   using staging = new DisposableStack();
@@ -319,7 +325,7 @@ export async function seedVolumes(
   const builder = vmBuilder(context, `sb-seed-${randomUUID()}`)
     .image(image.reference)
     .pullPolicy("never")
-    .rootDisk(size(rootDiskBytes))
+    .rootDisk(size(resources.rootDiskBytes))
     .memory(256)
     .cpus(1)
     .nestedVirt(false)
@@ -329,7 +335,9 @@ export async function seedVolumes(
   const args: string[] = [];
   for (const seed of pending.values()) {
     const guest = `/run/sb-seed/${args.length}`;
-    builder.volume(guest, (m) => m.bind(seed.stage));
+    builder.volume(guest, (m) =>
+      m.bind(seed.stage).quota(bindQuotaMiB(resources)),
+    );
     args.push(seed.target, guest);
   }
   await using vm = await builder.create();

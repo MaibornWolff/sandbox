@@ -19,6 +19,7 @@ import type {
 import { configureNetwork, networkPolicy, verifyNetwork } from "./policy.js";
 import { vmBuilder } from "./sdk.js";
 import {
+  bindQuotaMiB,
   canonicalVm,
   checkDisk,
   diskName,
@@ -223,7 +224,7 @@ export function createBuilder(
         .bind(source)
         .owner(plan.owner.uid, plan.owner.gid)
         .hostPermissions(mirror ? "mirror" : "private");
-      return mount.readOnly ? bind.readonly() : bind;
+      return mount.readOnly ? bind.readonly() : bind.quota(bindQuotaMiB(vm));
     });
   }
   const shm = plan.shm;
@@ -241,7 +242,7 @@ export function createBuilder(
   const status = plan.status;
   if (status) {
     b.env("SANDBOX_SUPERVISOR_STATUS", statusFile).volume(statusFile, (m) =>
-      m.bind(status),
+      m.bind(status).quota(bindQuotaMiB(vm)),
     );
   }
   return b;
@@ -262,11 +263,14 @@ function expectedMounts(plan: Launch) {
     ...common,
     type: "Bind",
     follow_root_symlinks: false,
-    quota_mib: null,
+    // Records from before configurable quotas have an unset SDK quota.
+    quota_mib:
+      plan.vm.bindMountQuotaBytes === undefined ? null : bindQuotaMiB(plan.vm),
   };
   const mounts: Record<string, unknown>[] = plan.mounts.map(
     ({ mount, source, mirror }) => ({
       ...bind,
+      quota_mib: mount.readOnly ? null : bind.quota_mib,
       guest: mount.targetPath,
       host: source,
       host_permissions: mirror ? "mirror" : "private",

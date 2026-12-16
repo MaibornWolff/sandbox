@@ -206,6 +206,7 @@ export interface SandboxVmSpec {
   readonly cpus: number;
   readonly memoryBytes: number;
   readonly rootDiskBytes: number;
+  readonly bindMountQuotaBytes: number | "unlimited";
   readonly guestRoot: boolean;
   readonly nestedVirtualization: boolean;
   readonly engines: {

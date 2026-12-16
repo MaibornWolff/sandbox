@@ -21,6 +21,7 @@ export interface MicrosandboxOptions {
   readonly cpus: number;
   readonly memoryBytes: number;
   readonly rootDiskBytes: number;
+  readonly bindMountQuotaBytes: number | "unlimited";
   readonly netStrict: boolean;
   readonly dnsRebindProtection: boolean;
   readonly guestRoot: boolean;
@@ -42,6 +43,7 @@ export const DEFAULT_CONTAINER_RUNTIME_OPTIONS: ContainerRuntimeOptions = {
     cpus: 4,
     memoryBytes: 4 * 1024 ** 3,
     rootDiskBytes: 16 * 1024 ** 3,
+    bindMountQuotaBytes: 64 * 1024 ** 3,
     netStrict: false,
     dnsRebindProtection: false,
     guestRoot: false,

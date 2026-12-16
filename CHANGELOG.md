@@ -74,6 +74,8 @@ You will still be able to run both engines inside Microsandbox.
 
 ### Added
 
+- `sandbox init --project` now adds `"./.sandbox:ro"` to `mounts` so agents can read the project configuration but cannot edit it through this mount.
+  Existing projects can [opt in](docs/PROJECTS.md#trust) by adding the same entry.
 - Paste [HTML or RTF](docs/CLIPBOARD.md#rich-text) from the host into an attached session.
   To keep formatting when copying back to the host, copy only HTML or only RTF.
 - Run [sandbox exec --session](docs/SESSIONS.md#run-a-command-in-an-existing-sandbox) to stream a command through an existing container or VM without starting a session.

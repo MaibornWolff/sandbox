@@ -27,7 +27,9 @@ Read the complete `.sandbox/` directory before trusting an unfamiliar repository
 
 Sandbox asks you to trust the directory before using it.
 It asks again when the configuration or the resolved access requested by project mounts changes.
-An agent can edit these files because the project is writable.
+New project configurations include `"./.sandbox:ro"` in `mounts` so agents can read the configuration while editing the rest of the project.
+Remove this entry if you want agents to edit `.sandbox/` too.
+For existing projects, add the entry to opt in.
 See [file mounts](MOUNTS.md#expose-another-host-path) for what Sandbox shows at approval.
 
 For trusted automation, pass `--trust` or set `SANDBOX_TRUST_ALL=1`.

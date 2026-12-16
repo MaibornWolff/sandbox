@@ -87,7 +87,7 @@ Both settings default to `false`.
   On Docker, Podman and Apple `container`, container root can change protected state, including the guest firewall.
 - **Image builds.** The session firewall does not protect builds that execute Dockerfile instructions and download third-party tools.
   Review project Dockerfiles, dependency sources, and tools before you trust them.
-- **Automatic approval.** An agent can edit the writable `.sandbox/` directory.
+- **Automatic approval.** If `.sandbox/` is writable, an agent can edit the project configuration.
   Review any changes when Sandbox prompts again.
   `--trust` and `SANDBOX_TRUST_ALL=1` bypass the interactive review.
 

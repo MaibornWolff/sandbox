@@ -19,6 +19,13 @@
 # Settings
 # settings = ["~/.project-tool/*.json"]
 
+# Remove "./.sandbox:ro" to let agents edit the project configuration.
+mounts = [
+  "./.sandbox:ro",
+  # "../shared-lib:ro",
+  # "../data:rw",
+]
+
 # Host commands
 # SECURITY: Each matching command runs on the host with your user permissions.
 # Only allow commands and arguments that you trust.
@@ -36,9 +43,6 @@
 
 # Ports
 # ports = ["3000", "5432:5432"]
-
-# Mounts
-# mounts = ["../shared-lib", "../data:rw"]
 
 # Options
 # readonly = true

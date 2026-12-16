@@ -4,18 +4,15 @@
 
 ### New Runtime: Microsandbox
 
-The new [Microsandbox runtime](docs/MICROSANDBOX.md) lets you run Docker and Podman directly inside your sandbox!
-Your workspace runs in a local virtual machine (VM) with its own Linux kernel.
-The host enforces [outbound network rules](docs/NETWORK-FIREWALL.md#microsandbox-network-access) outside the VM, even for root processes and nested containers.
+[Microsandbox](docs/MICROSANDBOX.md) runs your workspace in a local VM, so you can use Docker and Podman without exposing the host engine socket.
+The host enforces [outbound network rules](docs/NETWORK-FIREWALL.md#microsandbox-network-access) even for root processes and nested containers.
 
-**Try Microsandbox** on a host with hardware virtualization.
-For a new setup, run `sandbox init --runtime microsandbox` and select **Tools > Container tools**.
+**New setup:** On a host with hardware virtualization, run `sandbox init --runtime microsandbox` and select **Tools > Container tools**.
 Homebrew and standalone installations download and verify the VM provider on first use.
 
-For an existing setup, set `runtime` above the first table in your [user configuration](docs/CONFIGURATION.md#paths) (`~/.config/sandbox/config.toml` by default).
-If you already have a `[runtimes.microsandbox]` table, keep it and edit its settings in place.
-Uncomment only the settings you want to change.
-See the [configuration template](templates/config.toml) for all Microsandbox settings and their defaults.
+**Existing setup:** Set `runtime` above the first table in your [user configuration](docs/CONFIGURATION.md#paths).
+Edit any existing `[runtimes.microsandbox]` table in place.
+See the [template](templates/config.toml) for all defaults.
 
 ```toml
 runtime = "microsandbox"
@@ -27,20 +24,13 @@ runtime = "microsandbox"
 # guest_root = false  # true grants passwordless sudo to all workspace processes
 ```
 
-**VM disk space:** The root disk defaults to 16 GiB.
-Uncomment `root_disk` and edit the [size limit](docs/MICROSANDBOX.md#set-resource-limits) to change it.
-Sandbox checks the host space needed for setup and image transfers.
-The disks use additional host space as the VM writes data.
+**Disk space:** The [16 GiB root disk](docs/MICROSANDBOX.md#set-resource-limits) grows as you write, so you don’t need 16 GiB free to start.
+The host can still run out of space before the VM reaches its limit.
 
-**Passwordless `sudo` in Microsandbox:** Set `guest_root = true` to grant it to **all workspace processes**.
-Guest root can [read files and folders hidden by other mounts](docs/SECURITY.md#microsandbox-privileges).
-Keep secrets outside mounted folders.
-The host still enforces read-only mounts and network rules.
+**Passwordless `sudo`:** Set `guest_root = true` to install system packages in a running VM or use rootful engines.
 
-**Docker and Podman inside Microsandbox** run without access to the host engine socket.
-For an existing setup, [ask `sandbox assist` to configure the engines](docs/MICROSANDBOX.md#select-guest-engines) or edit your [user Dockerfile](docs/LAYERED-IMAGES.md#install-guest-tools) (`~/.config/sandbox/docker/Dockerfile` by default).
-After the final `USER root`, add or update one `sandbox-install-engines` line.
-Keep only the tools you need and preserve any version pins.
+**Docker and Podman:** For existing setups, [ask `sandbox assist`](docs/MICROSANDBOX.md#select-guest-engines) or update the `sandbox-install-engines` line after the final `USER root` in your [user Dockerfile](docs/LAYERED-IMAGES.md#install-guest-tools).
+Keep only the engines you need and preserve any version pins.
 
 - **Rootless (default):** Run both engines without `sudo`.
 
@@ -48,19 +38,20 @@ Keep only the tools you need and preserve any version pins.
   RUN sandbox-install-engines docker podman
   ```
 
-- **Rootful:** Enable `guest_root = true` first.
-  Both engines then have root access inside the VM, with the same risks as `sudo`.
+- **Rootful:** Requires `guest_root = true`.
 
   ```dockerfile
   RUN sandbox-install-engines docker-rootful podman-rootful
   ```
 
-After Dockerfile changes, run `sandbox build` on the host.
-Open a new session to use the new settings.
+After Dockerfile changes, run `sandbox build` on the host and open a new session.
+By default, stopping the VM discards engine images and volumes.
+Enable [engine persistence](docs/PERSISTENCE.md#microsandbox-engine-data) to keep them on the host.
 
-> **To run another VM inside Microsandbox**, set `nested_virtualization = true` under `[runtimes.microsandbox]` in your user configuration and start a new session.
-> This gives [all workspace processes access to `/dev/kvm`](docs/SECURITY.md#microsandbox-privileges) without `sudo`.
-> To use the `msb` CLI, append `microsandbox` to your `sandbox-install-engines` line before you rebuild.
+**Nested VMs:** Set `nested_virtualization = true` only if you need to run another VM inside Microsandbox.
+It gives [all workspace processes access to `/dev/kvm`](docs/SECURITY.md#microsandbox-privileges) without `sudo`.
+Docker and Podman don’t need it.
+For the `msb` CLI, append `microsandbox` to your `sandbox-install-engines` line before rebuilding.
 
 **What comes next:** Microsandbox is opt-in today.
 After extended testing, we plan to make it the only Sandbox runtime and remove support for Docker and Podman as host runtimes.
@@ -68,53 +59,50 @@ You will still be able to run both engines inside Microsandbox.
 
 ### Security
 
-These changes limit what agents can read or change outside the current project.
-
 #### Breaking change: Shared settings are read-only by default
 
-This applies to **existing and new configurations**, including `mode = "copy"`.
-Sandbox shares only the selected settings and no longer copies new files back at shutdown.
+Sandbox now shares only selected settings and makes both mounts and copies read-only by default, even in existing configurations.
 
-**Migration:** Edit the entries in `settings` that need write access.
-Leave all other entries unchanged.
+**Migration:** If a tool needs write access, choose whether edits should affect other projects or stay local:
 
 ```toml
 settings = [
   # Replace a string with a table to keep edits on the host.
   { path = "~/.claude/settings.json", readonly = false },
-  # Let a tool replace its local copy without changing the host file.
+  # Local edits reset at the next container or VM start.
   { path = "~/.codex/config.toml", mode = "copy", readonly = false },
 ]
 ```
 
-To share new files, create their directory under `{config}/settings/` on the host and mount the directory instead of a glob.
-For example, replace `"~/.tool/*"` with `{ path = "~/.tool/", readonly = false }`.
+New glob matches no longer sync at shutdown.
+To share new files immediately, replace `"~/.tool/*"` with `{ path = "~/.tool/", readonly = false }`.
+Create the directory under `{config}/settings/` first.
 This grants write access to the entire directory.
-Check the [shared settings](docs/SETTINGS-SYNC.md) with `sandbox config show` and start a new container or VM.
+Check [shared settings](docs/SETTINGS-SYNC.md) with `sandbox config show` and start a new container or VM.
 
 #### Breaking change: Git worktrees outside the project
 
-Sandbox no longer mounts external Git worktrees automatically.
-Worktrees inside the project need no changes.
+Agents no longer get automatic access to worktrees outside the project.
+Worktrees inside the project are unaffected.
 
-**Migration:** In the main project's `.sandbox/config.toml`, add the worktrees you use to `mounts`:
+**Migration:** Add the external worktrees you use to the main project’s `.sandbox/config.toml`:
 
 ```toml
 mounts = ["../worktrees/feature:rw", "../worktrees/fix:rw"]
 ```
 
-Alternatively, use `mounts = ["../worktrees:rw"]` to share their parent folder.
-This gives the sandbox write access to **everything in that folder**, including future worktrees.
-Use `:ro` instead of `:rw` for read-only access.
-Review the [mounts](docs/MOUNTS.md#expose-another-host-path) at the next trust prompt.
+Mounting `"../worktrees:rw"` instead covers future worktrees but grants write access to **everything in that folder**.
+Use `:ro` for [read-only access](docs/MOUNTS.md#expose-another-host-path).
 
 #### Breaking change: Separate system caches
 
-Sandbox no longer shares `/var/cache` across projects by default.
-This prevents a process with root access in one project from changing cached files that another project uses.
-The upgrade leaves existing cache volumes intact.
+Each sandbox now has its own `/var/cache`, so one project can’t alter another’s cached packages.
+Fresh sandboxes may need to download packages again.
 
-**Migration:** If trusted projects need the previous shared cache, add this entry to [`persist_paths`](docs/PERSISTENCE.md#runtime-managed-storage):
+The upgrade preserves existing cache volumes.
+The mount change can select a new [Microsandbox engine disk](docs/PERSISTENCE.md#microsandbox-engine-data), leaving previously saved images and volumes on the old disk.
+
+**Migration:** To restore the shared cache for trusted projects, add this [persistence entry](docs/PERSISTENCE.md#runtime-managed-storage):
 
 ```toml
 persist_paths = [{ path = "/var/cache", use_named_volume = "cache" }]
@@ -122,8 +110,9 @@ persist_paths = [{ path = "/var/cache", use_named_volume = "cache" }]
 
 #### Read-only project configuration
 
-`sandbox init --project` now adds `"./.sandbox:ro"` to `mounts` so agents can read the project configuration but cannot edit it through this mount.
-Existing projects can [opt in](docs/PROJECTS.md#trust) by adding the same entry.
+`sandbox init --project` now mounts `.sandbox/` read-only to protect the configuration from agent edits.
+Edit these files on the host.
+Existing projects can [opt in](docs/PROJECTS.md#trust) by adding `"./.sandbox:ro"` to `mounts`.
 
 ### Added
 

@@ -2,6 +2,60 @@
 
 ## [Unreleased]
 
+### New Runtime: Microsandbox
+
+The new [Microsandbox runtime](docs/MICROSANDBOX.md) lets you run Docker and Podman directly inside your sandbox!
+Your workspace runs in a local virtual machine (VM) with its own Linux kernel.
+The host enforces [outbound network rules](docs/NETWORK-FIREWALL.md#microsandbox-network-access) outside the VM, even for root processes and nested containers.
+
+**Try Microsandbox** on a host with hardware virtualization.
+For a new setup, run `sandbox init --runtime microsandbox` and select **Tools > Container tools**.
+Homebrew and standalone installations download and verify the VM provider on first use.
+
+For an existing setup, set `runtime` above the first table in your [user configuration](docs/CONFIGURATION.md#paths) (`~/.config/sandbox/config.toml` by default).
+If you already have a `[runtimes.microsandbox]` table, keep it and edit its settings in place.
+
+```toml
+runtime = "microsandbox"
+
+[runtimes.microsandbox]
+# guest_root = true
+```
+
+**Passwordless `sudo` in Microsandbox:** Uncomment `guest_root = true` to grant it to **all workspace processes**.
+Guest root can [read files and folders hidden by other mounts](docs/SECURITY.md#microsandbox-privileges).
+Keep secrets outside mounted folders.
+The host still enforces read-only mounts and network rules.
+
+**Docker and Podman inside Microsandbox** run without access to the host engine socket.
+For an existing setup, [ask `sandbox assist` to configure the engines](docs/MICROSANDBOX.md#select-guest-engines) or edit your [user Dockerfile](docs/LAYERED-IMAGES.md#install-guest-tools) (`~/.config/sandbox/docker/Dockerfile` by default).
+After the final `USER root`, add or update one `sandbox-install-engines` line.
+Keep only the tools you need and preserve any version pins.
+
+- **Rootless (default):** Run both engines without `sudo`.
+
+  ```dockerfile
+  RUN sandbox-install-engines docker podman
+  ```
+
+- **Rootful:** Enable `guest_root = true` first.
+  Both engines then have root access inside the VM, with the same risks as `sudo`.
+
+  ```dockerfile
+  RUN sandbox-install-engines docker-rootful podman-rootful
+  ```
+
+After Dockerfile changes, run `sandbox build` on the host.
+Open a new session to use the new settings.
+
+> **To run another VM inside Microsandbox**, set `nested_virtualization = true` under `[runtimes.microsandbox]` in your user configuration and start a new session.
+> This gives [all workspace processes access to `/dev/kvm`](docs/SECURITY.md#microsandbox-privileges) without `sudo`.
+> To use the `msb` CLI, append `microsandbox` to your `sandbox-install-engines` line before you rebuild.
+
+**What comes next:** Microsandbox is opt-in today.
+After extended testing, we plan to make it the only Sandbox runtime and remove support for Docker and Podman as host runtimes.
+You will still be able to run both engines inside Microsandbox.
+
 ### Added
 
 - Paste [HTML or RTF](docs/CLIPBOARD.md#rich-text) from the host into an attached session.
@@ -9,11 +63,6 @@
 - Run [sandbox exec --session](docs/SESSIONS.md#run-a-command-in-an-existing-sandbox) to stream a command through an existing container or VM without starting a session.
   To connect the [Herdr App](docs/guides/herdr-app-integration.md) sidebar to Microsandbox, update `sandbox-peers.js` on the host.
 - Install Sandbox with `brew install maibornwolff/tap/sandbox` on macOS and Linux with glibc, on x86-64 or ARM64.
-- Run workspaces in a local VM with the opt-in [Microsandbox runtime](docs/MICROSANDBOX.md).
-  The host enforces network rules, and Docker and Podman can run together in the VM.
-  Homebrew and standalone installations download and verify the VM provider on first use.
-- [Select Docker, Podman or the Linux `msb` CLI](docs/LAYERED-IMAGES.md#install-guest-tools) in `sandbox init`.
-  For an existing setup, [ask `sandbox assist` to configure rootless Docker or Podman inside the VM](docs/MICROSANDBOX.md#select-guest-engines).
 
 ### Fixed
 

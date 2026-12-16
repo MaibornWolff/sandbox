@@ -4,7 +4,7 @@ If [AGENTS.local.md](AGENTS.local.md) exists, read it once per checkout per sess
 
 ## Working with the user
 
-- Use ASD-STE100 Simplified Technical English. Write short, direct responses without filler, em dashes, or semicolons.
+- Avoid filler, em dashes, and semicolons in responses.
 - Publish releases only when the user explicitly requests them.
 
 ## Workflow

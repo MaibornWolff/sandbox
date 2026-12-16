@@ -18,11 +18,19 @@ bun install
 
 To test a standalone build, run `bun run build:native` and use the executable path it prints.
 
+During development, select checks by name, for example `bun check typecheck lint` or `bun check test`.
+Use `bun check tests` for both test suites.
+The runner builds required files before tests.
+
 Run the complete local check before you submit a pull request:
 
 ```bash
 bun check
 ```
+
+Worktrees share successful results in `check-cache` under Git's common directory.
+Use `--dry-run` to preview the checks, `--verbose` to inspect cache decisions, or `--force` to rerun selected checks.
+If the runner reports an unclassified file, add a glob in `scripts/check.config.ts` and assign its group to every check that reads it.
 
 `bun install` installs the pre-commit hook, which runs `bun check`.
 Continuous integration (CI) runs `bun check`, the shell script tests, and the end-to-end tests, and it fails when a check changes a tracked file.

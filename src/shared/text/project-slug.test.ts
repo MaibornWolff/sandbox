@@ -1,17 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import * as path from "node:path";
 import { safeResolve } from "./index.js";
 import { generateProjectSlug } from "./project-slug.js";
 
 describe("generateProjectSlug", () => {
   test("generates slug with project name and hash", () => {
-    const result = generateProjectSlug(process.cwd());
-
-    // Should contain the current directory name (lowercased, sanitized)
-    const dirName = path.basename(process.cwd()).toLowerCase();
-    expect(result).toContain(dirName);
-    // Should have a dash followed by 4-char hash
-    expect(result).toMatch(/.*-[a-f0-9]{4}$/);
+    const result = generateProjectSlug("/worktrees/Check.Bench");
+    expect(result).toMatch(/^worktrees-check-bench-[a-f0-9]{4}$/);
   });
 
   test("generates different slugs for different paths", () => {

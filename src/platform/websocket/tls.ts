@@ -1,6 +1,7 @@
 import type * as http from "node:http";
 import * as https from "node:https";
 import { generate } from "selfsigned";
+import { createSystemClock } from "#platform/clock/index.js";
 
 export async function createListener(handshakeTimeout: number): Promise<{
   server: https.Server;
@@ -12,6 +13,7 @@ export async function createListener(handshakeTimeout: number): Promise<{
   const identity = await generate(
     [{ name: "commonName", value: "localhost" }],
     {
+      notBeforeDate: new Date(createSystemClock().now() - 1_000),
       keySize: 2048,
       algorithm: "sha256",
       extensions: [

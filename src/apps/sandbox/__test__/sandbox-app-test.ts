@@ -425,7 +425,10 @@ export async function setupSandboxAppTest(
   const { webSockets, bridge, clipboard, clipboardFactory, clipboardSession } =
     createClipboardServices(processes);
   const technicalBindings = (): readonly DependencyBinding[] => [
-    provideHostEnvironment(environment),
+    provideHostEnvironment({
+      ...environment,
+      runtimeDirectory: process.env.SANDBOX_TEST_RUNTIME,
+    }),
     provideTerminal(terminal.io),
     provideClock(clock.clock),
     provideProcessManager(processes.manager),

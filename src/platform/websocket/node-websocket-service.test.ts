@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { X509Certificate } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runWithDependencies } from "#platform/dependency-injection/index.js";
@@ -62,6 +63,24 @@ async function runNodeProtocolFixture(entrypoint: URL): Promise<{
 }
 
 describe("node WebSocket service", () => {
+  test("accepts a pinned listener certificate with a one-second clock skew", async () => {
+    await using server = await createNodeWebSocketService().startServer({
+      host: "127.0.0.1",
+      port: 0,
+      protocol,
+      maxMessageBytes,
+      authorizeUpgrade: () => ({
+        accepted: false,
+        statusCode: 401,
+        reason: "Unauthorized",
+      }),
+    });
+    const certificate = new X509Certificate(server.certificate);
+    expect(certificate.validFromDate.getTime()).toBeLessThanOrEqual(
+      Date.now() - 1000,
+    );
+  });
+
   test("rejects an unauthorized upgrade before exposing a connection", async () => {
     let upgradeCount = 0;
     const service = createNodeWebSocketService();

@@ -286,7 +286,7 @@ export const architecture = defineArchitecture({
       dependencies: ["process", "clock", "environment", "logging", "errors"],
       testDependencies: ["dependency-injection"],
     },
-    websocket: { dependencies: ["dependency-injection"] },
+    websocket: { dependencies: ["clock", "dependency-injection"] },
     clock: { dependencies: ["dependency-injection"] },
     filesystem: { dependencies: ["environment", "logging", "errors"] },
     environment: {

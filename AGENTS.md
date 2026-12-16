@@ -12,7 +12,7 @@ If [AGENTS.local.md](AGENTS.local.md) exists, read it once per checkout per sess
 - Follow repository migration notices and confirm the active repository before making product changes.
 - Reproduce bugs with a failing test before fixing them. Verify CLI fixes with the reported command when the required runtime is available.
 - For startup optimizations, record timings with the reported CLI command before and after each change.
-- Run `bun check` after changes to code, scripts, or configuration. Use individual checks only for targeted debugging.
+- During development, run focused tests or selected checks such as `bun check typecheck lint`. Run `bun check` before you finish changes to code, scripts, or configuration.
 - For documentation-only changes, check links and run `git diff --check`. Run `bun check` only if the user requests it.
 - Keep deprecation diagnostics fatal and fix their causes rather than suppressing them.
 - In `CHANGELOG.md`, describe user-visible changes since the last release under `Unreleased`. For follow-ups to unreleased features, revise the existing entry only if users need different information to adopt or use the feature. Otherwise leave it unchanged. Include migration steps for breaking changes. Keep released sections unchanged except for factual corrections.

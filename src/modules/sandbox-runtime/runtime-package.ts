@@ -1,4 +1,5 @@
 import path from "node:path";
+import { getHostEnvironment } from "#platform/environment/index.js";
 import {
   getPackageRootPath,
   getPathType,
@@ -24,7 +25,8 @@ function readRuntimeVersion(directory: string): string {
 }
 
 export function readRuntimePackage(
-  directory = path.join(getPackageRootPath(), "dist", "runtime"),
+  directory = getHostEnvironment().runtimeDirectory ??
+    path.join(getPackageRootPath(), "dist", "runtime"),
 ): IdentifiedRuntimePackage {
   const programs = ["sandbox", "sandbox-container-tools"];
   const complete = programs.every(

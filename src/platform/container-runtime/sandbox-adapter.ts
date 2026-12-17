@@ -8,6 +8,7 @@ import type {
   ContainerSpec,
 } from "./container-contract.js";
 import type { ImageOperations } from "./image-contract.js";
+import { isNativeDiskName } from "./native-disks.js";
 import type {
   SandboxImage,
   SandboxImageBuilder,
@@ -15,7 +16,6 @@ import type {
   SandboxInstanceOperations,
   SandboxInstanceSpec,
   SandboxMount,
-  SandboxStorage,
   SandboxStorageOperations,
   SandboxStorageSpec,
 } from "./sandbox-contract.js";
@@ -55,16 +55,12 @@ function toSandboxMount(mount: ContainerMount): SandboxMount {
   };
 }
 
-export function assertContainerSpec(spec: SandboxInstanceSpec): void {
+export function toContainerSpec(spec: SandboxInstanceSpec): ContainerSpec {
   if (spec.vm) {
     throw new Error(
       "This container runtime cannot enforce a Microsandbox VM specification.",
     );
   }
-}
-
-function toLegacySpec(spec: SandboxInstanceSpec): ContainerSpec {
-  assertContainerSpec(spec);
   return {
     ...spec,
     image: spec.image.reference,
@@ -135,10 +131,10 @@ export function createSandboxInstanceOperations(
     },
     inspect,
     async startDetached(spec) {
-      return { id: await operations.startDetached(toLegacySpec(spec)) };
+      return { id: await operations.startDetached(toContainerSpec(spec)) };
     },
     runAttached: async (spec, session) =>
-      operations.runAttached(toLegacySpec(spec), session),
+      operations.runAttached(toContainerSpec(spec), session),
     signal: (id, signal) => operations.signal(id, signal),
     stopAndRemove: (id) => operations.stopAndRemove(id),
     remove: (id, options) => operations.remove(id, options),
@@ -208,13 +204,19 @@ export function createSandboxImageBuilder(
 const PROJECT_STORAGE_PREFIX = "sandbox-storage-project-";
 
 export function getSandboxStorageNativeName(spec: SandboxStorageSpec): string {
+  if (spec.disk) {
+    const name = `sandbox.disk.${spec.scope}.${spec.key}`;
+    if (
+      !isNativeDiskName(name) ||
+      (spec.scope === "project") !== Boolean(spec.disk.project)
+    ) {
+      throw new Error("Invalid persistent disk identity.");
+    }
+    return name;
+  }
   if (spec.scope === "global") return spec.key;
   const digest = createHash("sha256").update(spec.key).digest("hex");
   return `${PROJECT_STORAGE_PREFIX}${digest}`;
-}
-
-function toSandboxStorage(nativeName: string): SandboxStorage {
-  return { id: nativeName };
 }
 
 export function createSandboxStorageOperations(
@@ -223,16 +225,22 @@ export function createSandboxStorageOperations(
   return {
     async ensure(spec) {
       const nativeName = getSandboxStorageNativeName(spec);
-      if (!(await operations.exists(nativeName)))
-        await operations.create(nativeName);
-      return toSandboxStorage(nativeName);
+      if (!(await operations.exists(nativeName, spec.disk?.project)))
+        await operations.create(nativeName, spec.disk);
+      return { id: nativeName };
     },
     async find(spec) {
       const nativeName = getSandboxStorageNativeName(spec);
-      return (await operations.exists(nativeName))
-        ? toSandboxStorage(nativeName)
+      return (await operations.exists(nativeName, spec.disk?.project))
+        ? { id: nativeName }
         : null;
     },
     remove: (storage) => operations.remove({ name: storage.id }),
+    async removeProjectDisks(project) {
+      for (const name of await operations.listProjectDisks(project)) {
+        if (isNativeDiskName(name, "project"))
+          await operations.remove({ name });
+      }
+    },
   };
 }

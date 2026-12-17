@@ -1,54 +1,63 @@
 import { describe, expect, test } from "bun:test";
+import { parse as parseToml } from "smol-toml";
 import {
-  injectNamedVolumePersistPaths,
+  injectPersistPaths,
   injectRuntime,
   readActiveRuntime,
 } from "./config-template-writing.js";
 
-describe("injectNamedVolumePersistPaths", () => {
-  const nixVol = { path: "/nix", use_named_volume: "nix" };
+describe("injectPersistPaths", () => {
+  const nixVol = { path: "/nix", storage: "disk" as const };
 
   test("empty paths returns content unchanged", () => {
     const content = 'runtime = "docker"';
-    expect(injectNamedVolumePersistPaths(content, [])).toBe(content);
+    expect(injectPersistPaths(content, [])).toBe(content);
   });
 
   test("appends persist_paths block when none exists", () => {
-    const result = injectNamedVolumePersistPaths("", [nixVol]);
+    const result = injectPersistPaths("", [nixVol]);
     expect(result).toContain("persist_paths = [");
-    expect(result).toContain('use_named_volume = "nix"');
+    expect(result).toContain('storage = "disk"');
     expect(result).toContain('path = "/nix"');
   });
 
   test("injects into existing uncommented persist_paths array", () => {
     const content = 'persist_paths = [\n  { path = "~/.gradle" },\n]';
-    const result = injectNamedVolumePersistPaths(content, [nixVol]);
+    const result = injectPersistPaths(content, [nixVol]);
     expect(result).toContain("~/.gradle");
-    expect(result).toContain('use_named_volume = "nix"');
+    expect(result).toContain('storage = "disk"');
     expect((result.match(/persist_paths\s*=\s*\[/g) ?? []).length).toBe(1);
   });
 
-  test("skips already-present use_named_volume entries", () => {
+  test("preserves brackets and hashes inside existing paths", () => {
+    const content = 'persist_paths = [{ path = "./app[0-9]/#cache" }]';
+    const result = injectPersistPaths(content, [nixVol]);
+    expect(parseToml(result).persist_paths).toEqual(
+      expect.arrayContaining([{ path: "./app[0-9]/#cache" }, nixVol]),
+    );
+  });
+
+  test("keeps legacy storage for an existing target", () => {
     const content =
       'persist_paths = [\n  { path = "/nix", use_named_volume = "nix" },\n]';
-    const result = injectNamedVolumePersistPaths(content, [nixVol]);
+    const result = injectPersistPaths(content, [nixVol]);
     expect(result).toBe(content);
   });
 
   test("does not inject into commented-out persist_paths", () => {
     const content = '# persist_paths = [\n#   { path = "~/.gradle" },\n# ]';
-    const result = injectNamedVolumePersistPaths(content, [nixVol]);
+    const result = injectPersistPaths(content, [nixVol]);
     expect(result).toContain("persist_paths = [");
-    expect(result).toContain('use_named_volume = "nix"');
+    expect(result).toContain('storage = "disk"');
   });
 
   test("injects multiple volumes", () => {
-    const result = injectNamedVolumePersistPaths("", [
+    const result = injectPersistPaths("", [
       nixVol,
-      { path: "/data", use_named_volume: "mydata" },
+      { path: "/data", storage: "disk", global: true },
     ]);
-    expect(result).toContain('use_named_volume = "nix"');
-    expect(result).toContain('use_named_volume = "mydata"');
+    expect(result).toContain('storage = "disk"');
+    expect(result).toContain('path = "/data", storage = "disk", global = true');
   });
 });
 

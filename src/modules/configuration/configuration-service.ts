@@ -38,7 +38,10 @@ import { formatProjectMountAccess, formatTrustPrompt } from "./trust-prompt.js";
 type ConfigTarget = "global" | "project";
 
 interface ConfigurationService {
-  load(options: ConfigOverrides): Promise<LoadConfigResult>;
+  load(
+    options: ConfigOverrides,
+    onDeprecation?: (warning: string) => void,
+  ): Promise<LoadConfigResult>;
   verifyProjectTrust(projectRoot: string, expectedHash: string | null): void;
   /** Read runtime settings from the user config without project config or mounts. */
   loadUserRuntimeResolution(): RuntimeResolutionRequest & {
@@ -161,14 +164,17 @@ export function createConfigurationService(): ConfigurationService {
   }
 
   return {
-    async load(options) {
+    async load(options, onDeprecation) {
       logger.startTiming("Load configuration");
       const projectRoot = await getRepoRootPath(
         environment.currentWorkingDirectory,
       );
-      const globalConfig = loadTomlConfig(globalConfigPath);
+      const globalConfig = loadTomlConfig(globalConfigPath, onDeprecation);
       const sandboxDir = getProjectSandboxDir(projectRoot);
-      const projectConfig = loadTomlConfig(getProjectConfigPath(projectRoot));
+      const projectConfig = loadTomlConfig(
+        getProjectConfigPath(projectRoot),
+        onDeprecation,
+      );
       const configuredRuntime = projectConfig?.runtime ?? globalConfig?.runtime;
       const config = createUserConfig(globalConfig);
       const projectMounts = resolveTomlMounts(projectConfig, projectRoot, true);

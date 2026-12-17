@@ -127,6 +127,21 @@ describe("container lifecycle mechanics", () => {
     ]);
   });
 
+  test("repairs only exact disk mount roots outside home", () => {
+    expect(
+      getMountOwnershipTargets(
+        [
+          "host /work virtiofs rw",
+          "disk /work/deps ext4 rw",
+          "host /work/deps/nested virtiofs rw",
+          "disk /cache ext4 rw",
+        ].join("\n"),
+        ["/home/sandbox"],
+        ["/work/deps", "/cache", "/missing"],
+      ),
+    ).toEqual(["/work/deps", "/cache"]);
+  });
+
   test("decodes escaped mount targets", () => {
     expect(
       getMountOwnershipTargets(

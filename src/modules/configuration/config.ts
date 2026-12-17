@@ -19,6 +19,8 @@ export interface PersistPathInput {
   default?: string;
   global?: boolean;
   only_if_exists?: boolean;
+  storage?: "bind" | "disk";
+  size?: string;
   use_named_volume?: string;
 }
 
@@ -27,6 +29,8 @@ export interface PersistPath {
   default?: string;
   global: boolean;
   onlyIfExists: boolean;
+  storage?: "bind" | "disk";
+  sizeBytes?: number;
   useNamedVolume?: string;
 }
 

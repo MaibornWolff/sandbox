@@ -86,6 +86,7 @@ function decodeMountPath(value: string): string {
 export function getMountOwnershipTargets(
   mounts: string,
   ownedRoots: readonly string[],
+  disks: readonly string[] = [],
 ): readonly string[] {
   const targets = new Set<string>();
   for (const line of mounts.split(/\r?\n/)) {
@@ -95,7 +96,10 @@ export function getMountOwnershipTargets(
     const ownedRoot = ownedRoots.find(
       (root) => current === root || current.startsWith(`${root}/`),
     );
-    if (!ownedRoot) continue;
+    if (!ownedRoot) {
+      if (disks.includes(current)) targets.add(current);
+      continue;
+    }
     targets.add(current);
     current = path.posix.dirname(current);
     while (current !== ownedRoot && current.startsWith(`${ownedRoot}/`)) {
@@ -110,9 +114,13 @@ export function getMountOwnershipTargets(
 export function repairMountOwnership(): readonly string[] {
   const environment = getSandboxEnvironment();
   const owner = fs.statSync(environment.homeDirectory);
+  const disks: string[] = JSON.parse(
+    environment.variables.SANDBOX_DISK_MOUNTS ?? "[]",
+  );
   const targets = getMountOwnershipTargets(
     fs.readFileSync(containerPath(CONTAINER_MOUNTS_FILE), "utf8"),
     [environment.homeDirectory],
+    disks,
   );
   for (const target of targets) {
     try {

@@ -14,6 +14,7 @@ import type { RuntimeExecutor } from "../executor.js";
 import type {
   SandboxInstanceDetails,
   SandboxInstanceSpec,
+  SandboxMount,
   SandboxVmSpec,
 } from "../sandbox-contract.js";
 import { configureNetwork, networkPolicy, verifyNetwork } from "./policy.js";
@@ -22,11 +23,14 @@ import {
   bindQuotaMiB,
   canonicalVm,
   checkDisk,
+  checkPersistentDisks,
   diskName,
   enginePath,
   MiB,
   mountSource,
   owner,
+  persistentDiskId,
+  persistentDisks,
   size,
 } from "./storage.js";
 
@@ -76,8 +80,26 @@ export function validate(spec: SandboxInstanceSpec) {
   if (vm.engines.kinds.length) {
     size(vm.engines.diskBytes);
   }
+  validateMounts(spec.mounts);
+  validateEndpoints(vm);
+  return vm;
+}
+function validateDiskTargets(mounts: readonly SandboxMount[]) {
+  for (const target of persistentDisks(mounts).values()) {
+    if (
+      /^\/(?:etc|usr|bin|sbin|lib\d*|proc|sys|dev|run|root|boot|var\/run|tmp\/sandbox-sessions)(?:\/|$)/u.test(
+        target,
+      ) ||
+      target === "/tmp"
+    ) {
+      throw new Error(`Unsafe Microsandbox disk target: ${target}`);
+    }
+  }
+}
+function validateMounts(mounts: readonly SandboxMount[]) {
   const targets = new Set<string>();
-  for (const { targetPath } of spec.mounts) {
+  validateDiskTargets(mounts);
+  for (const { targetPath } of mounts) {
     const target = targetPath.replace(/^\/var\/run(?=\/|$)/u, "/run");
     if (
       !target.startsWith("/") ||
@@ -96,6 +118,8 @@ export function validate(spec: SandboxInstanceSpec) {
     }
     targets.add(target);
   }
+}
+function validateEndpoints(vm: SandboxVmSpec) {
   for (const { socketPath, guestPort } of vm.hostEndpoints) {
     if (
       !path.isAbsolute(socketPath) ||
@@ -109,7 +133,6 @@ export function validate(spec: SandboxInstanceSpec) {
       );
     }
   }
-  return vm;
 }
 function sharedMemory(value: string | undefined) {
   if (value === undefined) return undefined;
@@ -141,9 +164,11 @@ export async function planLaunch(
   physicalName: string,
   status?: string,
 ) {
+  await checkPersistentDisks(context, persistentDisks(spec.mounts).keys());
   const mounts = await Promise.all(
     spec.mounts.map(async (mount) => {
-      const source = await mountSource(context, mount);
+      const source =
+        persistentDiskId(mount) ?? (await mountSource(context, mount));
       const mirror =
         mount.type === "workspace" &&
         !mount.readOnly &&
@@ -171,6 +196,9 @@ export async function planLaunch(
 export type Launch = Awaited<ReturnType<typeof planLaunch>> & {
   readonly id?: string;
 };
+function launchDisks(plan: Launch) {
+  return persistentDisks(plan.mounts.map(({ mount }) => mount));
+}
 export function recordPath(root: string, name: string) {
   if (!/^sb-[a-f0-9-]{36}$/u.test(name)) {
     throw new Error("Invalid Microsandbox physical name.");
@@ -220,6 +248,8 @@ export function createBuilder(
   }
   for (const { mount, source, mirror } of plan.mounts) {
     b.volume(mount.targetPath, (m) => {
+      const id = persistentDiskId(mount);
+      if (id) return m.namedWith(id, "existing", "disk").nodev().nosuid();
       const bind = m
         .bind(source)
         .owner(plan.owner.uid, plan.owner.gid)
@@ -267,8 +297,9 @@ function expectedMounts(plan: Launch) {
     quota_mib:
       plan.vm.bindMountQuotaBytes === undefined ? null : bindQuotaMiB(plan.vm),
   };
-  const mounts: Record<string, unknown>[] = plan.mounts.map(
-    ({ mount, source, mirror }) => ({
+  const mounts: Record<string, unknown>[] = plan.mounts
+    .filter(({ mount }) => !persistentDiskId(mount))
+    .map(({ mount, source, mirror }) => ({
       ...bind,
       quota_mib: mount.readOnly ? null : bind.quota_mib,
       guest: mount.targetPath,
@@ -280,8 +311,17 @@ function expectedMounts(plan: Launch) {
         override_uid: plan.owner.uid,
         override_gid: plan.owner.gid,
       },
-    }),
-  );
+    }));
+  for (const [name, target] of launchDisks(plan)) {
+    mounts.push({
+      ...common,
+      type: "Named",
+      name,
+      guest: target,
+      options: { ...options, nodev: true, nosuid: true },
+      follow_root_symlinks: false,
+    });
+  }
   if (plan.shm) {
     mounts.push({
       type: "Tmpfs",
@@ -446,6 +486,7 @@ export async function inspectRunning(
     id: guest.id,
   });
   await checkDisk(context, plan.vm, plan.owner);
+  await checkPersistentDisks(context, launchDisks(plan).keys());
   const info = await guest.info();
   if (
     info.status !== "running" ||

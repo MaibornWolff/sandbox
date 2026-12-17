@@ -14,6 +14,20 @@ describe("sandbox doctor", () => {
     expect(result.stdout).toContain("All checks passed!");
   });
 
+  test("warns about deprecated fields without rejecting legacy configuration", async () => {
+    await using app = await setupSandboxAppTest();
+    app.global.writeConfig(
+      'persist_paths = [{ path = "/nix", use_named_volume = "nix" }]\n',
+    );
+    const result = await app.cli.run("doctor");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain(
+      "persist_paths[0].use_named_volume is deprecated",
+    );
+    expect(result.stdout).toContain('storage = "disk"');
+    expect(result.stdout).not.toContain("All checks passed!");
+  });
+
   test("diagnoses explicit Microsandbox without suggesting a different runtime", async () => {
     await using app = await setupSandboxAppTest({
       runtimeBoundary: "process",

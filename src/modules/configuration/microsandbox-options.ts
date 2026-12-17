@@ -7,27 +7,16 @@ import type {
 } from "#platform/container-runtime/index.js";
 import { pathExists, readTextFile } from "#platform/filesystem/index.js";
 import { getGlobalDockerfilePath } from "./config-paths.js";
+import { sizeBytes, sizeInput } from "./size.js";
 
-const size = z
-  .string()
-  .regex(/^[1-9]\d*[MG]$/i, 'Use a positive size such as "512M" or "4G".')
-  .transform(
-    (value) =>
-      Number(value.slice(0, -1)) *
-      (value.toUpperCase().endsWith("G") ? 1024 ** 3 : 1024 ** 2),
-  )
-  .pipe(
-    z
-      .int()
-      .positive()
-      .max(0xffffffff * 1024 ** 2),
-  );
+const size = sizeInput.transform(sizeBytes);
 
 export const microsandboxSchema = z.strictObject({
   builder: z.enum(["auto", "podman", "docker", "vm"]).optional(),
   cpus: z.int().min(1).max(255).optional(),
   memory: size.optional(),
   root_disk: size.optional(),
+  persist_disk: size.optional(),
   bind_mount_quota: z.union([size, z.literal("unlimited")]).optional(),
   net_strict: z.boolean().optional(),
   dns_rebind_protection: z.boolean().optional(),
@@ -112,6 +101,7 @@ export function mergeMicrosandboxOptions(
     cpus: setting("cpus", base.cpus, "maximum"),
     memoryBytes: setting("memory", base.memoryBytes, "maximum"),
     rootDiskBytes: setting("root_disk", base.rootDiskBytes, "maximum"),
+    persistDiskBytes: setting("persist_disk", base.persistDiskBytes, "maximum"),
     bindMountQuotaBytes: setting(
       "bind_mount_quota",
       base.bindMountQuotaBytes,
@@ -174,6 +164,7 @@ export function formatRuntimeOptions(
   return [
     `Builder: ${options.builder}`,
     `CPUs: ${options.cpus}, memory: ${mib(options.memoryBytes)}, root disk: ${mib(options.rootDiskBytes)}`,
+    `Persistent disk: ${mib(options.persistDiskBytes)} per new disk`,
     `Bind mount quota: ${options.bindMountQuotaBytes === "unlimited" ? "unlimited (SDK maximum: just under 4 PiB)" : mib(options.bindMountQuotaBytes)}`,
     `Host network enforcement: ${mode}`,
     `DNS rebinding protection: ${options.dnsRebindProtection ? "enabled" : "disabled"}`,

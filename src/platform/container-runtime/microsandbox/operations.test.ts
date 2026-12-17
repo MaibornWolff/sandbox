@@ -20,7 +20,15 @@ import {
   verifyActive,
 } from "./launch.js";
 import { networkPolicy, verifyNetwork } from "./policy.js";
-import { canonicalVm, diskName, lock, MiB } from "./storage.js";
+import {
+  assertDisksAvailable,
+  canonicalVm,
+  diskName,
+  lock,
+  MiB,
+  persistentDisks,
+  storageHandle,
+} from "./storage.js";
 
 const vm: SandboxVmSpec = {
   network: { mode: "dns-sni", dnsRebindProtection: true, allow: [] },
@@ -50,6 +58,62 @@ const spec: SandboxInstanceSpec = {
   resources: {},
   security: { capabilities: [], nestedContainerRuntime: false },
 };
+
+function diskMount(targetPath: string, project?: string) {
+  const storage = storageHandle({
+    scope: project ? "project" : "global",
+    key: targetPath,
+    disk: { project },
+  });
+  return { type: "storage", targetPath, storage, readOnly: false } as const;
+}
+
+test("isolates disks by project and target and excludes other writers", () => {
+  const first = diskMount("/deps", "one");
+  const second = diskMount("/cache", "one");
+  const other = diskMount("/deps", "two");
+  const shared = diskMount("/deps");
+  const disks = persistentDisks([first, second, shared, diskMount("/cache")]);
+  expect(disks.size).toBe(4);
+  expect(first.storage.id).not.toBe(second.storage.id);
+  expect(shared.storage.id).not.toBe(first.storage.id);
+  expect(storageHandle({ scope: "global", key: "/deps" }).id).toStartWith(
+    "sb-data-",
+  );
+  assertDisksAvailable(disks, [other], "other project");
+  assertDisksAvailable(disks, [diskMount("/new-path", "one")], "other path");
+  expect(() => assertDisksAvailable(disks, [first], "busy")).toThrow(
+    /busy.*disk for \/deps.*Reuse/,
+  );
+  expect(() => assertDisksAvailable(disks, [shared], "busy")).toThrow(
+    /busy.*disk for \/deps.*wait/,
+  );
+});
+
+test("refuses unsafe destinations, read-only disks and duplicate attachments", () => {
+  const disk = diskMount("/cache");
+  const workspace = {
+    type: "workspace",
+    sourcePath: "/path",
+    targetPath: "/cache/sub",
+    readOnly: true,
+  } as const;
+  for (const mounts of [
+    [diskMount("/etc/sudoers.d")],
+    [{ ...disk, readOnly: true }],
+    [disk, { ...disk, targetPath: "/other" }],
+  ])
+    expect(() => validate({ ...spec, mounts })).toThrow();
+  expect(
+    validate({
+      ...spec,
+      mounts: [
+        { ...workspace, targetPath: "/project" },
+        diskMount("/project/node_modules", "one"),
+      ],
+    }),
+  ).toEqual(vm);
+});
 
 test("requires isolated VM settings, a verified local reference and non-overlapping engine storage", () => {
   expect(validate(spec)).toEqual(vm);
@@ -420,6 +484,68 @@ describe("active inspection", () => {
     },
   };
   const identity = { home: "/store", id: "local:42" };
+  test("mounts each named disk directly at its target without guest setup", async () => {
+    const logical = [
+      diskMount("/work/node_modules", "one"),
+      diskMount("/project with spaces/deps", "one"),
+      diskMount("/nix"),
+    ];
+    const launch = {
+      ...plan,
+      mounts: logical.map((mount) => ({
+        mount,
+        source: mount.storage.id,
+        mirror: false,
+      })),
+    };
+    const config = await runWithTestLogger(() =>
+      createBuilder(new LocalContext(), launch, {}).build(),
+    );
+    const options = {
+      nodev: true,
+      nosuid: true,
+      readonly: false,
+      noexec: false,
+    };
+    const mounts = logical.map(({ storage, targetPath }) => ({
+      name: storage.id,
+      type: "Named",
+      guest: targetPath,
+      options,
+      stat_virtualization: "strict",
+      host_permissions: "private",
+      follow_root_symlinks: false,
+    }));
+    expect(config.mounts).toHaveLength(logical.length);
+    for (const { name, guest, type } of mounts) {
+      expect(config.mounts).toContainEqual(
+        expect.objectContaining({ name, guest, type, options }),
+      );
+    }
+    expect(config.init).toEqual(active.init);
+    const check = (changes: Record<string, unknown>) =>
+      verifyActive(
+        launch,
+        JSON.stringify({
+          name: plan.physicalName,
+          status: "Running",
+          pending_changes: [],
+          active_config: { ...active, mounts, ...changes },
+        }),
+        identity,
+      );
+    check({});
+    expect(() => check({ mounts: mounts.slice(1) })).toThrow("mounts");
+    expect(() =>
+      check({
+        mounts: mounts.map((m) => ({
+          ...m,
+          options: { ...options, nosuid: false },
+        })),
+      }),
+    ).toThrow("mounts");
+  });
+
   test("requires explicit active QUIC blocking for strict TLS interception", () => {
     const strict = {
       mode: "strict",

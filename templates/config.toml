@@ -55,7 +55,8 @@ persist_paths = [
   # Copilot
   { path = "~/.copilot" },
 
-  # Project dependencies - This ensures that the container has it's own node_modules, to avoid conflicts in native dependencies
+  # For native Linux storage, add storage = "disk" to a directory entry.
+  # Keep project dependencies separate from host binaries.
   { path = "./node_modules", only_if_exists = true },
   { path = "./.venv", only_if_exists = true },
 
@@ -258,6 +259,7 @@ mounts = [
 # guest_root = false  # true grants passwordless sudo to scripts and hooks too
 # nested_virtualization = false  # true exposes /dev/kvm on supported hosts without granting sudo
 # Select Docker and Podman in sandbox init. Both run rootless by default.
+# persist_disk = "20G"  # capacity of each new persistence disk
 # container_engine_disk = "24G"  # shared by all selected engines
 # container_engine_persist = false  # true keeps project engine data after VM deletion
 

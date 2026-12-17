@@ -18,6 +18,55 @@ describe("config commands through the sandbox application", () => {
     expect(defaultResult).toEqual(result);
   });
 
+  test("reports legacy fields by file and index only during inspection", async () => {
+    await using app = await setupSandboxAppTest();
+    app.global.writeConfig(
+      'persist_paths = [{ path = "/nix", use_named_volume = "nix" }]\n',
+    );
+    app.project.writeConfig(
+      'persist_paths = [{ path = "~/.cache" }, { path = "/tools", use_named_volume = "tools" }]\n',
+      { trusted: true },
+    );
+    const result = await app.cli.run("config");
+    expect(result.exitCode).toBe(0);
+    const output = stripAnsi(result.stdout);
+    expect(output).toContain(
+      'config.toml": persist_paths[0].use_named_volume is deprecated',
+    );
+    expect(output).toContain(
+      'config.toml": persist_paths[1].use_named_volume is deprecated',
+    );
+    expect(output).toContain('storage = "disk"');
+    expect(output).toContain("not migrated automatically");
+    expect(output).toMatch(/Global paths [^\n]+\s+\/nix\s+\/tools/);
+
+    app.processes
+      .expectStart({ match: { stdio: "inherit" } })
+      .resolveResult({ exitCode: 0, stdout: "", stderr: "" });
+    const startup = await app.cli.run("container", "start");
+    expect(startup).toMatchObject({ exitCode: 0 });
+    expect(startup.stdout + startup.stderr).not.toContain("deprecated");
+  });
+
+  test("shows disk targets alongside ordinary bind paths", async () => {
+    await using app = await setupSandboxAppTest();
+    app.global.writeConfig(`runtime = "microsandbox"
+persist_paths = [
+      { path = "~/.claude", storage = "bind", default = "{}" },
+      { path = "./**/node_modules/", storage = "disk", only_if_exists = true },
+      { path = "~/.bun", storage = "disk", global = true, size = "2G" },
+      { path = "/nix", storage = "disk" },
+    ]`);
+    const result = await app.cli.run("config");
+    expect(result.exitCode).toBe(0);
+    const output = stripAnsi(result.stdout);
+    expect(output).toContain("./**/node_modules/ [disk] [only_if_exists]");
+    expect(output).toContain("~/.bun [disk, 2048 MiB]");
+    expect(output).toContain("/nix [disk]");
+    expect(output).toContain("~/.claude [default: {}]");
+    expect(output).not.toContain("deprecated");
+  });
+
   test("shows normalized hooks in order without printing their arguments", async () => {
     await using app = await setupSandboxAppTest();
     app.global.writeConfig(`
@@ -89,6 +138,7 @@ command = ["./cleanup"]
     expect(output).toContain("Runtime: microsandbox");
     expect(output).toContain("Builder: auto");
     expect(output).toContain("Bind mount quota: 131072 MiB");
+    expect(output).toContain("Persistent disk: 20480 MiB per new disk");
     expect(output).toContain("Container engines: none");
     expect(output).toContain("Passwordless sudo: disabled");
     expect(output).toContain("Nested virtualization: disabled");

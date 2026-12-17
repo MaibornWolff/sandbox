@@ -6,6 +6,8 @@ import {
 import { readTextFile } from "#platform/filesystem/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import { getErrorMessage, isFileNotFoundError } from "#shared/errors/index.js";
+import { deprecatedFields } from "./config-deprecations.js";
+import { formatConfigPath } from "./config-path-display.js";
 import { validateConfig } from "./config-validation.js";
 import { type TomlConfig, tomlConfigSchema } from "./toml-config-schema.js";
 
@@ -73,7 +75,10 @@ function validateHostCommandRules(
 /**
  * Load TOML config from file with Zod validation
  */
-export function loadTomlConfig(configPath: string): TomlConfig | null {
+export function loadTomlConfig(
+  configPath: string,
+  onDeprecation?: (warning: string) => void,
+): TomlConfig | null {
   const logger = getLogger();
   let content: string;
   try {
@@ -109,6 +114,11 @@ export function loadTomlConfig(configPath: string): TomlConfig | null {
     );
   }
 
+  if (onDeprecation) {
+    for (const warning of deprecatedFields(tomlConfigSchema, rawConfig)) {
+      onDeprecation(`${formatConfigPath(configPath)}: ${warning}`);
+    }
+  }
   logger.debug(`Loaded config from: ${configPath}`);
   return config;
 }

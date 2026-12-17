@@ -857,11 +857,15 @@ class StatefulRuntimeWorld {
         this.recordedEvents.push({ type: "volume.exists", name });
         return this.volumes.has(name);
       },
-      create: async (name) => {
+      create: async (name, disk) => {
         this.takeFailure("volume.create");
         this.recordedEvents.push({ type: "volume.create", name });
-        this.addVolume({ name });
+        this.addVolume({ name, project: disk?.project });
       },
+      listProjectDisks: async (project) =>
+        [...this.volumes.values()]
+          .filter((volume) => volume.project === project)
+          .map((volume) => volume.name),
       remove: async (request) => {
         this.takeFailure("volume.remove");
         const volume = this.volumes.get(request.name);

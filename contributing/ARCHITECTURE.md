@@ -47,6 +47,10 @@ A workspace owns services, mounts and [persistent data](../docs/PERSISTENCE.md).
 Its supervisor starts services before it accepts commands and stops them after the last session leaves.
 A change that affects all sessions, such as a new mount, requires a compatible workspace.
 
+The host resolves persistence paths and their sharing scope before launch.
+The runtime owns disk allocation and cleanup, including project disks whose paths no longer match the configuration.
+Each runtime mounts one native volume directly at each disk target.
+
 Each attached CLI owns one command, its environment and its access to the host bridge.
 Closing the CLI ends that access without closing other sessions.
 Sessions still share a user and filesystem.

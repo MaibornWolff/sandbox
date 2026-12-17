@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "#modules/configuration/index.js";
 import { compileHostNetworkPolicy } from "#modules/network/index.js";
+import type { SandboxStorageSpec } from "#platform/container-runtime/index.js";
 import { runWithTestLogger } from "#test/host-test-scope.js";
 import {
   cleanupTestDir,
@@ -31,6 +32,7 @@ async function buildSpec(
   options: {
     readonly runtime?: Config["runtime"];
     readonly hostName?: string;
+    readonly requests?: SandboxStorageSpec[];
     readonly projectRoot?: string;
     readonly variables?: Readonly<Record<string, string>>;
   } = {},
@@ -47,9 +49,13 @@ async function buildSpec(
               : undefined,
           hostAccessName: options.hostName ?? "host.docker.internal",
           storage: {
-            ensure: async ({ key }) => ({ id: key }),
+            ensure: async (spec) => {
+              options.requests?.push(spec);
+              return { id: spec.key };
+            },
             find: async () => null,
             remove: async () => undefined,
+            removeProjectDisks: async () => undefined,
           },
         },
         {
@@ -202,6 +208,79 @@ describe("buildSandboxInstanceSpec", () => {
         protocol: "udp",
       },
       { hostPort: 3000, instancePort: 3000, protocol: "tcp" },
+    ]);
+  });
+
+  test("isolates disk targets by project unless shared and normalizes home paths", async () => {
+    async function disk(projectRoot: string, path: string, global = false) {
+      const spec = await buildSpec(
+        createTestConfig({
+          persistPaths: [
+            { path, global, storage: "disk", onlyIfExists: false },
+          ],
+        }),
+        { projectRoot },
+      );
+      const mount = spec.mounts.find((entry) => entry.type === "storage");
+      if (!mount) throw new Error("Missing disk mount");
+      return mount.storage.id;
+    }
+    const local = await disk("/first", "/nix");
+    expect(await disk("/first", "/nix")).toBe(local);
+    expect(await disk("/second", "/nix")).not.toBe(local);
+    expect(await disk("/first", "/data")).not.toBe(local);
+    expect(await disk("/first", "/nix", true)).not.toBe(local);
+    expect(await disk("/first", "~/.cache", true)).toBe(
+      await disk("/second", "/home/sandbox/.cache", true),
+    );
+  });
+
+  test("sizes Microsandbox disks independently for each path", async () => {
+    const requests: SandboxStorageSpec[] = [];
+    const local = {
+      global: false,
+      onlyIfExists: false,
+      storage: "disk" as const,
+    };
+    const gib = 1024 ** 3;
+    const config = createTestConfig({
+      persistPaths: [
+        { ...local, path: "/one" },
+        { ...local, path: "/two", sizeBytes: 3 * gib },
+        { ...local, path: "/shared", global: true, sizeBytes: gib },
+      ],
+    });
+    await buildSpec(config, { runtime: "microsandbox", requests });
+    expect(requests.map((spec) => spec.disk?.bytes)).toEqual([
+      undefined,
+      3 * gib,
+      gib,
+    ]);
+    expect(requests[0]?.disk?.project).toBe(requests[1]?.disk?.project);
+    expect(requests[2]?.disk?.project).toBeUndefined();
+  });
+
+  test("rejects unsupported sizes before creating any disks", async () => {
+    const requests: SandboxStorageSpec[] = [];
+    const config = createTestConfig({
+      persistPaths: [1, 2].map((n) => ({
+        global: false,
+        onlyIfExists: false,
+        path: `/disk${n}`,
+        storage: "disk",
+        sizeBytes: n * 1024 ** 3,
+      })),
+    });
+    for (const runtime of ["podman", "docker"] as const) {
+      await expect(buildSpec(config, { runtime, requests })).rejects.toThrow(
+        "cannot enforce",
+      );
+    }
+    expect(requests).toEqual([]);
+    await buildSpec(config, { runtime: "apple-container", requests });
+    expect(requests.map((spec) => spec.disk?.bytes)).toEqual([
+      1024 ** 3,
+      2 * 1024 ** 3,
     ]);
   });
 

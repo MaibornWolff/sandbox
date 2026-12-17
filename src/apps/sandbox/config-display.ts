@@ -77,7 +77,9 @@ function formatPersistPathEntry(p: PersistPath): string {
   const defaultInfo =
     p.default !== undefined ? chalk.dim(` [default: ${p.default}]`) : "";
   const onlyIfExistsInfo = p.onlyIfExists ? chalk.dim(" [only_if_exists]") : "";
-  return `    ${formatPath(p.path)}${defaultInfo}${onlyIfExistsInfo}`;
+  const size = p.sizeBytes ? `, ${p.sizeBytes / 1024 ** 2} MiB` : "";
+  const storage = p.storage === "disk" ? chalk.dim(` [disk${size}]`) : "";
+  return `    ${formatPath(p.path)}${storage}${defaultInfo}${onlyIfExistsInfo}`;
 }
 
 /**
@@ -282,7 +284,9 @@ async function displaySettings(
  */
 export async function showConfig(options: ConfigOverrides): Promise<void> {
   const { config, projectRoot, runtimeResolution } =
-    await getConfigurationService().load(options);
+    await getConfigurationService().load(options, (warning) => {
+      writeLine(chalk.yellow(`Warning: ${warning}`));
+    });
   config.runtime =
     runtimeResolution.configuredRuntime ??
     (await getRuntimeProvider().resolve(runtimeResolution)).runtime.runtime;

@@ -116,11 +116,13 @@ export interface SandboxStorageOperations {
   ensure(spec: SandboxStorageSpec): Promise<SandboxStorage>;
   find(spec: SandboxStorageSpec): Promise<SandboxStorage | null>;
   remove(storage: SandboxStorage): Promise<void>;
+  removeProjectDisks(project: string): Promise<void>;
 }
 
 export interface SandboxStorageSpec {
   readonly key: string;
   readonly scope: "global" | "project";
+  readonly disk?: { readonly project?: string; readonly bytes?: number };
 }
 
 export interface SandboxStorage {

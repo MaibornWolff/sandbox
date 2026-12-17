@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Use `storage = "disk"` in [persist_paths](docs/PERSISTENCE.md#disk-storage) to keep directories on a native Linux filesystem across workspace replacements.
+  Disks are project-specific by default.
+  Add `global = true` to share a directory.
+  On Microsandbox and Apple `container`, you can override the size of a new disk with `size`.
+- `use_named_volume` is deprecated but still uses your existing storage.
+  `sandbox config` and `sandbox doctor` report deprecated settings without adding startup warnings.
+  Switching to `storage = "disk"` selects new storage.
+  Copy data you need before switching.
+
 ## [0.77.0] - 2026-12-17
 
 ### New Runtime: Microsandbox

@@ -6,6 +6,7 @@ import type {
   SettingsEntryInput,
 } from "./config.js";
 import { CONFIG_FIELD_CATALOG } from "./config-field-catalog.js";
+import { sizeBytes } from "./size.js";
 
 function catalogSchemas<
   Catalog extends Record<string, { readonly schema: z.ZodType }>,
@@ -26,8 +27,10 @@ export function normalizePersistPath(input: PersistPathInput): PersistPath {
   return {
     path: input.path,
     default: input.default,
-    global: input.global ?? false,
+    global: Boolean(input.use_named_volume || input.global),
     onlyIfExists: input.only_if_exists ?? false,
+    storage: input.storage,
+    sizeBytes: input.size === undefined ? undefined : sizeBytes(input.size),
     useNamedVolume: input.use_named_volume,
   };
 }

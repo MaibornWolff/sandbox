@@ -18,7 +18,7 @@ import { generateDockerfile } from "../tools/dockerfile-generation.js";
 import { PROJECT_TOOL_REGISTRY } from "../tools/tool-registry.js";
 import { resolveTools } from "../tools/tool-resolution.js";
 import {
-  injectNamedVolumePersistPaths,
+  injectPersistPaths,
   injectRuntime,
   readActiveRuntime,
 } from "./config-template-writing.js";
@@ -178,7 +178,7 @@ export function getProjectFileDefinitions(): FileDefinition[] {
           loadTemplate("project-config.toml"),
           domains,
         );
-        return injectNamedVolumePersistPaths(content, toolPaths);
+        return injectPersistPaths(content, toolPaths);
       },
     },
     {

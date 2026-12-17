@@ -114,6 +114,21 @@ describe("tomlConfigSchema", () => {
     expect(result.success).toBe(true);
   });
 
+  test.each([
+    { size: "10G" },
+    { storage: "bind", size: "10G" },
+    { use_named_volume: "old", size: "10G" },
+    ...["0G", "1.5G", "4294967296M", "10GB", 10].map((size) => ({
+      storage: "disk",
+      size,
+    })),
+  ])("rejects invalid disk sizing: %j", (options) => {
+    const result = tomlConfigSchema.safeParse({
+      persist_paths: [{ path: "~/cache", ...options }],
+    });
+    expect(result.error?.issues[0]?.path).toEqual(["persist_paths", 0, "size"]);
+  });
+
   test("rejects string persist_paths (only objects allowed)", () => {
     const config = {
       persist_paths: ["~/.local/state"],

@@ -8,6 +8,7 @@ import type {
 import { parseRuntimeJsonArray } from "../json-parsing.js";
 
 interface AppleMountJson {
+  readonly type?: { readonly volume?: { readonly name?: string } };
   readonly source?: string;
   readonly destination?: string;
   readonly options?: readonly string[];
@@ -67,13 +68,16 @@ function normalizeMounts(
     if (!mount.source || !mount.destination) return [];
     const readOnly = mount.options?.includes("ro") ?? false;
     const source = path.resolve(mount.source);
-    if (source.startsWith(rootPrefix)) {
+    const volumeName =
+      mount.type?.volume?.name ??
+      (source.startsWith(rootPrefix)
+        ? source.slice(rootPrefix.length).split(path.sep)[0]
+        : undefined);
+    if (volumeName) {
       return [
         {
           type: "volume",
-          volumeName: source
-            .slice(rootPrefix.length)
-            .split(path.sep)[0] as string,
+          volumeName,
           targetPath: mount.destination,
           readOnly,
         },

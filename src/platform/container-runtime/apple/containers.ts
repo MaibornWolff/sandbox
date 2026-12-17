@@ -22,7 +22,7 @@ import {
   startInteractiveContainerRuntimeProcess,
 } from "../interactive-process.js";
 import { followContainerLogs } from "../log-stream.js";
-import { assertContainerSpec } from "../sandbox-adapter.js";
+import { toContainerSpec } from "../sandbox-adapter.js";
 import {
   SandboxInstanceNameConflictError,
   type SandboxInstanceReference,
@@ -54,36 +54,6 @@ export interface AppleContainerOperations extends ContainerOperations {
     spec: SandboxInstanceSpec,
     session: TerminalSessionOptions,
   ): Promise<ProcessResult>;
-}
-
-function toContainerSpec(spec: SandboxInstanceSpec): ContainerSpec {
-  return {
-    ...spec,
-    image: spec.image.reference,
-    mounts: spec.mounts.map((mount) =>
-      mount.type === "workspace"
-        ? {
-            type: "bind" as const,
-            sourcePath: mount.sourcePath,
-            targetPath: mount.targetPath,
-            readOnly: mount.readOnly,
-          }
-        : {
-            type: "volume" as const,
-            volumeName: mount.storage.id,
-            targetPath: mount.targetPath,
-            readOnly: mount.readOnly,
-          },
-    ),
-    ports: spec.ports.map((port) => ({
-      ...port,
-      containerPort: port.instancePort,
-    })),
-    security: {
-      capabilities: spec.security.capabilities,
-      dockerInDocker: spec.security.nestedContainerRuntime,
-    },
-  };
 }
 
 function hasStarted(container: ContainerDetails): boolean {
@@ -211,6 +181,21 @@ function createAttachedRunner(options: {
   };
 }
 
+function throwLaunchError(error: unknown): never {
+  if (
+    error instanceof ExecError &&
+    /\b(?:volume|disk)\b.*\b(?:in use|busy|locked)\b/iu.test(
+      `${error.stderr}\n${error.message}`,
+    )
+  ) {
+    throw new Error(
+      "An Apple persistent disk is in use. Stop the other container before starting this one.",
+      { cause: error },
+    );
+  }
+  throw error;
+}
+
 function createNativeContainerCreator(options: {
   readonly exec: RuntimeExecutor;
   readonly getVolumeRoot: () => string;
@@ -248,7 +233,7 @@ function createNativeContainerCreator(options: {
             cause: error,
           });
         }
-        throw error;
+        throwLaunchError(error);
       });
     return output.trim() || spec.name;
   };
@@ -278,11 +263,12 @@ export function createAppleContainerOperations(options: {
   };
 
   const createValidated = async (
-    spec: SandboxInstanceSpec,
+    spec: ContainerSpec,
+    expectedDigest: string,
     network: AppleRunNetworkPlan,
     allocateTerminal: boolean,
   ): Promise<string> => {
-    const id = await create(toContainerSpec(spec), network, allocateTerminal);
+    const id = await create(spec, network, allocateTerminal);
     let created: ContainerDetails | null;
     try {
       created = await inspect(id);
@@ -290,13 +276,22 @@ export function createAppleContainerOperations(options: {
       await deleteCreated(id, false);
       throw error;
     }
-    if (created?.imageIdentity !== spec.image.digest) {
+    if (created?.imageIdentity !== expectedDigest) {
       await deleteCreated(id, false);
       throw new Error(
-        `Apple created instance ${id} from ${created?.imageIdentity ?? "an unknown image"}, expected ${spec.image.digest}. The image reference changed before startup.`,
+        `Apple created instance ${id} from ${created?.imageIdentity ?? "an unknown image"}, expected ${expectedDigest}. The image reference changed before startup.`,
       );
     }
     return id;
+  };
+
+  const startDetached = async (id: string): Promise<void> => {
+    try {
+      await exec(BINARY_NAME, buildAppleStartArgs(id));
+    } catch (error) {
+      await deleteCreated(id, true);
+      throwLaunchError(error);
+    }
   };
 
   const startAttached = (
@@ -337,12 +332,7 @@ export function createAppleContainerOperations(options: {
     async startDetached(spec) {
       await using network = await networking.prepareRun();
       const id = await create(spec, network, false);
-      try {
-        await exec(BINARY_NAME, buildAppleStartArgs(id));
-      } catch (error) {
-        await deleteCreated(id, true);
-        throw error;
-      }
+      await startDetached(id);
       return id;
     },
     async runAttached(spec, session) {
@@ -352,22 +342,27 @@ export function createAppleContainerOperations(options: {
       return await runCreatedAttached(id, session, resources);
     },
     async startSandboxDetached(spec) {
-      assertContainerSpec(spec);
+      const container = toContainerSpec(spec);
       await using network = await networking.prepareRun();
-      const id = await createValidated(spec, network, false);
-      try {
-        await exec(BINARY_NAME, buildAppleStartArgs(id));
-      } catch (error) {
-        await deleteCreated(id, true);
-        throw error;
-      }
+      const id = await createValidated(
+        container,
+        spec.image.digest,
+        network,
+        false,
+      );
+      await startDetached(id);
       return { id };
     },
     async runSandboxAttached(spec, session) {
-      assertContainerSpec(spec);
+      const container = toContainerSpec(spec);
       await using resources = new AsyncDisposableStack();
       const network = resources.use(await networking.prepareRun());
-      const id = await createValidated(spec, network, session.allocateTerminal);
+      const id = await createValidated(
+        container,
+        spec.image.digest,
+        network,
+        session.allocateTerminal,
+      );
       return await runCreatedAttached(id, session, resources);
     },
     signal,

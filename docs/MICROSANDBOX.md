@@ -73,6 +73,7 @@ cpus = 4
 memory = "4G"
 root_disk = "16G"
 bind_mount_quota = "128G"
+persist_disk = "20G"
 container_engine_disk = "24G"
 ```
 
@@ -82,6 +83,7 @@ Run `sandbox config show` to check the effective limits.
 
 - `root_disk` limits files on the VM’s root filesystem. Increasing it does not give mounted directories more space.
 - `bind_mount_quota` limits growth on **each writable host mount** separately, including the project, persistent dependency directories and caches. Set it to `"16G"` to allow 16 GiB of growth per mount. Existing files do not count against the allowance. A new VM starts with a fresh allowance.
+- `persist_disk` sets the capacity of each new [persistent data disk](PERSISTENCE.md#disk-storage). It does not resize existing disks.
 - `container_engine_disk` limits the disk shared by both guest engines. The temporary builder also uses this setting for its own storage.
 
 **Host storage can still fill up.** Mounts share the available host space, even when `df` inside the VM shows a larger allowance.

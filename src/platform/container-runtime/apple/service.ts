@@ -123,6 +123,7 @@ export class AppleContainerService implements SandboxRuntime {
     });
     const images = createAppleImageOperations(exec, this.networking);
     const volumes = createAppleVolumeOperations({
+      exec,
       getRoot: () => this.volumeRoot(),
       containers: appleContainers,
     });

@@ -113,7 +113,6 @@ export const platformToolsPreset = definePreset(platformTools, [
       "releases.jetpack.io",
       "search.devbox.sh",
     ],
-    persistPaths: [{ path: "/nix", use_named_volume: "nix" }],
     projectOnly: true,
     url: "https://www.jetify.com/devbox",
   },

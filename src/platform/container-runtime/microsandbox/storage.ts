@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
-import type { LocalContext, Volume } from "microsandbox";
+import type { LocalContext, Volume, VolumeInfo } from "microsandbox";
 import { getClock } from "#platform/clock/index.js";
 import { getHostEnvironment } from "#platform/environment/index.js";
 import {
@@ -19,6 +19,7 @@ import {
 import type {
   SandboxImage,
   SandboxMount,
+  SandboxStorage,
   SandboxStorageOperations,
   SandboxStorageSpec,
   SandboxVmSpec,
@@ -89,33 +90,92 @@ export function diskName(vm: SandboxVmSpec, mapping = owner()) {
   }
   return `sb-engine-${hash(identity)}`;
 }
-function storageId(spec: SandboxStorageSpec) {
-  return `sb-data-${hash([spec.scope, spec.key])}`;
+function projectPrefix(project: string) {
+  return `sb-p-${hash(project).slice(0, 24)}-`;
+}
+export function storageHandle(spec: SandboxStorageSpec): SandboxStorage {
+  if (!spec.disk) return { id: `sb-data-${hash([spec.scope, spec.key])}` };
+  const prefix = spec.disk.project ? projectPrefix(spec.disk.project) : "sb-g-";
+  return { id: prefix + hash(spec.key).slice(0, 32) };
+}
+export function persistentDiskId(mount: SandboxMount) {
+  if (
+    mount.type === "storage" &&
+    /^sb-(?:p-[a-f0-9]{24}|g)-[a-f0-9]{32}$/u.test(mount.storage.id)
+  )
+    return mount.storage.id;
+}
+export function persistentDisks(mounts: readonly SandboxMount[]) {
+  const disks = new Map<string, string>();
+  for (const mount of mounts) {
+    const id = persistentDiskId(mount);
+    if (!id) continue;
+    if (mount.readOnly || disks.has(id))
+      throw new Error(`Invalid Microsandbox disk mount: ${mount.targetPath}`);
+    disks.set(id, mount.targetPath);
+  }
+  return disks;
+}
+export function assertDisksAvailable(
+  disks: ReadonlyMap<string, string>,
+  mounts: readonly SandboxMount[],
+  alias: string,
+) {
+  for (const mount of mounts) {
+    if (mount.type !== "storage") continue;
+    const target = disks.get(mount.storage.id);
+    if (!target) continue;
+    throw new Error(
+      `Microsandbox VM ${alias} is using the disk for ${target}. Reuse that workspace or wait for its sessions to finish. Stop the VM only when it is idle.`,
+    );
+  }
 }
 const marker = "sb.storage";
 async function lookup(context: LocalContext, name: string) {
-  const { sdk } = await loadMicrosandbox();
   try {
     return await context.volumes.get(name);
   } catch (error) {
+    const { sdk } = await loadMicrosandbox();
     if (error instanceof sdk.VolumeNotFoundError) return null;
     throw error;
+  }
+}
+type VolumeRequest =
+  | { kind: "dir"; create?: boolean }
+  | { kind: "disk"; createBytes?: number; requiredBytes?: number };
+
+function verifyVolume(info: VolumeInfo, name: string, request: VolumeRequest) {
+  if (
+    info.name !== name ||
+    info.isDefault ||
+    !info.labels.some(([k, v]) => k === marker && v === name) ||
+    info.kind !== request.kind ||
+    (request.kind === "disk" &&
+      (info.diskFstype !== "ext4" ||
+        (request.requiredBytes !== undefined &&
+          info.capacityBytes !== request.requiredBytes)))
+  ) {
+    throw new Error(
+      `Unexpected Microsandbox volume owner, type or size: ${name}`,
+    );
   }
 }
 async function volume(
   context: LocalContext,
   name: string,
-  create: boolean,
-  bytes?: number,
+  request: VolumeRequest,
 ) {
   let value = await lookup(context, name);
-  if (!value && create) {
-    const b = context.volumes.builder(name).label(marker, name);
+  if (!value) {
+    const builder = () => context.volumes.builder(name).label(marker, name);
     try {
-      value = await (bytes === undefined
-        ? b.directory()
-        : b.disk().size(size(bytes))
-      ).create();
+      if (request.kind === "dir" && request.create) {
+        value = await builder().directory().create();
+      } else if (request.kind === "disk" && request.createBytes !== undefined) {
+        value = await builder().disk().size(size(request.createBytes)).create();
+      } else {
+        return null;
+      }
     } catch (error) {
       const { sdk } = await loadMicrosandbox();
       if (!(error instanceof sdk.VolumeAlreadyExistsError)) {
@@ -124,26 +184,24 @@ async function volume(
       value = await context.volumes.get(name);
     }
   }
-  if (!value) return null;
-  const info = await value.info();
-  if (
-    info.name !== name ||
-    info.isDefault ||
-    !info.labels.some(([k, v]) => k === marker && v === name) ||
-    (bytes === undefined
-      ? info.kind !== "dir"
-      : info.kind !== "disk" ||
-        info.diskFstype !== "ext4" ||
-        info.capacityBytes !== bytes)
-  ) {
-    throw new Error(
-      `Unexpected Microsandbox volume owner, type or size: ${name}`,
-    );
-  }
+  verifyVolume(await value.info(), name, request);
   return value;
 }
+export async function checkPersistentDisks(
+  context: LocalContext,
+  ids: Iterable<string>,
+) {
+  for (const id of ids) {
+    if (!(await volume(context, id, { kind: "disk" }))) {
+      throw new Error(`Missing Microsandbox persistence disk: ${id}`);
+    }
+  }
+}
 export async function catalog(context: LocalContext) {
-  const metadata = await volume(context, "sb-runtime-v1", true);
+  const metadata = await volume(context, "sb-runtime-v1", {
+    kind: "dir",
+    create: true,
+  });
   if (!metadata) {
     throw new Error("Cannot open Microsandbox ownership records.");
   }
@@ -220,12 +278,17 @@ export async function prepareDisk(
   vm: SandboxVmSpec,
 ) {
   const name = diskName(vm);
+  const requiredBytes = vm.engines.diskBytes;
   const existing = name
-    ? await volume(context, name, false, vm.engines.diskBytes)
+    ? await volume(context, name, { kind: "disk", requiredBytes })
     : null;
   await preflight(root, vm, existing);
   if (name && !existing) {
-    await volume(context, name, true, vm.engines.diskBytes);
+    await volume(context, name, {
+      kind: "disk",
+      requiredBytes,
+      createBytes: requiredBytes,
+    });
   }
 }
 export async function checkDisk(
@@ -234,7 +297,13 @@ export async function checkDisk(
   mapping: ReturnType<typeof owner>,
 ) {
   const name = diskName(vm, mapping);
-  if (name && !(await volume(context, name, false, vm.engines.diskBytes))) {
+  if (
+    name &&
+    !(await volume(context, name, {
+      kind: "disk",
+      requiredBytes: vm.engines.diskBytes,
+    }))
+  ) {
     throw new Error(`Missing Microsandbox engine disk: ${name}`);
   }
 }
@@ -242,20 +311,52 @@ async function directory(context: LocalContext, id: string): Promise<Volume> {
   if (!/^sb-data-[a-f0-9]{40}$/u.test(id)) {
     throw new Error("Invalid Microsandbox storage ID.");
   }
-  const dir = await volume(context, id, false);
+  const dir = await volume(context, id, { kind: "dir" });
   if (!dir) {
     throw new Error(`Microsandbox storage not found: ${id}`);
   }
   return dir;
 }
 export function storageOperations(
-  inUse: (id: string) => Promise<boolean>,
+  load: () => Promise<{ context: LocalContext }>,
+  persistDiskBytes: number,
+  inUse: (context: LocalContext, root: string, id: string) => Promise<boolean>,
 ): SandboxStorageOperations {
   const find = async (spec: SandboxStorageSpec, create: boolean) => {
-    const { context } = await loadMicrosandbox();
-    const id = storageId(spec);
-    return (await volume(context, id, create)) ? { id } : null;
+    const { context } = await load();
+    const storage = storageHandle(spec);
+    const existing = await volume(
+      context,
+      storage.id,
+      spec.disk
+        ? {
+            kind: "disk",
+            createBytes: create
+              ? (spec.disk.bytes ?? persistDiskBytes)
+              : undefined,
+          }
+        : { kind: "dir", create },
+    );
+    return existing ? storage : null;
   };
+  async function remove(id: string, kind: "dir" | "disk") {
+    const { context } = await load();
+    const root = await catalog(context);
+    using _lock = await lock(root);
+    const target =
+      kind === "dir"
+        ? await directory(context, id)
+        : await volume(context, id, { kind });
+    if (!target) return;
+    if (await inUse(context, root, id)) {
+      throw new Error(
+        kind === "dir"
+          ? `Microsandbox storage is in use: ${id}`
+          : `Microsandbox persistence disk is in use: ${id}. Stop the VM before cleaning its data.`,
+      );
+    }
+    await target.destroy();
+  }
   return {
     find: (spec) => find(spec, false),
     async ensure(spec) {
@@ -265,15 +366,18 @@ export function storageOperations(
       }
       return storage;
     },
-    async remove({ id }) {
-      const { context } = await loadMicrosandbox();
-      using _lock = await lock(await catalog(context));
-      const dir = await directory(context, id);
-      if (await inUse(id)) {
-        throw new Error(`Microsandbox storage is in use: ${id}`);
+    async removeProjectDisks(project) {
+      const { context } = await load();
+      const prefix = projectPrefix(project);
+      for (const { name } of await context.volumes.list()) {
+        if (
+          name.startsWith(prefix) &&
+          /^[a-f0-9]{32}$/u.test(name.slice(prefix.length))
+        )
+          await remove(name, "disk");
       }
-      await dir.destroy();
     },
+    remove: ({ id }) => remove(id, "dir"),
   };
 }
 
@@ -311,7 +415,7 @@ export async function seedVolumes(
     { source: string; stage: string; target: string }
   >();
   for (const mount of mounts) {
-    if (mount.type !== "storage") continue;
+    if (mount.type !== "storage" || persistentDiskId(mount)) continue;
     const source = await mountSource(context, mount);
     if (getPathType(source) === "directory") continue;
     if (getPathType(source) !== null || pending.has(source)) {

@@ -46,10 +46,12 @@ import {
 } from "./launch.js";
 import { loadMicrosandbox } from "./sdk.js";
 import {
+  assertDisksAvailable,
   catalog,
   diskName,
   lock,
   owner,
+  persistentDisks,
   prepareDisk,
   seedVolumes,
   storageOperations,
@@ -92,6 +94,19 @@ async function lookup(id: string) {
     if (error instanceof sdk.SandboxNotFoundError) return null;
     throw error;
   }
+}
+async function storageInUse(context: LocalContext, root: string, id: string) {
+  for (const guest of await all(context)) {
+    const { plan } = await owned(context, root, guest);
+    if (
+      plan.mounts.some(
+        ({ mount }) => mount.type === "storage" && mount.storage.id === id,
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 async function running(id: string) {
   const item = await lookup(id);
@@ -172,9 +187,10 @@ async function stopAndRemove(id: string) {
 async function reconcile(
   context: LocalContext,
   root: string,
-  name?: string,
-  disk?: string,
+  spec?: SandboxInstanceSpec,
 ) {
+  const disk = spec?.vm && diskName(spec.vm);
+  const disks = persistentDisks(spec?.mounts ?? []);
   const guests = await all(context);
   for (const guest of guests) {
     const { plan } = await owned(context, root, guest);
@@ -182,9 +198,14 @@ async function reconcile(
       await destroy(guest, root, false);
       continue;
     }
-    if (plan.name === name) {
-      throw new SandboxInstanceNameConflictError(name);
+    if (plan.name === spec?.name) {
+      throw new SandboxInstanceNameConflictError(plan.name);
     }
+    assertDisksAvailable(
+      disks,
+      plan.mounts.map(({ mount }) => mount),
+      plan.name,
+    );
     if (disk && diskName(plan.vm, plan.owner) === disk) {
       throw new Error(`Microsandbox engine disk is in use by ${plan.name}.`);
     }
@@ -216,7 +237,7 @@ async function boot(
   }
   const root = await catalog(context);
   using _lock = await lock(root);
-  await reconcile(context, root, spec.name, diskName(vm));
+  await reconcile(context, root, spec);
   const name = `sb-${randomUUID()}`;
   const plan = await planLaunch(context, spec, vm, name, status);
   await prepareDisk(context, root, vm);
@@ -439,20 +460,11 @@ export function createMicrosandboxRuntime(
     runtime: "microsandbox",
     capabilities: runtimeCapabilities("microsandbox"),
     instances: operations,
-    storage: storageOperations(async (id) => {
-      const { context } = await loadMicrosandbox();
-      const root = await catalog(context);
-      for (const guest of await all(context)) {
-        if (
-          (await owned(context, root, guest)).plan.mounts.some(
-            ({ mount }) => mount.type === "storage" && mount.storage.id === id,
-          )
-        ) {
-          return true;
-        }
-      }
-      return false;
-    }),
+    storage: storageOperations(
+      loadMicrosandbox,
+      options.persistDiskBytes,
+      storageInUse,
+    ),
     async ensureHostReady() {
       const { version, msbPath } = await loadMicrosandbox();
       const home = getHostEnvironment().variables.MSB_HOME;

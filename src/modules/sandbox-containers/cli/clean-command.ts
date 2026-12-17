@@ -9,7 +9,10 @@ import {
   removeRuntimeStorage,
 } from "#modules/sandbox-resources/index.js";
 import { cleanupCurrentSandboxRuntimeCache } from "#modules/sandbox-runtime/index.js";
-import { getProjectPersistDir } from "#modules/storage/index.js";
+import {
+  getProjectPersistDir,
+  projectDiskKey,
+} from "#modules/storage/index.js";
 import {
   getRuntimeProvider,
   type RuntimeId,
@@ -125,7 +128,8 @@ export function buildConfirmationMessage(
   return [
     removal,
     `It will delete the current project's persistent data from bind mounts at ${getProjectPersistDir(projectRoot)}.`,
-    `It will also delete the shared cache and configured ${storage}.`,
+    "It will delete this project's persistent disks but keep global disks.",
+    `It will also delete the shared cache and configured legacy ${storage}.`,
     "This can affect other projects.",
     ...(vm ? ["Persistent engine disks will be kept."] : []),
   ].join("\n");
@@ -189,6 +193,7 @@ export async function cleanCommand(options: CleanOptions): Promise<void> {
   await runtime.instances.reconcileOrphans?.();
   if (options.data) {
     logger.info("Removing volumes...");
+    await runtime.storage.removeProjectDisks(projectDiskKey(projectRoot));
     await removeVolumes(runtime, config.persistPaths);
 
     logger.info("Removing persistent data...");

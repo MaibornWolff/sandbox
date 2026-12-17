@@ -111,7 +111,17 @@ describe("getPersistentMounts", () => {
     expect(result.mounts[0]?.hostPath).toContain("sandbox/global");
   });
 
-  test("skips entries with useNamedVolume (mounted as named volumes instead)", async () => {
+  test("keeps legacy home volumes even though bind and disk storage exclude the home root", async () => {
+    const result = await getPersistentMounts(projectPath, [
+      { ...createPersistPath(CONTAINER_HOME), useNamedVolume: "home" },
+    ]);
+    expect(result.mounts).toEqual([]);
+    expect(result.volumes).toMatchObject([
+      { containerPath: CONTAINER_HOME, useNamedVolume: "home" },
+    ]);
+  });
+
+  test("keeps named volumes separate from host binds", async () => {
     const result = await getPersistentMounts(projectPath, [
       {
         path: `${CONTAINER_HOME}/.cache/composer`,
@@ -358,6 +368,38 @@ describe("Windows path handling", () => {
 });
 
 describe("deduplication", () => {
+  test("does not silently substitute a bind for a requested disk", async () => {
+    await expect(
+      getPersistentMounts(projectPath, [
+        createPersistPath("~/.local/share/cache"),
+        {
+          ...createPersistPath("/home/sandbox/.local/share/cache"),
+          storage: "disk",
+        },
+      ]),
+    ).rejects.toThrow("Conflicting storage");
+    expect(
+      fs.existsSync(
+        path.join(getProjectPersistDir(projectPath), ".local/share/cache"),
+      ),
+    ).toBe(false);
+  });
+
+  test("does not discard a legacy volume when another entry uses the same destination", async () => {
+    const legacy = {
+      ...createPersistPath("~/.cache"),
+      useNamedVolume: "cache",
+    };
+    for (const other of [
+      createPersistPath("/home/sandbox/.cache"),
+      { ...legacy, useNamedVolume: "other" },
+    ]) {
+      await expect(
+        getPersistentMounts(projectPath, [legacy, other]),
+      ).rejects.toThrow("Conflicting storage");
+    }
+  });
+
   test("duplicate containerPaths produce only one mount", async () => {
     const result = await getPersistentMounts(projectPath, [
       createPersistPath("~/.claude"),
@@ -393,6 +435,29 @@ describe("glob patterns", () => {
 
   afterEach(() => {
     cleanupTestDir(testDir);
+  });
+
+  test("resolves disk globs without creating bind storage or duplicating literal targets", async () => {
+    const disk = (name: string) => ({
+      ...createPersistPath(name, { onlyIfExists: true }),
+      storage: "disk" as const,
+    });
+    const result = await getPersistentMounts(testProjectPath, [
+      disk("./apps/web/node_modules"),
+      disk("./**/node_modules"),
+      disk("./missing"),
+      { ...createPersistPath("/nix"), storage: "disk" },
+    ]);
+    expect(result.mounts).toEqual([]);
+    expect(result.volumes.map((v) => v.containerPath).sort()).toEqual(
+      [
+        "/nix",
+        ...["apps/api", "apps/web", "packages/ui"].map((dir) =>
+          path.join(testProjectPath, dir, "node_modules"),
+        ),
+      ].sort(),
+    );
+    expect(fs.existsSync(getProjectPersistDir(testProjectPath))).toBe(false);
   });
 
   test("glob pattern creates mount for each match", async () => {

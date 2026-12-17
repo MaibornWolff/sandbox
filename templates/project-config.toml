@@ -10,8 +10,7 @@
 # Persistence - project-relative paths useful for build artifacts
 # persist_paths = [
 #   { path = "~/.gradle" },
-#   { path = "./node_modules", only_if_exists = true  },
-#   { path = "./**/node_modules" },
+#   { path = "./**/build", storage = "disk" },
 #   { path = "./.venv", only_if_exists = true },
 #   { path = "./**/.venv" },
 # ]

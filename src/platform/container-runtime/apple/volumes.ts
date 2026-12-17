@@ -21,7 +21,14 @@ import type {
   ContainerSpec,
 } from "../container-contract.js";
 import type { RuntimeExecutor } from "../executor.js";
+import { parseRuntimeJsonArray } from "../json-parsing.js";
+import {
+  assertDiskOwner,
+  DISK_PROJECT_LABEL,
+  isNativeDiskName,
+} from "../native-disks.js";
 import type { VolumeOperations } from "../volume-contract.js";
+import { isMissingAppleResource } from "./parsing.js";
 
 function validateVolumeName(name: string): void {
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/u.test(name)) {
@@ -91,7 +98,11 @@ function uninitializedVolumeMounts(
 ): VolumeMount[] {
   const pending: VolumeMount[] = [];
   for (const mount of mounts) {
-    if (mount.type === "volume" && !volumeIsInitialized(root, mount.volumeName))
+    if (
+      mount.type === "volume" &&
+      !isNativeDiskName(mount.volumeName) &&
+      !volumeIsInitialized(root, mount.volumeName)
+    )
       pending.push(mount);
   }
   return pending;
@@ -213,6 +224,7 @@ export function resolveAppleMountSource(
   mount: ContainerMount,
 ): string {
   if (mount.type === "bind") return mount.sourcePath;
+  if (isNativeDiskName(mount.volumeName)) return mount.volumeName;
   const source = getAppleVolumePath(root, mount.volumeName);
   ensureDirectory(source);
   return source;
@@ -235,17 +247,73 @@ async function findVolumeReference(
   return null;
 }
 
+interface AppleVolume {
+  readonly id: string;
+  readonly configuration: {
+    readonly format: string;
+    readonly labels: Readonly<Record<string, string>>;
+  };
+}
+
+function parseAppleVolumes(output: string): AppleVolume[] {
+  return parseRuntimeJsonArray<AppleVolume>(
+    output,
+    "Invalid Apple volume JSON.",
+    "Invalid Apple volume data.",
+  );
+}
+
 export function createAppleVolumeOperations(options: {
+  readonly exec: RuntimeExecutor;
   readonly getRoot: () => string;
   readonly containers: ContainerOperations;
 }): VolumeOperations {
-  const { getRoot, containers } = options;
-  const exists = async (name: string): Promise<boolean> =>
-    getPathType(getAppleVolumePath(getRoot(), name)) === "directory";
+  const { getRoot, containers, exec } = options;
+  const exists = async (name: string, project?: string): Promise<boolean> => {
+    if (!isNativeDiskName(name))
+      return getPathType(getAppleVolumePath(getRoot(), name)) === "directory";
+    try {
+      const [volume] = parseAppleVolumes(
+        await exec("container", ["volume", "inspect", name]),
+      );
+      if (volume?.id !== name || volume.configuration?.format !== "ext4")
+        throw new Error(
+          `Apple container did not report a native ext4 volume for ${name}.`,
+        );
+      assertDiskOwner(
+        name,
+        volume.configuration.labels?.[DISK_PROJECT_LABEL],
+        project,
+      );
+      return true;
+    } catch (error) {
+      if (isMissingAppleResource(error)) return false;
+      throw error;
+    }
+  };
 
   return {
     exists,
-    async create(name) {
+    async listProjectDisks(project) {
+      const volumes = parseAppleVolumes(
+        await exec("container", ["volume", "list", "--format", "json"]),
+      );
+      return volumes
+        .filter(
+          (volume) =>
+            volume.configuration.labels[DISK_PROJECT_LABEL] === project,
+        )
+        .map((volume) => volume.id);
+    },
+    async create(name, disk) {
+      if (isNativeDiskName(name)) {
+        const args = ["volume", "create"];
+        if (disk?.project)
+          args.push("--label", `${DISK_PROJECT_LABEL}=${disk.project}`);
+        if (disk?.bytes !== undefined) args.push("-s", String(disk.bytes));
+        await exec("container", [...args, name]);
+        return;
+      }
       const volumePath = getAppleVolumePath(getRoot(), name);
       getLogger().debug(
         `Creating Apple logical volume at ${chalk.dim(volumePath)}`,
@@ -256,6 +324,10 @@ export function createAppleVolumeOperations(options: {
       ensureDirectory(volumePath);
     },
     async remove(request) {
+      if (isNativeDiskName(request.name)) {
+        await exec("container", ["volume", "delete", request.name]);
+        return;
+      }
       const volumePath = getAppleVolumePath(getRoot(), request.name);
       if (!(await exists(request.name))) {
         throw new Error(`Volume not found: ${request.name}`);

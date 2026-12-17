@@ -14,7 +14,11 @@ import {
   SANDBOX_RUNTIME_LABEL,
 } from "#modules/sandbox-runtime/index.js";
 import { getSandboxSettings } from "#modules/sandbox-settings/index.js";
-import { getPersistentMounts } from "#modules/storage/index.js";
+import {
+  getPersistentMounts,
+  projectDiskKey,
+  type VolumeTarget,
+} from "#modules/storage/index.js";
 import type {
   PublishedPort,
   RuntimeId,
@@ -22,15 +26,12 @@ import type {
   SandboxMount,
   SandboxNetworkPolicy,
   SandboxStorageOperations,
+  SandboxStorageSpec,
   SandboxVmSpec,
 } from "#platform/container-runtime/index.js";
 import { runtimeCapabilities } from "#platform/container-runtime/index.js";
 import { getLogger } from "#platform/logging/index.js";
-import {
-  resolveContainerPath,
-  splitColonString,
-  windowsPathToDocker,
-} from "#shared/text/index.js";
+import { splitColonString, windowsPathToDocker } from "#shared/text/index.js";
 import {
   SANDBOX_PROJECT_DIR_LABEL,
   SANDBOX_PROJECT_LABEL,
@@ -193,6 +194,33 @@ function bootEnvironment(runtime: SandboxInstanceSpecRuntime, config: Config) {
   return environment;
 }
 
+function diskTargets(runtime: RuntimeId, volumes: readonly VolumeTarget[]) {
+  if (runtime === "docker" || runtime === "podman") {
+    const sized = volumes.find((volume) => volume.sizeBytes !== undefined);
+    if (sized)
+      throw new Error(
+        `${runtime} cannot enforce a disk size for ${sized.containerPath}. Remove size from persist_paths.`,
+      );
+  }
+  return volumes
+    .filter((volume) => !volume.useNamedVolume)
+    .map((volume) => volume.containerPath);
+}
+
+function diskSpec(
+  projectRoot: string,
+  { containerPath: target, global, sizeBytes }: VolumeTarget,
+): SandboxStorageSpec {
+  const project = global ? undefined : projectDiskKey(projectRoot);
+  return {
+    key: createHash("sha256")
+      .update(JSON.stringify([project, target]))
+      .digest("hex"),
+    scope: global ? "global" : "project",
+    disk: { project, bytes: sizeBytes },
+  };
+}
+
 export async function buildSandboxInstanceSpec(
   runtime: SandboxInstanceSpecRuntime,
   options: BuildSandboxInstanceSpecOptions,
@@ -231,19 +259,16 @@ export async function buildSandboxInstanceSpec(
     projectRoot,
     config.persistPaths,
   );
-  const namedVolumeMounts = config.persistPaths
-    .filter((entry) => entry.useNamedVolume !== undefined)
-    .map((entry) => ({
-      containerPath: resolveContainerPath(entry.path, "/home/sandbox"),
-      mode: "rw" as const,
-    }));
+  const { volumes } = persistentResult;
+  const disks = diskTargets(runtime.runtime, volumes);
+  if (disks.length) environment.SANDBOX_DISK_MOUNTS = JSON.stringify(disks);
   const customMounts = config.mounts.map(parseMount);
   const preparedSettings = await getSandboxSettings().createContainerSetup({
     projectRoot,
     entries: config.settings,
     persistentMounts: persistentResult.mounts,
     directMounts: [
-      ...namedVolumeMounts,
+      ...volumes,
       ...customMounts.map((mount) => ({
         containerPath: mount.targetPath,
         mode: mount.readOnly ? ("ro" as const) : ("rw" as const),
@@ -262,7 +287,7 @@ export async function buildSandboxInstanceSpec(
       targetProjectRoot,
       ...persistentResult.mounts.map((mount) => mount.containerPath),
       ...preparedSettings.mounts.map((mount) => mount.containerPath),
-      ...namedVolumeMounts.map((mount) => mount.containerPath),
+      ...volumes.map((mount) => mount.containerPath),
       ...customMounts.map((mount) => mount.targetPath),
     ],
   );
@@ -281,18 +306,15 @@ export async function buildSandboxInstanceSpec(
       readOnly: mount.mode === "ro",
     });
   }
-  for (const persistPath of config.persistPaths) {
-    if (!persistPath.useNamedVolume) continue;
-    const storage = await ensureRuntimeStorage(runtime, {
-      key: getNamedVolumeName(persistPath.useNamedVolume),
-      scope: "global",
-    });
-    mounts.push({
-      type: "storage",
-      storage,
-      targetPath: resolveContainerPath(persistPath.path, "/home/sandbox"),
-      readOnly: false,
-    });
+  for (const volume of volumes) {
+    const { containerPath: targetPath, useNamedVolume } = volume;
+    const storage = useNamedVolume
+      ? await ensureRuntimeStorage(runtime, {
+          key: getNamedVolumeName(useNamedVolume),
+          scope: "global",
+        })
+      : await runtime.storage.ensure(diskSpec(projectRoot, volume));
+    mounts.push({ type: "storage", storage, targetPath, readOnly: false });
   }
   logCustomMounts(config.mounts, "Custom mounts");
   mounts.push(...customMounts);

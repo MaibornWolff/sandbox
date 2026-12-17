@@ -62,6 +62,39 @@ function withConfiguration<T>(
 }
 
 describe("configuration service", () => {
+  test("allows explicit disk sizes above the default in user and trusted project files", async () => {
+    const root = createTestDir("configuration-disk-sizes");
+    using cleanup = new DisposableStack();
+    cleanup.defer(() => cleanupTestDir(root));
+    writeTrustedProjectConfig({
+      projectRoot: path.join(root, "project"),
+      trustStorePath: path.join(root, "config", "trusted-projects.json"),
+      content:
+        'persist_paths = [{ path = "./deps", storage = "disk", size = "10G" }]',
+    });
+    fs.writeFileSync(
+      path.join(root, "config", "config.toml"),
+      `runtime = "microsandbox"
+persist_paths = [
+  { path = "~/.cache", storage = "disk", size = "512M", global = true },
+  { path = "/nix", storage = "disk" },
+]
+[runtimes.microsandbox]
+persist_disk = "256M"`,
+    );
+    const { config } = await withConfiguration(
+      root,
+      (service) => service.load({}),
+      {},
+    );
+    expect(config.runtimes.microsandbox.persistDiskBytes).toBe(256 * 1024 ** 2);
+    expect(config.persistPaths.map((entry) => entry.sizeBytes)).toEqual([
+      512 * 1024 ** 2,
+      undefined,
+      10 * 1024 ** 3,
+    ]);
+  });
+
   test("rejects changed project mounts or revoked trust between approval and VM reuse", async () => {
     const root = createTestDir("vm-trust");
     using resources = new DisposableStack();
@@ -226,6 +259,7 @@ guest_root = true
 dns_rebind_protection = true
 nested_virtualization = true
 container_engine_disk = "8G"
+persist_disk = "12G"
 container_engine_persist = true
 memory = "3072M"
 `,
@@ -239,6 +273,7 @@ memory = "3072M"
         guestRoot: true,
         nestedVirtualization: true,
         rootDiskBytes: 16 * 1024 ** 3,
+        persistDiskBytes: 12 * 1024 ** 3,
         bindMountQuotaBytes: 128 * 1024 ** 3,
         containerEngines: expected,
         containerEngineDiskBytes: 8 * 1024 ** 3,
@@ -249,7 +284,7 @@ memory = "3072M"
         projectRoot: path.join(root, "project"),
         trustStorePath: path.join(root, "config", "trusted-projects.json"),
         content:
-          '[runtimes.microsandbox]\nroot_disk = "2G"\nbind_mount_quota = "16G"\nnested_virtualization = false\nnet_strict = true\n',
+          '[runtimes.microsandbox]\nroot_disk = "2G"\npersist_disk = "512M"\nbind_mount_quota = "16G"\nnested_virtualization = false\nnet_strict = true\n',
       });
       const loaded = await withConfiguration(
         root,
@@ -260,6 +295,7 @@ memory = "3072M"
       expect(loaded.config.runtimes.microsandbox).toEqual({
         ...user.options.microsandbox,
         rootDiskBytes: 2 * 1024 ** 3,
+        persistDiskBytes: 512 * 1024 ** 2,
         bindMountQuotaBytes: 16 * 1024 ** 3,
         nestedVirtualization: false,
         netStrict: true,
@@ -275,6 +311,7 @@ memory = "3072M"
     'memory = "0G"',
     'memory = "1.5G"',
     'root_disk = "-1G"',
+    'persist_disk = "0G"',
     'bind_mount_quota = "0M"',
     'bind_mount_quota = "4294967296M"',
     'root_disk = "123456789012345G"',
@@ -313,6 +350,7 @@ memory = "3072M"
       'memory = "5G"',
       "cpus = 5",
       'root_disk = "16385M"',
+      'persist_disk = "21G"',
       'bind_mount_quota = "1025M"',
       'bind_mount_quota = "unlimited"',
       'container_engine_disk = "25G"',

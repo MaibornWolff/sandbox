@@ -404,7 +404,10 @@ describe("sandbox clean", () => {
       expect(prompt).toContain(
         "current project's persistent data from bind mounts",
       );
-      expect(prompt).toContain("shared cache and configured named directories");
+      expect(prompt).toContain("persistent disks but keep global disks");
+      expect(prompt).toContain(
+        "shared cache and configured legacy named directories",
+      );
       expect(prompt).toContain("other projects");
       expect(prompt).toContain("Persistent engine disks will be kept");
       expect(prompt).not.toContain("Docker volumes");

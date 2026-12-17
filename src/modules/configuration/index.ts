@@ -36,6 +36,7 @@ export { formatConfigReference } from "./config-reference.js";
 export {
   hasGlobChars,
   validateConfig,
+  validateDiskPath,
 } from "./config-validation.js";
 export {
   createConfigurationService,
@@ -58,7 +59,6 @@ export {
 export { loadTomlConfig } from "./toml-config-loading.js";
 /** @lintignore Public configuration model contract. */
 export {
-  normalizePersistPath,
   normalizeSettingsEntry,
   normalizeSettingsPattern,
   type TomlConfig,

@@ -88,7 +88,7 @@ command = ["./cleanup"]
     const output = stripAnsi(result.stdout);
     expect(output).toContain("Runtime: microsandbox");
     expect(output).toContain("Builder: auto");
-    expect(output).toContain("Bind mount quota: 65536 MiB");
+    expect(output).toContain("Bind mount quota: 131072 MiB");
     expect(output).toContain("Container engines: none");
     expect(output).toContain("Passwordless sudo: disabled");
     expect(output).toContain("Nested virtualization: disabled");

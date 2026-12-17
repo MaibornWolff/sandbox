@@ -227,7 +227,7 @@ memory = "3072M"
         guestRoot: true,
         nestedVirtualization: true,
         rootDiskBytes: 16 * 1024 ** 3,
-        bindMountQuotaBytes: 64 * 1024 ** 3,
+        bindMountQuotaBytes: 128 * 1024 ** 3,
         containerEngines: expected,
         containerEngineDiskBytes: 8 * 1024 ** 3,
         containerEnginePersist: true,

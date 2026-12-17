@@ -21,7 +21,7 @@ runtime = "microsandbox"
 # cpus = 4
 # memory = "4G"
 # root_disk = "16G"
-# bind_mount_quota = "64G"  # growth per writable host mount, previously 4 GiB
+# bind_mount_quota = "128G"  # growth per writable host mount
 # guest_root = false  # true grants passwordless sudo to all workspace processes
 ```
 

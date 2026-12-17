@@ -72,7 +72,7 @@ These are the defaults in `{config}/config.toml`:
 cpus = 4
 memory = "4G"
 root_disk = "16G"
-bind_mount_quota = "64G"
+bind_mount_quota = "128G"
 container_engine_disk = "6G"
 ```
 

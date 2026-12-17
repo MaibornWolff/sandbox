@@ -316,7 +316,7 @@ describe("active inspection", () => {
     env: {},
   };
   test.each([
-    [64 * 1024 * MiB, 65536],
+    [128 * 1024 * MiB, 131072],
     ["unlimited", 0xffffffff],
     [16 * 1024 * MiB, 16384],
   ] as const)(

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.77.0] - 2026-12-17
+
 ### New Runtime: Microsandbox
 
 [Microsandbox](docs/MICROSANDBOX.md) runs your workspace in a local VM, so you can use Docker and Podman without exposing the host engine socket.

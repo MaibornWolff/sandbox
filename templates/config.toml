@@ -258,7 +258,7 @@ mounts = [
 # guest_root = false  # true grants passwordless sudo to scripts and hooks too
 # nested_virtualization = false  # true exposes /dev/kvm on supported hosts without granting sudo
 # Select Docker and Podman in sandbox init. Both run rootless by default.
-# container_engine_disk = "6G"  # shared by all selected engines
+# container_engine_disk = "24G"  # shared by all selected engines
 # container_engine_persist = false  # true keeps project engine data after VM deletion
 
 # Session command prefix. Install or mount the executable and interpreter in the

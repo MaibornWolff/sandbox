@@ -133,6 +133,18 @@ describe("configuration service", () => {
     }
   });
 
+  test("defaults the shared Microsandbox engine disk to 24 GiB", () => {
+    const root = createTestDir("configuration-vm-disk");
+    using cleanup = new DisposableStack();
+    cleanup.defer(() => cleanupTestDir(root));
+    const user = withConfiguration(root, (service) =>
+      service.loadUserRuntimeResolution(),
+    );
+    expect(user.options.microsandbox.containerEngineDiskBytes).toBe(
+      24 * 1024 ** 3,
+    );
+  });
+
   test("only the user Dockerfile selects engines, even with guest sudo enabled", async () => {
     const root = createTestDir("configuration-vm-tools");
     using cleanup = new DisposableStack();
@@ -303,7 +315,7 @@ memory = "3072M"
       'root_disk = "16385M"',
       'bind_mount_quota = "1025M"',
       'bind_mount_quota = "unlimited"',
-      'container_engine_disk = "7G"',
+      'container_engine_disk = "25G"',
       'builder = "docker"',
       "guest_root = true",
       "nested_virtualization = true",

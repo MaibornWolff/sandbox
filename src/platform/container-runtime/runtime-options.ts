@@ -49,7 +49,7 @@ export const DEFAULT_CONTAINER_RUNTIME_OPTIONS: ContainerRuntimeOptions = {
     guestRoot: false,
     nestedVirtualization: false,
     containerEngines: [],
-    containerEngineDiskBytes: 6 * 1024 ** 3,
+    containerEngineDiskBytes: 24 * 1024 ** 3,
     containerEnginePersist: false,
   },
 };

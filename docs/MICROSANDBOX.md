@@ -73,7 +73,7 @@ cpus = 4
 memory = "4G"
 root_disk = "16G"
 bind_mount_quota = "128G"
-container_engine_disk = "6G"
+container_engine_disk = "24G"
 ```
 
 Use 1 to 255 CPUs and whole sizes in `M` (MiB) or `G` (GiB).

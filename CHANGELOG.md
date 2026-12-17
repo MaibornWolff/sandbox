@@ -28,6 +28,7 @@ runtime = "microsandbox"
 ```
 
 **Disk space:** The [16 GiB root disk](docs/MICROSANDBOX.md#set-resource-limits) grows as you write, so you don’t need 16 GiB free to start.
+Docker and Podman share a separate 24 GiB disk for images and volumes by default.
 The host can still run out of space before the VM reaches its limit.
 
 **Passwordless `sudo`:** Set `guest_root = true` to install system packages in a running VM or use rootful engines.

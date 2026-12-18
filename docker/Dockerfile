@@ -2,7 +2,7 @@
 # Node.js on Debian with mise and Python - project tools are installed via user Dockerfile
 # Run `sandbox init` to configure your sandbox and select tools to install
 
-FROM node:24-trixie-slim
+FROM node:26-trixie-slim
 
 ARG DEBIAN_FRONTEND=noninteractive
 

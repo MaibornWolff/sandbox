@@ -8,11 +8,31 @@ import {
 import type { JsonRegistry } from "../../json.js";
 import { schema } from "./schema.js";
 
+function parseIds(value: string) {
+  return value.split(",").map((id) => id.trim());
+}
+
 export function registerInitCommand(program: Command, json: JsonRegistry) {
   const command = program
     .command("init")
     .description("Initialize sandbox configuration")
-    .option("--review", "Preview file changes with --json before applying them")
+    .option("--review", "Preview setup changes without writing files")
+    .option("--config-only", "Set up project config without changing the image")
+    .option("--skip-files", "Keep config and Dockerfile during text setup")
+    .option(
+      "--copy-settings <ids>",
+      "Copy host settings for selected agents (may include credentials)",
+      parseIds,
+    )
+    .option(
+      "--skip-permissions <ids>",
+      "Disable permission prompts for selected agents inside Sandbox",
+      parseIds,
+    )
+    .option(
+      "--overwrite-settings",
+      "Allow replacing existing agent settings in Sandbox",
+    )
     .option("--apply <hash>", "Approve a reviewed JSON setup plan")
     .option(
       "--overwrite [files]",
@@ -29,7 +49,7 @@ export function registerInitCommand(program: Command, json: JsonRegistry) {
     .option(
       "--tools <ids>",
       "Non-interactive tool selection (comma-separated IDs, e.g. node,mise-env)",
-      (value: string) => value.split(",").map((s) => s.trim()),
+      parseIds,
     )
     .option(
       "--network-preset <name>",

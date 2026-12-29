@@ -17,7 +17,7 @@ import {
   computeTemplateHashes,
   saveTemplateHashes,
 } from "./files/template-hashing.js";
-import { setupTools } from "./init-report.js";
+import { setupTools } from "./init-setup.js";
 
 interface Options {
   project?: boolean;

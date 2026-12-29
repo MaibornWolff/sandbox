@@ -14,44 +14,15 @@ import {
   detectExistingTools,
   getProjectFileDefinitions,
 } from "../files/generated-file-definition.js";
-import { reviewInit } from "../init-review.js";
 import { detectProjectCapabilities } from "../tools/detection.js";
 import type { ToolDefinition } from "../tools/tool-definition.js";
-import {
-  PROJECT_TOOL_REGISTRY,
-  TOOL_REGISTRY,
-} from "../tools/tool-registry.js";
+import { PROJECT_TOOL_REGISTRY } from "../tools/tool-registry.js";
 import { selectTools } from "../tools/tool-selection.js";
 import {
   copyBuildContextFiles,
   planProjectContext,
-  validateToolIds,
 } from "./build-context-detection.js";
 import { displayInitAssistHint } from "./initialization-display.js";
-
-function validateProjectToolIds(toolIds: string[]): string[] {
-  const { unknown: invalidIds } = validateToolIds(
-    toolIds,
-    PROJECT_TOOL_REGISTRY,
-  );
-  const userOnly = invalidIds.filter((id) =>
-    TOOL_REGISTRY.some((tool) => tool.id === id),
-  );
-  if (userOnly.length > 0) {
-    throw new Error(
-      `Install ${userOnly.join(", ")} in the user image. Run sandbox init without --project.`,
-    );
-  }
-  if (invalidIds.length > 0) {
-    const validIds = PROJECT_TOOL_REGISTRY.map((tool) => tool.id);
-    writeStandardOutput(
-      chalk.red(`Unknown tool IDs: ${invalidIds.join(", ")}`),
-    );
-    writeStandardOutput(chalk.dim(`Valid IDs: ${validIds.join(", ")}`));
-    throw new Error(`Unknown tool IDs: ${invalidIds.join(", ")}`);
-  }
-  return toolIds;
-}
 
 async function selectProjectTools(
   projectRoot: string,
@@ -85,95 +56,25 @@ function displayProjectNextSteps(): void {
   displayInitAssistHint();
 }
 
-class ReviewRequired extends Error {
-  readonly exitCode = 2;
-  readonly reported = true;
-}
-
-type Decisions = { overwrite?: string; addMissing?: string };
-
-function applyProjectSetup(
-  definitions: ReturnType<typeof getProjectFileDefinitions>,
-  selectedToolIds: string[],
-  decisions: Decisions,
-) {
-  const result = reviewInit(
-    definitions,
-    { toolIds: selectedToolIds },
-    true,
-    decisions,
-    true,
-  );
-  if ("type" in result) {
-    writeStandardOutput(
-      `Review changes to ${result.files.map((file) => file.id).join(", ")}. Use --json --review to preview, --add-missing to preserve settings, or --overwrite to regenerate files.`,
-    );
-    throw new ReviewRequired("Project configuration requires review");
-  }
-  for (const path of result.created)
-    writeStandardOutput(`Created ${chalk.dim(path)}`);
-  for (const path of result.updated)
-    writeStandardOutput(`Updated ${chalk.dim(path)}`);
-  for (const path of result.skipped)
-    writeStandardOutput(`Kept ${chalk.dim(path)}`);
-  return (
-    (!decisions.addMissing && !decisions.overwrite) ||
-    decisions.overwrite === "*" ||
-    decisions.overwrite?.split(",").includes("dockerfile")
-  );
-}
-
-export async function initializeProject(
-  toolIds?: string[],
-  decisions: Decisions = {},
-): Promise<void> {
+export async function initializeProject(): Promise<void> {
   const definitions = getProjectFileDefinitions();
-  const configDefinitions = definitions.filter(
-    (definition) => definition.id === "config",
+  writeStandardOutput(
+    chalk.bold("Initialize project-level sandbox configuration.\n"),
   );
-  const nonInteractive = toolIds !== undefined;
-  const currentDirectory = getHostEnvironment().currentWorkingDirectory;
-  if (!nonInteractive) {
-    writeStandardOutput(
-      chalk.bold("Initialize project-level sandbox configuration.\n"),
-    );
-    const customizeImage = await promptSelectionConfirmation({
-      message: "Customize the project image?",
-      default: false,
-    });
-    if (!customizeImage) {
-      writeStandardOutput();
-      const { toolIds } = detectExistingTools(definitions);
-      await processFileUpdates(configDefinitions, { toolIds }, "project");
-      writeStandardOutput();
-      displayProjectNextSteps();
-      return;
-    }
-  }
-
-  const projectRoot = await getRepoRootPath(currentDirectory);
-  const selectedToolIds = nonInteractive
-    ? validateProjectToolIds(toolIds)
-    : await selectProjectTools(projectRoot, PROJECT_TOOL_REGISTRY);
-
-  writeStandardOutput();
-  if (nonInteractive) {
-    const targets = getProjectFileDefinitions(projectRoot);
-    if (!applyProjectSetup(targets, selectedToolIds, decisions)) return;
+  const customizeImage = await promptSelectionConfirmation({
+    message: "Customize the project image?",
+    default: false,
+  });
+  if (!customizeImage) {
+    const { toolIds } = detectExistingTools(definitions);
+    const config = definitions.filter((file) => file.id === "config");
+    await processFileUpdates(config, { toolIds }, "project");
   } else {
-    await processFileUpdates(
-      definitions,
-      { toolIds: selectedToolIds },
-      "project",
-    );
-    writeStandardOutput();
+    const cwd = getHostEnvironment().currentWorkingDirectory;
+    const root = await getRepoRootPath(cwd);
+    const toolIds = await selectProjectTools(root, PROJECT_TOOL_REGISTRY);
+    await processFileUpdates(definitions, { toolIds }, "project");
+    copyBuildContextFiles(await planProjectContext(toolIds, root, cwd));
   }
-
-  const copies = await planProjectContext(
-    selectedToolIds,
-    projectRoot,
-    nonInteractive ? projectRoot : currentDirectory,
-  );
-  copyBuildContextFiles(copies);
-  if (!nonInteractive) displayProjectNextSteps();
+  displayProjectNextSteps();
 }

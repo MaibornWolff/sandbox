@@ -1,5 +1,9 @@
 import { getErrorMessage } from "#shared/errors/index.js";
 import {
+  generateUnifiedDiff,
+  printColoredDiff,
+} from "./files/file-diff-rendering.js";
+import {
   applyFile,
   type FilePlan,
   planFiles,
@@ -11,7 +15,10 @@ import type {
 } from "./files/generated-file-definition.js";
 import { planSupplement } from "./files/supplement.js";
 
-interface ReviewOptions {
+export interface ReviewOptions {
+  preview?: boolean;
+  skipFiles?: boolean;
+  settings?: string;
   apply?: string;
   overwrite?: string;
   addMissing?: string;
@@ -28,15 +35,17 @@ export function reviewInit(
 ) {
   const plan = planInit(definitions, template, project);
   const changes = plan.filter((file) => file.current !== file.replacement);
-  const hash = planHash(plan);
+  const hash = planHash(plan, options.settings);
   const decided =
-    options.overwrite !== undefined || options.addMissing !== undefined;
+    options.skipFiles ||
+    options.overwrite !== undefined ||
+    options.addMissing !== undefined;
   if (options.apply !== undefined && options.apply !== hash)
     throw new Error("Initialization plan changed. Review it again.");
-  const needsReview = textMode
-    ? !decided && changes.some((file) => file.current !== null)
-    : !options.apply && changes.length > 0;
-  if (needsReview) return requestReview(changes, hash, project, textMode);
+  if (requiresReview(changes, options, textMode, Boolean(decided))) {
+    if (textMode && options.preview) showChanges(changes);
+    return requestReview(changes, hash, project, textMode);
+  }
   const autoCreate = textMode && !decided;
   const overwrite =
     autoCreate || (textMode && options.overwrite === "*")
@@ -44,6 +53,39 @@ export function reviewInit(
       : new Set(options.overwrite?.split(","));
   validateDecisions(plan, overwrite, options.addMissing);
   return applyDecisions(plan, overwrite, options.addMissing, textMode);
+}
+
+function requiresReview(
+  changes: InitFile[],
+  options: ReviewOptions,
+  textMode: boolean,
+  decided: boolean,
+) {
+  if (!textMode || options.preview)
+    return !options.apply && (changes.length > 0 || Boolean(options.settings));
+  return !decided && changes.some((file) => file.current !== null);
+}
+
+function showChanges(changes: InitFile[]) {
+  for (const file of changes) {
+    printColoredDiff(
+      generateUnifiedDiff(
+        file.current ?? "",
+        file.replacement,
+        file.path,
+        "replacement",
+      ),
+    );
+    if (file.supplement?.additions)
+      printColoredDiff(
+        generateUnifiedDiff(
+          "",
+          file.supplement.additions,
+          file.path,
+          "missing entries",
+        ),
+      );
+  }
 }
 
 function planInit(

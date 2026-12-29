@@ -2,8 +2,20 @@ import { z } from "zod";
 import { NETWORK_POLICIES } from "#modules/workspace-setup/index.js";
 import { result, selection, strings, tools } from "../schema-fields.js";
 
+const agentSettings = z
+  .array(
+    z.object({
+      id: z.string(),
+      copy: z.boolean(),
+      skipPermissions: z.boolean(),
+      overwrite: z.boolean(),
+    }),
+  )
+  .optional();
+
 export const resultSchema = z.object({
   ...result,
+  agentSettings,
   scope: z.string(),
   tools: strings,
   runtime: z.string().nullable(),
@@ -27,6 +39,7 @@ export const toolSelection = z.object({
 export const fileSelection = z.object({
   ...selection,
   id: z.literal("init-files"),
+  agentSettings,
   scope: z.string(),
   hash: z.string(),
   files: z.array(

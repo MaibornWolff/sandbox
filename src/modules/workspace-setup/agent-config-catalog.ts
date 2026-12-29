@@ -31,6 +31,9 @@ export const AGENT_CONFIGS: AgentConfigDef[] = [
     ],
     settingsFile: ".claude/settings.json",
     addBypassSettings: (parsed) => {
+      if (Array.isArray(parsed.permissions)) {
+        throw new Error("Expected a permissions object in Claude settings");
+      }
       if (!parsed.permissions) {
         parsed.permissions = {};
       }

@@ -36,8 +36,10 @@ export function planFiles(
 
 export type FilePlan = ReturnType<typeof planFiles>[number];
 
-export function planHash(plan: FilePlan[]) {
-  return createHash("sha256").update(JSON.stringify(plan)).digest("hex");
+export function planHash(plan: FilePlan[], settings?: string) {
+  const hash = createHash("sha256").update(JSON.stringify(plan));
+  if (settings) hash.update(settings);
+  return hash.digest("hex");
 }
 
 function writeFile(plan: FilePlan, selected: boolean) {

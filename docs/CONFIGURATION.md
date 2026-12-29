@@ -27,7 +27,41 @@ This keeps existing settings and permissions, even for tools you removed.
 It does not switch presets or remove previously allowed domains.
 To narrow access, review the replacement or edit `allow_network` directly.
 
-See [non-interactive project setup](LAYERED-IMAGES.md) and [JSON review](JSON.md).
+## Set up without prompts
+
+Pass `--tools` with comma-separated tool and agent IDs, or `--tools ''` for none.
+User setup reuses your saved runtime and network preset, falling back to `auto` and `balanced`.
+
+```bash
+sandbox init --tools node,claude --runtime auto --network-preset restricted
+sandbox init --project --tools node,mise-env
+```
+
+To restore the config requirements for tools in the existing project Dockerfile, run `sandbox init --project --config-only` without `--tools`.
+This keeps the Dockerfile and skips copying build inputs.
+
+Use `--review` to preview file changes without writing them.
+If existing files need review, the command exits with code 2.
+[Preview the changes with JSON](JSON.md#review-setup) or repeat the user or project command with an action:
+
+- `--add-missing` or `--add-missing config` adds missing requirements without installing tools.
+- `--add-missing --overwrite dockerfile` also regenerates the Dockerfile.
+- `--overwrite config` replaces just the config. `--overwrite` replaces both files, discarding manual edits.
+
+### Configure agent settings
+
+These options require user setup with `--tools`.
+Include each agent you want to configure in the tool list.
+
+- `--copy-settings claude,pi` imports host settings into [shared Sandbox settings](SETTINGS-SYNC.md). Directories named `sessions` are excluded. **Check the source files for secrets first.**
+- `--skip-permissions claude,codex` disables those agents’ permission prompts inside Sandbox. It updates the imported or existing Sandbox settings, or creates minimal settings if none exist.
+- `--overwrite-settings` allows replacing existing agent settings. `--overwrite` alone never authorizes this.
+
+For settings only, use `--skip-files` with `--tools` to leave the config and Dockerfile untouched.
+
+```bash
+sandbox init --tools claude,codex --skip-files --copy-settings claude --skip-permissions codex
+```
 
 ## Precedence and merge rules
 

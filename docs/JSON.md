@@ -55,10 +55,38 @@ Use `--` before guest arguments to [preserve application streams](guides/externa
 - `sandbox stop --json` previews running containers in the current project. `--all` includes other projects. `sandbox clean --json` removes stopped containers across projects and cleans unused resources **without a prompt**. `--all` includes running containers. Only `--data` requires confirmation for clean. Retry a confirmed operation with the same scope and `--force`. This acts on the current resources, not a frozen list.
 - `sandbox build --json` and `sandbox upgrade --json` report runtime, elapsed milliseconds and layer outcomes. `selected` reflects `--user` or `--project`, `built` indicates builder execution, and `cache` indicates whether caching was allowed. Upgrade bypasses cache for selected layers, as does `build --no-cache`.
 
+## Review setup
+
+Inspect `sandbox init --json` or `sandbox init --project --json` for available choices.
+Choose tools and agents with [the same IDs as in text mode](CONFIGURATION.md#set-up-without-prompts), for example `--tools node,claude`.
+User setup also requires `--runtime`, for example `--runtime auto`.
+By default, JSON setup creates missing files and skips existing ones.
+Use this mode to copy missing project build inputs, which review mode skips.
+
+**Agent settings require review and explicit approval.**
+Check host settings for secrets before importing them.
+For example, preview a user setup that imports Claude settings:
+
+```bash
+sandbox init --json --review --runtime auto --tools claude --copy-settings claude
+```
+
+For `init-files`, review each `replacement`, any `supplement` (new entries only) and the requested settings changes.
+After approval, set `PLAN_HASH` to the response’s `hash` and repeat the same flags with `--apply`:
+
+```bash
+sandbox init --json --review --runtime auto --tools claude --copy-settings claude \
+  --apply "$PLAN_HASH" --overwrite config,dockerfile
+```
+
+To keep custom config entries, use `--add-missing config --overwrite dockerfile` instead.
+Sandbox skips any file IDs you omit.
+For settings only, pass `--apply "$PLAN_HASH"` without file IDs instead of using `--skip-files`.
+Sandbox applies the reviewed agent settings and leaves the config and Dockerfile untouched.
+If the plan changes, review it again.
+
 ## Supply choices explicitly
 
-- **Setup:** inspect `sandbox init --json` or `sandbox init --project --json`. Pass `--tools node` or another comma-separated selection, or `--tools ''` for none. User setup also needs `--runtime`, for example `--runtime auto`. Existing files are skipped. JSON setup does not copy personal agent credentials.
 - **Network:** inspect `sandbox network allow --json`. Pass exact enabled `value` strings with `--domain` and an offered `--target global` or `--target project`. For example, if offered, use `sandbox network allow --json --target project --domain api.example.org:443`. A project edit requires another trust review.
-- **Review setup:** add `--review` to a complete `init --json` command. For `init-files`, review each `replacement` and any `supplement` (new entries only). Repeat the same options with `--apply "$PLAN_HASH"` and select files using `--overwrite config,dockerfile` or `--add-missing config --overwrite dockerfile`. Omitted files are skipped. A stale plan requires another review. Review mode covers the config and Dockerfile only. Run ordinary create-only JSON setup to copy missing build inputs.
 - **Templates:** run `sandbox config update --json`, optionally with `--project`. For `config-tools`, specify `--tools` as above. For `config-files`, review the proposed replacements against the local files. Repeat all options with `--apply "$PLAN_HASH" --files config,dockerfile`, listing only file IDs to write. Omit `--files` to skip all. A changed plan requires another review.
 - **CLI:** run `sandbox update --json`. For `cli-update`, retry with `--install "$LATEST_VERSION"` using the exact reviewed version, or `--skip`. After installation, run `sandbox config update --json` separately to review templates. Standalone installations return manual instructions.

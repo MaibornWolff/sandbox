@@ -1,7 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 const dependencyStore = new AsyncLocalStorage<ReadonlyMap<symbol, unknown>>();
+
 const bindingBrand: unique symbol = Symbol("DependencyBinding");
+
 const bindingValues = new WeakMap<
   DependencyBinding,
   { readonly key: symbol; readonly value: unknown }

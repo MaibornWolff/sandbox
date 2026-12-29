@@ -41,10 +41,12 @@ const vm: SandboxVmSpec = {
   engines: { kinds: [], diskBytes: 256 * MiB, persistent: false },
   hostEndpoints: [],
 };
+
 const image = {
   reference: "localhost/sandbox-msb:probe",
   digest: `sha256:${"a".repeat(64)}`,
 };
+
 const spec: SandboxInstanceSpec = {
   vm,
   name: "alias",
@@ -147,6 +149,7 @@ test("requires isolated VM settings, a verified local reference and non-overlapp
     ).toThrow("reserved");
   }
 });
+
 test("only grants TCP for explicit destinations and rejects ambiguous strict ports", () => {
   const policy = networkPolicy({
     mode: "dns-sni",
@@ -194,6 +197,7 @@ test("only grants TCP for explicit destinations and rejects ambiguous strict por
     }),
   ).toThrow("TCP");
 });
+
 test("published ingress only permits the guest port and leaves egress denied", () => {
   const publication = {
     hostAddress: "127.0.0.1",
@@ -216,6 +220,7 @@ test("published ingress only permits the guest port and leaves egress denied", (
     networkPolicy(vm.network, [{ ...publication, hostPort: 0 }]),
   ).toThrow("fixed");
 });
+
 test("scopes one disk to project, trust, engine set, privilege and UID mapping", () => {
   const disk = (
     kinds: SandboxVmSpec["engines"]["kinds"],
@@ -266,6 +271,7 @@ test("scopes one disk to project, trust, engine set, privilege and UID mapping",
     "--guest-root",
   ]);
 });
+
 test("serializes one project's lookup and launch without holding the allocation or other project locks", async () => {
   const root = createTestDir("msb-workspaces");
   using resources = new DisposableStack();
@@ -415,12 +421,14 @@ describe("active inspection", () => {
       );
     },
   );
+
   test("disables periodic metrics sampling in the VM configuration", async () => {
     const config = await runWithTestLogger(() =>
       createBuilder(new LocalContext(), plan, {}).build(),
     );
     expect(config.runtime).toMatchObject({ disableMetricsSample: true });
   });
+
   test("publishes the assigned SDK identity without accepting a different physical name", () => {
     const root = createTestDir("msb-record");
     using _cleanup = { [Symbol.dispose]: () => cleanupTestDir(root) };
@@ -613,6 +621,7 @@ describe("active inspection", () => {
       );
     },
   );
+
   test("accepts inherited image metadata but requires the exact Sandbox labels", () => {
     const labels = {
       ...active.labels,
@@ -627,11 +636,13 @@ describe("active inspection", () => {
       verify({ labels: { ...labels, "sb.label.extra": "other" } }),
     ).toThrow("labels");
   });
+
   test("identifies a mismatched section without printing configuration values", () => {
     expect(() => verify({ mounts: [{ guest: "/private" }] })).toThrow(
       /Cannot verify .*: mounts\.$/,
     );
   });
+
   test("refuses drift even when saved labels and desired configuration still match", () => {
     verify({});
     for (const change of [
@@ -672,6 +683,7 @@ describe("active inspection", () => {
     }
   });
 });
+
 test("uses Linux guest signals and limits log requests to supervisor output", () => {
   expect(linuxSignal("SIGUSR1")).toBe(10);
   expect(linuxSignal("SIGTERM")).toBe(15);

@@ -89,8 +89,9 @@ function title(tab, lead) {
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 const kidStatus = (k, listed) => {
   if (listed.has(k.address)) return listed.get(k.address);
-  const s = k.status;
-  return s === "error" ? "blocked" : s === "done" ? "idle" : s;
+  if (k.status === "error") return "blocked";
+  if (k.status === "done") return "idle";
+  return k.status;
 };
 const SORTS = [
   { id: "priority", label: "Priority", icon: "clock" },

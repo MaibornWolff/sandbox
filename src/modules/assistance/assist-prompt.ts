@@ -17,6 +17,7 @@ import { getPackageRootPath } from "#platform/filesystem/index.js";
 import { getRepoRootPath } from "#platform/git/index.js";
 
 const SANDBOX_CLI_MOUNT_PATH = getContainerRuntimeDirectory();
+
 const SANDBOX_DOCS_PATH = `${SANDBOX_CLI_MOUNT_PATH}/docs`;
 
 interface AssistPromptContext {

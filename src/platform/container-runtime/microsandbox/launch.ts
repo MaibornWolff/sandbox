@@ -35,12 +35,17 @@ import {
 } from "./storage.js";
 
 export const managed = "sb.managed";
+
 export const logFile = "/run/sb-supervisor.log";
+
 const statusFile = "/run/sb-supervisor.status";
+
 const supervisor = "/usr/local/bin/sandbox-container-tools";
+
 // SDK logs combine exec sessions. Keep init output separate and retain PID 1.
 const init =
   'set -e; umask 077; : > /run/sb-supervisor.log; umask 022; exec "$@" >> /run/sb-supervisor.log 2>&1';
+
 export function initArgs(vm: SandboxVmSpec, foreground = false) {
   return [
     "-c",
@@ -52,6 +57,7 @@ export function initArgs(vm: SandboxVmSpec, foreground = false) {
     ...(vm.guestRoot ? ["--guest-root"] : []),
   ];
 }
+
 export function validate(spec: SandboxInstanceSpec) {
   if (
     !spec.vm ||
@@ -84,6 +90,7 @@ export function validate(spec: SandboxInstanceSpec) {
   validateEndpoints(vm);
   return vm;
 }
+
 function validateDiskTargets(mounts: readonly SandboxMount[]) {
   for (const target of persistentDisks(mounts).values()) {
     if (
@@ -96,6 +103,7 @@ function validateDiskTargets(mounts: readonly SandboxMount[]) {
     }
   }
 }
+
 function validateMounts(mounts: readonly SandboxMount[]) {
   const targets = new Set<string>();
   validateDiskTargets(mounts);
@@ -119,6 +127,7 @@ function validateMounts(mounts: readonly SandboxMount[]) {
     targets.add(target);
   }
 }
+
 function validateEndpoints(vm: SandboxVmSpec) {
   for (const { socketPath, guestPort } of vm.hostEndpoints) {
     if (
@@ -134,6 +143,7 @@ function validateEndpoints(vm: SandboxVmSpec) {
     }
   }
 }
+
 function sharedMemory(value: string | undefined) {
   if (value === undefined) return undefined;
   const m = /^(\d+)([kmg]?)i?b?$/iu.exec(value);
@@ -145,6 +155,7 @@ function sharedMemory(value: string | undefined) {
       1024 ** ["", "k", "m", "g"].indexOf((m[2] ?? "").toLowerCase()),
   );
 }
+
 function labels(plan: Launch) {
   return {
     [managed]: "v1",
@@ -154,9 +165,11 @@ function labels(plan: Launch) {
     ),
   };
 }
+
 function digest(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
+
 export async function planLaunch(
   context: LocalContext,
   spec: SandboxInstanceSpec,
@@ -193,18 +206,22 @@ export async function planLaunch(
     ),
   };
 }
+
 export type Launch = Awaited<ReturnType<typeof planLaunch>> & {
   readonly id?: string;
 };
+
 function launchDisks(plan: Launch) {
   return persistentDisks(plan.mounts.map(({ mount }) => mount));
 }
+
 export function recordPath(root: string, name: string) {
   if (!/^sb-[a-f0-9-]{36}$/u.test(name)) {
     throw new Error("Invalid Microsandbox physical name.");
   }
   return path.join(root, `${name}.json`);
 }
+
 export function record(root: string, plan: Launch) {
   const stage = createTemporaryDirectoryIn(root, "record-");
   using _cleanup = { [Symbol.dispose]: () => removePath(stage) };
@@ -212,6 +229,7 @@ export function record(root: string, plan: Launch) {
   writeTextFile(file, JSON.stringify(plan));
   renamePath(file, recordPath(root, plan.physicalName));
 }
+
 export function loadLaunch(root: string, name: string): Launch {
   const file = recordPath(root, name);
   if (getPathType(file) !== "file") {
@@ -223,6 +241,7 @@ export function loadLaunch(root: string, name: string): Launch {
   }
   return plan;
 }
+
 export function createBuilder(
   context: LocalContext,
   plan: Launch,
@@ -277,6 +296,7 @@ export function createBuilder(
   }
   return b;
 }
+
 function expectedMounts(plan: Launch) {
   const options = {
     nodev: false,
@@ -351,6 +371,7 @@ function expectedMounts(plan: Launch) {
   }
   return mounts;
 }
+
 function matchesMounts(plan: Launch, mounts: unknown) {
   const expected = expectedMounts(plan);
   return (
@@ -361,6 +382,7 @@ function matchesMounts(plan: Launch, mounts: unknown) {
     )
   );
 }
+
 function matchesEnvironment(
   plan: Launch,
   entries: readonly { key: string; value: string }[],
@@ -377,6 +399,7 @@ function matchesEnvironment(
     return value !== undefined && digest(value) === hash;
   });
 }
+
 export function verifyActive(
   plan: Launch,
   raw: string,
@@ -460,6 +483,7 @@ export function verifyActive(
   }
   verifyNetwork(active.network, vm.network, plan.ports, identity);
 }
+
 export async function inspectRunning(
   context: LocalContext,
   guest: Sandbox,

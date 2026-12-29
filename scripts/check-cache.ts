@@ -78,14 +78,18 @@ interface Inputs {
   files: Record<string, string | undefined>;
 }
 
-export async function snapshot() {
-  const files = Array.from(
+export function checkFiles() {
+  return Array.from(
     new Set(
       command("git", "ls-files", "-coz", "--exclude-standard")
         .split("\0")
         .filter(Boolean),
     ),
   ).sort();
+}
+
+export async function snapshot() {
+  const files = checkFiles();
   const groups = new Map(files.map((file) => [file, classify(file)]));
   const unknown = files.filter((file) => !groups.get(file)?.length);
   if (unknown.length)

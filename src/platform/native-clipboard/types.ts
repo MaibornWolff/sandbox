@@ -4,7 +4,9 @@ export const NATIVE_CLIPBOARD_FORMATS = [
   "text/rtf",
   "image/png",
 ] as const;
+
 export type NativeClipboardFormat = (typeof NATIVE_CLIPBOARD_FORMATS)[number];
+
 export const NATIVE_CLIPBOARD_ERROR_CODES = [
   "backend-unavailable",
   "missing-format",
@@ -14,6 +16,7 @@ export const NATIVE_CLIPBOARD_ERROR_CODES = [
   "publication-uncertain",
   "disposed",
 ] as const;
+
 export type NativeClipboardErrorCode =
   (typeof NATIVE_CLIPBOARD_ERROR_CODES)[number];
 
@@ -33,10 +36,12 @@ export class NativeClipboardError extends Error {
 export interface NativeClipboardOptions {
   readonly signal?: AbortSignal;
 }
+
 export interface NativeClipboardItem {
   readonly format: NativeClipboardFormat;
   readonly data: Uint8Array;
 }
+
 export interface NativeClipboardService extends AsyncDisposable {
   discover(
     options?: NativeClipboardOptions,

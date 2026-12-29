@@ -80,11 +80,13 @@ export function createClipboardProxyRunner(
 const dependency = createDependency<ClipboardProxyRunner>(
   "clipboard proxy runner",
 );
+
 export function provideClipboardProxyRunner(
   runner: ClipboardProxyRunner,
 ): DependencyBinding {
   return dependency.provide(runner);
 }
+
 export function getClipboardProxyRunner(): ClipboardProxyRunner {
   return dependency.get();
 }

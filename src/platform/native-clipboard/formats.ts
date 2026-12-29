@@ -17,6 +17,7 @@ const TEXT: Readonly<Record<string, readonly string[]>> = {
     "text/plain;charset=UTF-8",
   ],
 };
+
 // Lists only names that the backend getHtml call reads. Other HTML names
 // would be offered to the container but fail on paste.
 const HTML: Readonly<Record<string, readonly string[]>> = {
@@ -24,12 +25,14 @@ const HTML: Readonly<Record<string, readonly string[]>> = {
   win32: ["HTML Format"],
   linux: ["text/html"],
 };
+
 // RTF is read as raw bytes because it can contain 8-bit code page text.
 const RTF: Readonly<Record<string, string>> = {
   darwin: "public.rtf",
   win32: "Rich Text Format",
   linux: "text/rtf",
 };
+
 const IMAGE: Readonly<Record<string, readonly string[]>> = {
   darwin: ["public.png", "public.tiff", "NSTIFFPboardType"],
   win32: ["PNG", "CF_DIB", "CF_DIBV5", "CF_BITMAP", "8", "17", "2"],

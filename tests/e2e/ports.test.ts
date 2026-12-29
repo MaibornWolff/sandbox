@@ -13,9 +13,13 @@ import {
 } from "./utils/sandbox.js";
 
 let projectDir: string;
+
 let sb: SandboxInstance;
+
 let hostPort: number;
+
 let serverSession: ReturnType<SandboxInstance["run"]> | undefined;
+
 let serverResult: Awaited<ReturnType<SandboxInstance["run"]>> | undefined;
 
 async function reserveHostPort(): Promise<number> {

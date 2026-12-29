@@ -3,10 +3,13 @@ export const AUTOMATIC_RUNTIMES = [
   "podman",
   "apple-container",
 ] as const;
+
 export type AutomaticRuntimeId = (typeof AUTOMATIC_RUNTIMES)[number];
 
 export const VM_RUNTIMES = ["microsandbox"] as const;
+
 export const RUNTIME_IDS = [...AUTOMATIC_RUNTIMES, ...VM_RUNTIMES] as const;
+
 export type RuntimeId = (typeof RUNTIME_IDS)[number];
 
 const container = {
@@ -15,6 +18,7 @@ const container = {
   hostServices: "tcp",
   startupTimeoutMs: 30_000,
 } as const;
+
 const vm = {
   kind: "vm",
   networkEnforcement: "host",

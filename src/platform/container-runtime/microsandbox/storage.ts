@@ -28,19 +28,23 @@ import { preflight } from "./capacity.js";
 import { loadMicrosandbox, vmBuilder } from "./sdk.js";
 
 export const enginePath = "/var/lib/sandbox-engine";
+
 export const MiB = 1024 ** 2;
+
 export function size(bytes: number) {
   if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes % MiB) {
     throw new Error("Microsandbox sizes must be positive whole MiB.");
   }
   return bytes / MiB;
 }
+
 export function bindQuotaMiB(vm: SandboxVmSpec) {
   // Microsandbox 0.8.5 defaults omitted quotas to 4 GiB. Zero forbids growth.
   return vm.bindMountQuotaBytes === "unlimited"
     ? 0xffffffff
     : size(vm.bindMountQuotaBytes);
 }
+
 export function owner() {
   const { SANDBOX_HOST_UID: uid, SANDBOX_HOST_GID: gid } =
     getHostEnvironment().variables;
@@ -49,12 +53,14 @@ export function owner() {
     gid: uid && gid ? Number(gid) : 1000,
   };
 }
+
 function hash(value: unknown) {
   return createHash("sha256")
     .update(JSON.stringify(value))
     .digest("hex")
     .slice(0, 40);
 }
+
 export function canonicalVm(vm: SandboxVmSpec): SandboxVmSpec {
   const kinds = [...vm.engines.kinds].sort();
   const names = new Set(kinds.map((kind) => kind.split("-")[0]));
@@ -75,6 +81,7 @@ export function canonicalVm(vm: SandboxVmSpec): SandboxVmSpec {
   }
   return { ...vm, engines: { ...vm.engines, kinds } };
 }
+
 export function diskName(vm: SandboxVmSpec, mapping = owner()) {
   const { engines, guestRoot, nestedVirtualization } = canonicalVm(vm);
   if (!engines.kinds.length || !engines.persistent) return undefined;
@@ -90,14 +97,17 @@ export function diskName(vm: SandboxVmSpec, mapping = owner()) {
   }
   return `sb-engine-${hash(identity)}`;
 }
+
 function projectPrefix(project: string) {
   return `sb-p-${hash(project).slice(0, 24)}-`;
 }
+
 export function storageHandle(spec: SandboxStorageSpec): SandboxStorage {
   if (!spec.disk) return { id: `sb-data-${hash([spec.scope, spec.key])}` };
   const prefix = spec.disk.project ? projectPrefix(spec.disk.project) : "sb-g-";
   return { id: prefix + hash(spec.key).slice(0, 32) };
 }
+
 export function persistentDiskId(mount: SandboxMount) {
   if (
     mount.type === "storage" &&
@@ -105,6 +115,7 @@ export function persistentDiskId(mount: SandboxMount) {
   )
     return mount.storage.id;
 }
+
 export function persistentDisks(mounts: readonly SandboxMount[]) {
   const disks = new Map<string, string>();
   for (const mount of mounts) {
@@ -116,6 +127,7 @@ export function persistentDisks(mounts: readonly SandboxMount[]) {
   }
   return disks;
 }
+
 export function assertDisksAvailable(
   disks: ReadonlyMap<string, string>,
   mounts: readonly SandboxMount[],
@@ -130,7 +142,9 @@ export function assertDisksAvailable(
     );
   }
 }
+
 const marker = "sb.storage";
+
 async function lookup(context: LocalContext, name: string) {
   try {
     return await context.volumes.get(name);
@@ -140,6 +154,7 @@ async function lookup(context: LocalContext, name: string) {
     throw error;
   }
 }
+
 type VolumeRequest =
   | { kind: "dir"; create?: boolean }
   | { kind: "disk"; createBytes?: number; requiredBytes?: number };
@@ -160,6 +175,7 @@ function verifyVolume(info: VolumeInfo, name: string, request: VolumeRequest) {
     );
   }
 }
+
 async function volume(
   context: LocalContext,
   name: string,
@@ -187,6 +203,7 @@ async function volume(
   verifyVolume(await value.info(), name, request);
   return value;
 }
+
 export async function checkPersistentDisks(
   context: LocalContext,
   ids: Iterable<string>,
@@ -197,6 +214,7 @@ export async function checkPersistentDisks(
     }
   }
 }
+
 export async function catalog(context: LocalContext) {
   const metadata = await volume(context, "sb-runtime-v1", {
     kind: "dir",
@@ -222,6 +240,7 @@ function removeDeadLockTokens(current: string) {
     }
   }
 }
+
 function contention(error: unknown) {
   return (
     error instanceof Error &&
@@ -229,6 +248,7 @@ function contention(error: unknown) {
     (error.code === "ENOTEMPTY" || error.code === "EEXIST")
   );
 }
+
 // Rename can replace an empty lock directory, but not one with a live token.
 // Delete only the observed token so a late release cannot unlock a new owner.
 export async function lock(
@@ -272,6 +292,7 @@ export async function lock(
     },
   };
 }
+
 export async function prepareDisk(
   context: LocalContext,
   root: string,
@@ -291,6 +312,7 @@ export async function prepareDisk(
     });
   }
 }
+
 export async function checkDisk(
   context: LocalContext,
   vm: SandboxVmSpec,
@@ -307,6 +329,7 @@ export async function checkDisk(
     throw new Error(`Missing Microsandbox engine disk: ${name}`);
   }
 }
+
 async function directory(context: LocalContext, id: string): Promise<Volume> {
   if (!/^sb-data-[a-f0-9]{40}$/u.test(id)) {
     throw new Error("Invalid Microsandbox storage ID.");
@@ -317,6 +340,7 @@ async function directory(context: LocalContext, id: string): Promise<Volume> {
   }
   return dir;
 }
+
 export function storageOperations(
   load: () => Promise<{ context: LocalContext }>,
   persistDiskBytes: number,

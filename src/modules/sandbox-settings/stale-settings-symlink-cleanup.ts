@@ -9,6 +9,7 @@ import {
 import { getLogger } from "#platform/logging/index.js";
 
 const CONTAINER_HOME = "/home/sandbox";
+
 const STALE_SYMLINK_TARGET_PREFIX = "/etc/sandbox/settings/";
 
 export async function cleanStaleSettingsSymlinks(

@@ -13,6 +13,7 @@ function validPorts(ports: readonly number[] | "*") {
       ports.every((p) => Number.isInteger(p) && p >= 1 && p <= 65535))
   );
 }
+
 export function networkPolicy(
   policy: SandboxNetworkPolicy,
   ports: readonly PublishedPort[] = [],
@@ -45,6 +46,7 @@ export function networkPolicy(
     ],
   };
 }
+
 type Destination = NetworkPolicy["rules"][number]["destination"];
 
 function egressDestination(

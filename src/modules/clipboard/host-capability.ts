@@ -245,11 +245,13 @@ export function createClipboardCapabilityFactory(
 const dependency = createDependency<ClipboardCapabilityFactory>(
   "clipboard capability factory",
 );
+
 export function provideClipboardCapabilityFactory(
   factory: ClipboardCapabilityFactory,
 ): DependencyBinding {
   return dependency.provide(factory);
 }
+
 export function getClipboardCapabilityFactory(): ClipboardCapabilityFactory {
   return dependency.get();
 }

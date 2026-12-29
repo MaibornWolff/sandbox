@@ -35,8 +35,11 @@ import {
 } from "./volumes.js";
 
 const APPLE_BINARY_NAME = "container";
+
 const MINIMUM_VERSION = [1, 4, 1] as const;
+
 const APPLE_CONTAINER_MEMORY_BYTES = 2 * 1024 ** 3;
+
 const APPLE_START_HINT =
   "Start the Apple container service with container system start.";
 

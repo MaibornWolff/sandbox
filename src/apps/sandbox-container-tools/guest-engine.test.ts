@@ -5,6 +5,7 @@ import {
 } from "./__test__/index.js";
 
 const command = "microsandbox-entrypoint";
+
 const sessionVariables = {
   SANDBOX_GUEST_ROOT: "true",
   SANDBOX_CONTAINER_ENGINES: "docker-rootful,podman-rootful",

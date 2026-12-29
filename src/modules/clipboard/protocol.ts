@@ -9,15 +9,20 @@ import type {
 import { validatePng } from "./png.js";
 
 export const CLIPBOARD_READ = "clipboard-read";
+
 export const CLIPBOARD_WRITE = "clipboard-write";
+
 const CHUNK_BYTES = 64 * 1024;
+
 export const OPERATION_TIMEOUT = 10_000;
+
 const FAILURE_CODES: ReadonlySet<string> = new Set([
   ...NATIVE_CLIPBOARD_ERROR_CODES,
   "invalid-content",
   "timeout",
   "transfer-failed",
 ]);
+
 const MAX_BYTES: Readonly<Record<NativeClipboardFormat, number>> = {
   "text/plain": 4 * 1024 * 1024,
   // Rich text can embed images.

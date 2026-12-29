@@ -12,13 +12,17 @@ import type { RuntimeExecutor } from "./executor.js";
 import { createPodmanService } from "./podman/service.js";
 
 const project = "a".repeat(64);
+
 const spec = {
   key: "b".repeat(64),
   scope: "project",
   disk: { project },
 } as const;
+
 const name = `sandbox.disk.project.${spec.key}`;
+
 const globalName = `sandbox.disk.global.${spec.key}`;
+
 const projectLabel = `sandbox.disk.project=${project}`;
 
 function appleDisk(id: string, owner: string) {

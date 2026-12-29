@@ -48,13 +48,17 @@ export const nativeTargets = [
 ] as const;
 
 export type NativeTarget = (typeof nativeTargets)[number];
+
 export const versionSchema = z.string().regex(/^0\.\d+\.\d+$/);
+
 const digestSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
 const candidateSchema = z.object({
   target: z.string(),
   version: versionSchema,
   sha256: digestSchema,
 });
+
 export type NativeCandidate = z.infer<typeof candidateSchema>;
 
 export function archiveName(target: NativeTarget, version: string): string {

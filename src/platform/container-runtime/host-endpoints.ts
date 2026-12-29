@@ -12,8 +12,11 @@ import {
 import type { SandboxVmSpec } from "./sandbox-contract.js";
 
 type Routes = SandboxVmSpec["hostEndpoints"];
+
 const firstPort = 49152;
+
 const capacity = 16;
+
 const routePattern =
   /^\/tmp\/sb-vsock-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/bridge$/u;
 

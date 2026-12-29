@@ -7,6 +7,7 @@ import { shellQuote } from "#shared/text/index.js";
 import { cleanupTestDir, createTestDir } from "#test/utils.js";
 
 const testDirectories: string[] = [];
+
 const sessionId = "a82b48cf-c10b-48ed-9fc4-193b80ef2856";
 
 afterEach(() => {

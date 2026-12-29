@@ -14,9 +14,13 @@ import {
 } from "./utils/sandbox.js";
 
 const IDE_PORT = "23456";
+
 let projectDir: string;
+
 let mountedFile: string;
+
 let copiedFile: string;
+
 let sb: SandboxInstance;
 
 beforeAll(async () => {

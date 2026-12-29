@@ -20,6 +20,7 @@ To test a standalone build, run `bun run build:native` and use the executable pa
 
 During development, select checks by name, for example `bun check typecheck lint` or `bun check test`.
 Use `bun check tests` for both test suites.
+Run `bun run spacing --fix` to add missing blank lines between top-level declarations and between tests.
 The runner builds required files before tests.
 
 Run the complete local check before you submit a pull request:

@@ -46,7 +46,9 @@ import {
 } from "./protocol.js";
 
 const sessionId = "a82b48cf-c10b-48ed-9fc4-193b80ef2856";
+
 const containerName = "actual-container";
+
 const runtime = "docker";
 
 type HostCommandEscapeSession = HostBridgeSession &

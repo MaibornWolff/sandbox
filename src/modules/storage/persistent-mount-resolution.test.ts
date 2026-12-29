@@ -21,7 +21,9 @@ import {
 import { getPersistentMounts as getPersistentMountsWithoutScope } from "./persistent-mount-resolution.js";
 
 const defaultScopeRoot = createTestDir("persistent-mount-scope");
+
 let testDataHome = path.join(defaultScopeRoot, "data");
+
 let testHome = path.join(defaultScopeRoot, "home");
 fs.mkdirSync(testDataHome, { recursive: true });
 fs.mkdirSync(testHome, { recursive: true });
@@ -49,6 +51,7 @@ function getPersistentMounts(
 }
 
 const projectPath = process.cwd();
+
 const CONTAINER_HOME = "/home/sandbox";
 
 describe("owned persistence paths", () => {

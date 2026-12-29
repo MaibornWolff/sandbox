@@ -33,12 +33,20 @@ import {
 type ProcessClock = Pick<Clock, "sleep">;
 
 const DEFAULT_STOP_TIMEOUT_MILLISECONDS = 5_000;
+
 const REPEAT_SIGNAL_STOP = {
   signal: "SIGKILL",
   gracefulTimeoutMilliseconds: 1,
   forceTimeoutMilliseconds: 1,
 } as const satisfies StopOptions;
+
 const IDENTITY_POLL_MILLISECONDS = 50;
+
+function exitDetails(exit: ProcessExit): string {
+  if (exit.signal) return ` with signal ${exit.signal}`;
+  if (exit.exitCode !== undefined) return ` with code ${exit.exitCode}`;
+  return "";
+}
 
 interface ProcessLogger {
   debug(message: string): void;
@@ -224,7 +232,7 @@ class ManagedProcessHandle<TResult> implements ManagedProcess<TResult> {
     this.exit = exit;
     this.monitoring.abort();
     this.logger.debug(
-      `Managed process ${chalk.cyan(this.name)} exited${exit.signal ? ` with signal ${exit.signal}` : exit.exitCode === undefined ? "" : ` with code ${exit.exitCode}`}`,
+      `Managed process ${chalk.cyan(this.name)} exited${exitDetails(exit)}`,
     );
     this.resolveExited(exit);
     this.onExit();

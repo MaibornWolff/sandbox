@@ -19,10 +19,15 @@ import type {
 } from "./websocket-service.js";
 
 const DEFAULT_MAX_CONNECTIONS = 64;
+
 const SOCKET_TIMEOUT_MS = 5000;
+
 const MAX_PENDING_SENDS = 64;
+
 const QUEUE_LIMIT_MESSAGES = 4;
+
 const MIN_MESSAGE_WEIGHT = 256;
+
 // The ws option exists at runtime but is missing from the type definitions.
 const closeTimeoutOption = { closeTimeout: SOCKET_TIMEOUT_MS };
 

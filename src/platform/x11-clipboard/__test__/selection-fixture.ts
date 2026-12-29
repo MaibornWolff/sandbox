@@ -6,6 +6,7 @@ interface Property {
   format: number;
   data: Buffer;
 }
+
 export class SelectionFixture implements SelectionConnection {
   readonly root = 1;
   readonly atoms = new Map<string, number>();

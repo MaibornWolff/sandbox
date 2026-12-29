@@ -7,6 +7,7 @@ import type { SandboxInstance } from "./sandbox.js";
 const bridge = fileURLToPath(
   new URL("../fixtures/attached-session-pty.py", import.meta.url),
 );
+
 type FixtureProcess = Omit<SandboxInstance["fixtureProcess"], "env"> & {
   env: NodeJS.ProcessEnv;
 };
@@ -335,6 +336,7 @@ function createFixture(options: FixtureProcess, configDir: string) {
 }
 
 type Fixture = ReturnType<typeof createFixture>;
+
 type GuestIdentity = { pid: string; startTime: string; marker: string };
 
 async function liveGuest(
@@ -363,6 +365,7 @@ if test -f "$1.state"; then echo present; else echo absent; fi`,
 }
 
 type Session = ReturnType<Fixture["launch"]>;
+
 type LauncherTrace = Awaited<ReturnType<typeof traceLauncher>>;
 
 async function finishEndHook(
@@ -538,6 +541,12 @@ async function triggerShutdown(
   await gate.release();
 }
 
+function scenarioStopGate(fixture: Fixture, scenario: Scenario) {
+  if ("stopTimeout" in scenario) return fixture.createStopGate("timeout");
+  if ("repeated" in scenario) return fixture.createStopGate("stdin");
+  return undefined;
+}
+
 async function verifyScenario(
   fixture: Fixture,
   container: string,
@@ -546,12 +555,7 @@ async function verifyScenario(
 ) {
   const { label, exitCode } = scenario;
   const action = "action" in scenario ? scenario.action : undefined;
-  const stopTimeout = "stopTimeout" in scenario;
-  const gate = stopTimeout
-    ? await fixture.createStopGate("timeout")
-    : "repeated" in scenario
-      ? await fixture.createStopGate("stdin")
-      : undefined;
+  const gate = await scenarioStopGate(fixture, scenario);
   const shellRoot = "shellRoot" in scenario ? scenario.shellRoot : undefined;
   const trace = gate || shellRoot ? await fixture.traceLauncher() : undefined;
   const session = fixture.launch(label, {
@@ -632,6 +636,14 @@ async function verifyScenario(
   }
 }
 
+const sessionCases = {
+  standard: scenarios,
+  "shell-root": [shellRootScenario],
+  "shell-root-no-wrapper": [unwrappedShellRootScenario],
+  "repeated-hangup": [repeatedHangupScenario],
+  "timed-out-stop": [timedOutStopScenario],
+} satisfies Record<AttachedSessionScenario, readonly Scenario[]>;
+
 export async function verifyAttachedSessions(
   sb: SandboxInstance,
   projectSlug: string,
@@ -657,17 +669,7 @@ export async function verifyAttachedSessions(
       /^[a-f0-9]+$/,
     );
     const identity = await liveGuest(fixture, ids, pid, id);
-    const cases =
-      scenario === "shell-root"
-        ? [shellRootScenario]
-        : scenario === "shell-root-no-wrapper"
-          ? [unwrappedShellRootScenario]
-          : scenario === "repeated-hangup"
-            ? [repeatedHangupScenario]
-            : scenario === "timed-out-stop"
-              ? [timedOutStopScenario]
-              : scenarios;
-    for (const testCase of cases) {
+    for (const testCase of sessionCases[scenario]) {
       await verifyScenario(fixture, ids, identity, testCase);
       expect(sibling.status, "Sibling CLI exited early").toBeUndefined();
     }

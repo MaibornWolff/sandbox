@@ -9,6 +9,7 @@ import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
 const MISE_CONFIG = '[tools]\nyq = "latest"\n';
 
 let projectDir: string;
+
 let sb: SandboxInstance;
 
 beforeAll(async () => {

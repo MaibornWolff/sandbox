@@ -14,6 +14,7 @@ import type {
 import { logFile } from "./launch.js";
 
 type Options = Parameters<Parameters<Sandbox["execWith"]>[1]>[0];
+
 function command(spec: SandboxExecSpec) {
   const [cmd, ...args] = spec.command;
   if (!cmd) {
@@ -33,6 +34,7 @@ function command(spec: SandboxExecSpec) {
     },
   };
 }
+
 export async function execute(
   vm: Sandbox,
   spec: SandboxExecSpec,
@@ -51,6 +53,7 @@ export async function execute(
     stderr: result.stderr(),
   };
 }
+
 export async function consume(
   handle: ExecHandle,
   stdout: NodeJS.WritableStream,
@@ -66,6 +69,7 @@ export async function consume(
   }
   return { exitCode: (await handle.wait()).code };
 }
+
 async function closeInput(input: AsyncDisposable) {
   try {
     await input[Symbol.asyncDispose]();
@@ -79,6 +83,7 @@ async function closeInput(input: AsyncDisposable) {
     }
   }
 }
+
 export async function open(
   vm: Sandbox,
   spec: SandboxExecSpec,
@@ -126,6 +131,7 @@ export async function open(
     },
   };
 }
+
 export function linuxSignal(signal: NodeJS.Signals) {
   const signals: Partial<Record<NodeJS.Signals, number>> = {
     SIGHUP: 1,
@@ -148,6 +154,7 @@ export function linuxSignal(signal: NodeJS.Signals) {
   }
   return number;
 }
+
 export function routeSignals(
   session: TerminalSessionOptions,
   send: (signal: NodeJS.Signals) => Promise<void>,
@@ -178,6 +185,7 @@ export function routeSignals(
     },
   };
 }
+
 export async function attach(
   vm: Sandbox,
   spec: SandboxExecSpec,
@@ -262,6 +270,7 @@ export async function attach(
     await pending;
   }
 }
+
 export function logCommand(
   tail: number | undefined,
   follow: boolean,
@@ -281,6 +290,7 @@ export function logCommand(
     user: "root",
   };
 }
+
 export function follow(
   guest: Promise<Sandbox>,
   request: SandboxLogFollowRequest,

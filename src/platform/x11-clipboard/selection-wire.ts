@@ -5,10 +5,15 @@ export type SelectionConnection = Pick<
   XConnection,
   "root" | "allocate" | "send" | "reply" | "subscribe"
 >;
+
 export const MAX_BYTES = 32 * 1024 * 1024;
+
 const CHUNK_BYTES = 64 * 1024;
+
 export const PROPERTY_EVENTS = 1 << 22;
+
 export const STRUCTURE_EVENTS = 1 << 17;
+
 const ATOM_NAMES = [
   "CLIPBOARD",
   "TARGETS",
@@ -23,7 +28,9 @@ const ATOM_NAMES = [
   "INCR",
   "SANDBOX_CLIPBOARD",
 ] as const;
+
 export type AtomName = (typeof ATOM_NAMES)[number];
+
 export type Atoms = Record<AtomName, number>;
 
 export async function intern(connection: SelectionConnection): Promise<Atoms> {

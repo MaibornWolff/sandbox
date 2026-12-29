@@ -15,10 +15,15 @@ import {
 } from "./utils/sandbox.js";
 
 const vm = getE2eRuntime() === "microsandbox";
+
 const CANARY = "s3cr3t-exfil-canary";
+
 let projectDir: string;
+
 let sb: SandboxInstance;
+
 let service: Awaited<ReturnType<typeof createHostService>>;
+
 let hostAddress: string;
 
 function proxyRequest(url: string, ...args: string[]) {

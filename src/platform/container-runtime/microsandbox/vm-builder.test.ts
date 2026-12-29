@@ -19,7 +19,9 @@ import { createMicrosandboxImages } from "./images.js";
 import { withBuilderVm } from "./vm-builder.js";
 
 const digest = `sha256:${"a".repeat(64)}`;
+
 const manifestDigest = `sha256:${"b".repeat(64)}`;
+
 const secret = "private-test-material";
 
 type Failure =
@@ -34,6 +36,7 @@ type Failure =
   | "changed"
   | "symlink"
   | "build";
+
 async function scenario(failure?: Failure, auto = false, silent = false) {
   using cleanup = new DisposableStack();
   const root = createTestDir("msb-builder");
@@ -334,12 +337,16 @@ async function scenario(failure?: Failure, auto = false, silent = false) {
     expect(stderr).not.toContain("build output");
   }
 }
+
 test("silent VM builds do not forward either output stream", () =>
   scenario(undefined, false, true));
+
 test("explicit VM builds stream stdout and stderr separately except for secret stages", () =>
   scenario());
+
 test("automatic selection uses the same VM transfer when no host engine is installed", () =>
   scenario(undefined, true));
+
 test.each([
   "boot",
   "cancel",

@@ -10,6 +10,7 @@ const compilerOptions = {
   module: "ESNext",
   moduleResolution: "Bundler",
 };
+
 const defaultConfig = {
   compilerOptions,
   include: ["src/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"],

@@ -289,27 +289,37 @@ export function validateHostCommandRule(
 function matchesArgument(
   matcher: CompiledArgumentMatcher,
   argumentIndex: number,
-  argv: readonly string[],
-  cache: Map<CompiledArgumentMatcher, Map<number, boolean>>,
+  context: EvaluationContext,
 ): boolean {
-  const matcherCache = cache.get(matcher) ?? new Map<number, boolean>();
-  cache.set(matcher, matcherCache);
+  const { argumentCache } = context;
+  const matcherCache = argumentCache.get(matcher) ?? new Map<number, boolean>();
+  argumentCache.set(matcher, matcherCache);
   const known = matcherCache.get(argumentIndex);
   if (known !== undefined) return known;
-  const argument = argv[argumentIndex];
-  const result =
-    argument !== undefined &&
-    (matcher.kind === "any"
-      ? true
-      : matcher.kind === "literal"
-        ? matcher.value === argument
-        : matcher.kind === "regex"
-          ? matcher.expression.test(argument)
-          : matcher.alternatives.some((alternative) =>
-              matchesArgument(alternative, argumentIndex, argv, cache),
-            ));
+  const result = evaluateArgument(matcher, argumentIndex, context);
   matcherCache.set(argumentIndex, result);
   return result;
+}
+
+function evaluateArgument(
+  matcher: CompiledArgumentMatcher,
+  argumentIndex: number,
+  context: EvaluationContext,
+): boolean {
+  const argument = context.argv[argumentIndex];
+  if (argument === undefined) return false;
+  switch (matcher.kind) {
+    case "any":
+      return true;
+    case "literal":
+      return matcher.value === argument;
+    case "regex":
+      return matcher.expression.test(argument);
+    case "alternatives":
+      return matcher.alternatives.some((alternative) =>
+        matchesArgument(alternative, argumentIndex, context),
+      );
+  }
 }
 
 interface EvaluationContext {
@@ -332,12 +342,7 @@ function matchRepetition(
     }
     if (
       count === segment.max ||
-      !matchesArgument(
-        segment.matcher,
-        nextArgumentIndex,
-        context.argv,
-        context.argumentCache,
-      )
+      !matchesArgument(segment.matcher, nextArgumentIndex, context)
     ) {
       return false;
     }
@@ -365,27 +370,17 @@ export function evaluateCommandPattern(
     argumentCache: new Map(),
   };
   const match = (segmentIndex: number, argumentIndex: number): boolean => {
+    const segment = pattern.segments[segmentIndex];
+    if (segment === undefined) return argumentIndex === argv.length;
+
     const key = `${segmentIndex}:${argumentIndex}`;
     const known = context.states.get(key);
     if (known !== undefined) return known;
-    const segment = pattern.segments[segmentIndex];
     const result =
-      segment === undefined
-        ? argumentIndex === argv.length
-        : segment.kind === "repeat"
-          ? matchRepetition(
-              segment,
-              segmentIndex,
-              argumentIndex,
-              context,
-              match,
-            )
-          : matchesArgument(
-              segment,
-              argumentIndex,
-              argv,
-              context.argumentCache,
-            ) && match(segmentIndex + 1, argumentIndex + 1);
+      segment.kind === "repeat"
+        ? matchRepetition(segment, segmentIndex, argumentIndex, context, match)
+        : matchesArgument(segment, argumentIndex, context) &&
+          match(segmentIndex + 1, argumentIndex + 1);
     context.states.set(key, result);
     return result;
   };

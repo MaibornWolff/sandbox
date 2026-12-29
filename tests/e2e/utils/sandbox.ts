@@ -48,6 +48,7 @@ interface SandboxCommandInteraction {
 }
 
 const DEFAULT_TIMEOUT = 20;
+
 const NODE_CAPTURE_SCRIPT = `
 const { spawn } = require("node:child_process");
 const { closeSync, openSync, writeSync } = require("node:fs");
@@ -227,6 +228,7 @@ function resolveTimeoutBin(): string {
 }
 
 const nodeBin = resolveNodeBin();
+
 const timeoutBin = resolveTimeoutBin();
 
 function resolveTerminalBin(): string {

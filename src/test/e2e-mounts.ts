@@ -1,6 +1,7 @@
 import type { SandboxResult } from "./e2e-sandbox-helpers.js";
 
 const runtimeTargets = new Set(["/run/.containerenv"]);
+
 const readOnlyRuntimeTargets = new Set([
   "/opt/sandbox-cli",
   "/.cz-init",
@@ -9,6 +10,7 @@ const readOnlyRuntimeTargets = new Set([
   "/run/podman-init",
   "/usr/sbin/docker-init",
 ]);
+
 const systemFilesystems = new Set([
   "cgroup",
   "cgroup2",

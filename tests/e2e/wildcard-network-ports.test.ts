@@ -14,10 +14,15 @@ import {
 } from "./utils/sandbox.js";
 
 const vm = getE2eRuntime() === "microsandbox";
+
 let projectDir: string;
+
 let sb: SandboxInstance;
+
 let hostServer: Server;
+
 let hostPort: number;
+
 let hostName: string;
 
 beforeAll(async () => {

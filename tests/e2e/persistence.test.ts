@@ -26,6 +26,7 @@ import { getE2eRuntime } from "./utils/runtime.js";
 import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
 
 let projectDir: string;
+
 let sb: SandboxInstance;
 
 beforeAll(async () => {

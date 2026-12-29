@@ -52,6 +52,7 @@ export function buildSessionStopCommand(
 }
 
 const SESSION_CONTROL_MARKERS_DIRECTORY = `${CONTAINER_SESSIONS_DIRECTORY}/.controls`;
+
 const SESSION_TITLE_READ_LIMIT = 512;
 
 const detectActiveSession = [

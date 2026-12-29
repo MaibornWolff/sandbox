@@ -14,6 +14,7 @@ export interface ImageBuildSecret {
 }
 
 export type ImageBuildCachePolicy = "use" | "bypass";
+
 export type ImageOutputPolicy = "interactive" | "silent";
 
 export interface ImageBuildSpec {

@@ -5,6 +5,7 @@ import type { RuntimeHostInfo } from "../types.js";
 
 const INSTALL_HINT =
   "Install Podman: https://podman.io/getting-started/installation";
+
 const START_HINT =
   "Start Podman with podman machine start. On first use, run podman machine init first.";
 

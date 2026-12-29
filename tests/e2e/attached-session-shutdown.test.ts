@@ -95,6 +95,7 @@ printf '%s\n' "$id" >> "end-$id"
 }
 
 const skipWithoutPodman = getE2eRuntime() !== "podman";
+
 const skipWithoutMacPodman = skipWithoutPodman || process.platform !== "darwin";
 
 test.skipIf(skipWithoutPodman)(

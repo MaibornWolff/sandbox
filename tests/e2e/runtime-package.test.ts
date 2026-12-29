@@ -11,7 +11,9 @@ import {
 import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
 
 let projectDir: string;
+
 let installation: string;
+
 let sb: SandboxInstance;
 
 beforeAll(async () => {

@@ -83,6 +83,7 @@
     "test:coverage": "bun test --coverage --only-failures src/",
     "typecheck": "node node_modules/typescript-native/bin/tsc --build",
     "deprecations": "bun scripts/check-deprecations.ts",
+    "spacing": "bun scripts/check-spacing.ts",
     "architecture": "bun scripts/architecture/check-architecture.ts",
     "lint": "biome check --write .",
     "lint:staged": "biome check --write --staged --no-errors-on-unmatched",

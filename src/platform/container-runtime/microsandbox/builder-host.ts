@@ -19,8 +19,11 @@ const builderImages = {
   arm64:
     "docker.io/library/docker:28.5.2-dind@sha256:145184796e8717376e73eaf29e16ede8ede2fd75e947a3fae7c05298e5e20d28",
 };
+
 const owner = "sb.builder.v1";
+
 export const data = "/var/lib/docker";
+
 export const secrets = "/run/build-secrets";
 
 export interface BuilderGuest {
@@ -35,6 +38,7 @@ export interface BuilderGuest {
   >;
   destroy(): Promise<void>;
 }
+
 export interface BuilderHost {
   root: string;
   check(bytes: number, stage: "export" | "copy"): void;

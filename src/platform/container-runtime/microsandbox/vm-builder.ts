@@ -35,6 +35,7 @@ import { reportProgress } from "./progress.js";
 import { lock } from "./storage.js";
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
+
 async function removeOwned(
   host: BuilderHost,
   name: string,
@@ -48,6 +49,7 @@ async function removeOwned(
   }
   await guest.destroy();
 }
+
 async function recover(host: BuilderHost) {
   for (const name of listDirectory(host.root)) {
     if (!name.startsWith("sb-build-") || !uuid.test(name.slice(9))) continue;

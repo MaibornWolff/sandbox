@@ -37,6 +37,7 @@ import { nextReleaseVersion, prepareChangelog } from "./release-state.js";
 
 const USAGE =
   "Usage: bun release prepare | pack | validate | verify | restore | publish | finalize";
+
 const packageSchema = z.looseObject({
   name: z.literal("@maibornwolff/sandbox"),
   version: z.string(),

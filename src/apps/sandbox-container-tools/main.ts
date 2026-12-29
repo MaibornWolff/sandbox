@@ -13,7 +13,9 @@ import { runProductionContainerToolsApplication } from "./production-application
 declare const SANDBOX_CONTAINER_TOOLS_VERSION: string;
 
 const args = getProcessArguments().slice(2);
+
 const streams = readProcessTerminalStreams();
+
 const exitCode =
   (await runPrivateHookCommand(args, streams.stdout)) ??
   (await runProductionContainerToolsApplication(

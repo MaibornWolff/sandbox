@@ -70,6 +70,7 @@ async function all(context: LocalContext) {
   } while (cursor);
   return guests;
 }
+
 async function owned(context: LocalContext, root: string, guest: Sandbox) {
   const plan = loadLaunch(root, guest.name);
   const config = await guest.config();
@@ -84,6 +85,7 @@ async function owned(context: LocalContext, root: string, guest: Sandbox) {
   }
   return { guest, plan, context, root };
 }
+
 async function lookup(id: string) {
   const { context, sdk } = await loadMicrosandbox();
   const guest = (await all(context)).find((g) => g.id === id);
@@ -95,6 +97,7 @@ async function lookup(id: string) {
     throw error;
   }
 }
+
 async function storageInUse(context: LocalContext, root: string, id: string) {
   for (const guest of await all(context)) {
     const { plan } = await owned(context, root, guest);
@@ -108,6 +111,7 @@ async function storageInUse(context: LocalContext, root: string, id: string) {
   }
   return false;
 }
+
 async function running(id: string) {
   const item = await lookup(id);
   if (!item || (await item.guest.status()) !== "running") {
@@ -115,6 +119,7 @@ async function running(id: string) {
   }
   return item.guest;
 }
+
 async function destroy(guest: Sandbox, root: string, force: boolean) {
   const { sdk } = await loadMicrosandbox();
   try {
@@ -126,12 +131,14 @@ async function destroy(guest: Sandbox, root: string, force: boolean) {
   }
   discardLaunch(root, guest.name);
 }
+
 function discardLaunch(root: string, name: string) {
   const file = recordPath(root, name);
   if (getPathType(file) !== "file") return;
   cleanupHostEndpoints(loadLaunch(root, name).vm.hostEndpoints);
   removePath(file);
 }
+
 async function remove(id: string, force: boolean) {
   const item = await lookup(id);
   if (!item) return;
@@ -155,6 +162,7 @@ async function signalInit(id: string) {
     );
   }
 }
+
 async function stopAndRemove(id: string) {
   const item = await lookup(id);
   if (!item) return;
@@ -184,6 +192,7 @@ async function stopAndRemove(id: string) {
     await destroy(guest, root, false);
   }
 }
+
 async function reconcile(
   context: LocalContext,
   root: string,
@@ -219,6 +228,7 @@ async function reconcile(
     }
   }
 }
+
 async function boot(
   spec: SandboxInstanceSpec,
   exec: RuntimeExecutor,
@@ -273,6 +283,7 @@ async function boot(
     throw error;
   }
 }
+
 async function signal(id: string, sig: NodeJS.Signals) {
   const guest = await running(id);
   if (sig === "SIGKILL") {
@@ -299,6 +310,7 @@ async function signal(id: string, sig: NodeJS.Signals) {
     );
   }
 }
+
 function instances(exec: RuntimeExecutor): SandboxInstanceOperations {
   const inspect = async (guest: Sandbox, plan: Launch, root: string) => {
     const { context, msbPath } = await loadMicrosandbox();
@@ -451,6 +463,7 @@ function instances(exec: RuntimeExecutor): SandboxInstanceOperations {
     followLogs: (id, request) => follow(running(id), request),
   };
 }
+
 export function createMicrosandboxRuntime(
   exec: RuntimeExecutor,
   options: MicrosandboxOptions,

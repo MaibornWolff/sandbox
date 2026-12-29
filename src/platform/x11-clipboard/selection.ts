@@ -21,7 +21,9 @@ import {
 } from "./selection-wire.js";
 
 const FORMATS = ["text/plain", "text/html", "text/rtf", "image/png"] as const;
+
 type X11ClipboardFormat = (typeof FORMATS)[number];
+
 export interface X11ClipboardOptions {
   discover(signal: AbortSignal): Promise<readonly X11ClipboardFormat[]>;
   read(
@@ -42,6 +44,7 @@ const FORMAT_TARGETS = {
   "text/rtf": ["text/rtf", "application/rtf"],
   "image/png": ["image/png"],
 } as const satisfies Record<X11ClipboardFormat, readonly AtomName[]>;
+
 /**
  * Local copies publish one format, in this order of preference. The host
  * clipboard holds one format per write, so rich text is published only when
@@ -53,7 +56,9 @@ const PUBLISH_FORMATS: readonly X11ClipboardFormat[] = [
   "text/html",
   "text/rtf",
 ];
+
 const MAX_ACTIVE_REQUESTS = 4;
+
 const TRANSFER_CODES = new Set([
   "timeout",
   "format-changed",

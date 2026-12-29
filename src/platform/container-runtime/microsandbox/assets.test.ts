@@ -27,6 +27,7 @@ function fixture() {
 }
 
 const provider = "@superradcompany/microsandbox-linux-x64-gnu";
+
 const metadata = JSON.stringify({ name: provider, version: "0.8.5" });
 
 test("resolves the hoisted npm dependency without searching project or ancestor packages", async () => {

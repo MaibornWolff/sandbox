@@ -12,7 +12,9 @@ import {
 } from "./utils/sandbox.js";
 
 const vm = getE2eRuntime() === "microsandbox";
+
 let projectDir: string;
+
 let sb: SandboxInstance;
 
 function hostname(output: string): string {

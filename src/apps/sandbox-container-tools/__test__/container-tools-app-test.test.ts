@@ -7,6 +7,7 @@ import {
 } from "./container-tools-app-test.js";
 
 const proxyEndpoint = { host: "127.0.0.1", port: 8888 } as const;
+
 const dnsEndpoint = { host: "127.0.0.1", port: 53 } as const;
 
 async function startReadyEntrypoint(

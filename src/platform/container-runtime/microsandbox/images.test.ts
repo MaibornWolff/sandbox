@@ -20,8 +20,11 @@ import { createMicrosandboxImages } from "./images.js";
 import { selectBuilder } from "./local-builder.js";
 
 const defaults = DEFAULT_CONTAINER_RUNTIME_OPTIONS.microsandbox;
+
 const id = `sha256:${"a".repeat(64)}`;
+
 const manifest = `sha256:${"b".repeat(64)}`;
+
 function layer(tag: string): SandboxImageBuildRequest {
   return {
     contextDirectory: "/context",
@@ -34,6 +37,7 @@ function layer(tag: string): SandboxImageBuildRequest {
     secrets: [],
   };
 }
+
 const layers = [layer("base"), layer("user"), layer("final")];
 
 function fixture(
@@ -319,6 +323,7 @@ test("a matching final image beats a cached parent and a stale label", async () 
     expect(result.builder).toBe("docker");
     expect(f.commands.filter((c) => c.includes(" build "))).toEqual([]);
   }));
+
 test("auto prefers matching parents, reuses them, and keeps forced descendants on the same builder", async () =>
   runFixture(async () => {
     const f = fixture("auto");

@@ -235,11 +235,13 @@ export function createHostBridgeService(
 }
 
 const dependency = createDependency<HostBridgeService>("Host bridge service");
+
 export function provideHostBridgeService(
   service: HostBridgeService,
 ): DependencyBinding {
   return dependency.provide(service);
 }
+
 export function getHostBridgeService(): HostBridgeService {
   return dependency.get();
 }

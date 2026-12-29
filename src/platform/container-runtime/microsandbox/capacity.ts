@@ -10,6 +10,7 @@ import {
 import type { SandboxVmSpec } from "../sandbox-contract.js";
 
 const GiB = 1024 ** 3;
+
 // Sparse disks need filesystem metadata at startup. Guest writes allocate data later.
 export const diskSetupBytes = 64 * 1024 ** 2;
 
@@ -64,6 +65,7 @@ export function checkCapacity(
     requireSpace(budget, operation);
   }
 }
+
 export function allocation(directory: string, growth: number) {
   if (getPathType(directory) !== "directory") {
     throw new Error(`Invalid Microsandbox store: ${directory}`);
@@ -75,6 +77,7 @@ export function allocation(directory: string, growth: number) {
     available: availableBytes(directory),
   };
 }
+
 export async function preflight(
   root: string,
   vm: SandboxVmSpec,

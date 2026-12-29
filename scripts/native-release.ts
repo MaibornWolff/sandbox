@@ -36,8 +36,11 @@ import {
 } from "./release-command.js";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+
 const hostBundle = "dist/apps/sandbox/main.js";
+
 const clipboardPath = "native/clipboard.node";
+
 const packageSchema = z.object({
   name: z.literal("@maibornwolff/sandbox"),
   version: versionSchema,

@@ -13,7 +13,9 @@ import {
 import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
 
 let project: string;
+
 let clipboard: string;
+
 let sandbox: SandboxInstance;
 
 beforeAll(async () => {

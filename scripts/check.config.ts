@@ -39,6 +39,7 @@ const groups = {
 };
 
 export type Group = keyof typeof groups;
+
 const patterns = Object.entries(groups).map(([name, globs]) => ({
   name: name as Group,
   patterns: globs.map((pattern) => new Bun.Glob(pattern)),
@@ -54,13 +55,16 @@ export function classify(file: string) {
 }
 
 const types = ["source", "sourceTests", "scripts", "tests"] as const;
+
 const build = ["source", "scripts", "runtime"] as const;
+
 export const checks = {
   typecheck: types,
   lint: Object.keys(groups) as Group[],
   build,
   architecture: [...types, "runtime"],
   deprecations: types,
+  spacing: types,
   test: [...build, "sourceTests", "tests"],
   "test:scripts": build,
   knip: [...build, "knip", "tests", "sourceTests"],
@@ -68,11 +72,12 @@ export const checks = {
 } as const satisfies Record<string, readonly Group[]>;
 
 export type Step = keyof typeof checks;
+
 export const stages: Step[][] = [
   ["typecheck"],
   ["lint"],
   ["build"],
-  ["test", "test:scripts", "architecture", "deprecations"],
+  ["test", "test:scripts", "architecture", "deprecations", "spacing"],
   ["knip", "cpd"],
 ];
 

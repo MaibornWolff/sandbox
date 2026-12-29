@@ -3,8 +3,11 @@ import { setupContainerNetworkSystemTest } from "./__test__/index.js";
 import { getSquidDomainAclPath } from "./network-bootstrap.js";
 
 const DNS_CONFIG = "dns config\n";
+
 const SQUID_CONFIG = "squid config\n";
+
 const DNS_ENDPOINT = { host: "127.0.0.1", port: 53 } as const;
+
 const SQUID_ENDPOINT = { host: "127.0.0.1", port: 8888 } as const;
 
 async function waitForSleep(

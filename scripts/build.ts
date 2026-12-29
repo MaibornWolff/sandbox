@@ -7,11 +7,14 @@ import { buildPublicCliBundle } from "./public-cli-bundle.js";
 import { prepareRuntimePackage } from "./runtime-package.js";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+
 const distDirectory = path.resolve(
   repoRoot,
   process.env.SANDBOX_BUILD_DIR ?? "dist",
 );
+
 const hostEntryPoint = path.join(distDirectory, "apps", "sandbox", "main.js");
+
 const containerToolsDirectory = path.join(
   distDirectory,
   "apps",
@@ -72,6 +75,7 @@ async function compileHostApplication(): Promise<void> {
 await rm(distDirectory, { recursive: true, force: true });
 await compileHostApplication();
 const core = path.join(distDirectory, "microsandbox/core");
+
 const bundle = await Bun.build({
   entrypoints: [
     path.join(

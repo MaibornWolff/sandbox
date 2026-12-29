@@ -9,6 +9,7 @@ import { getSettingsDir as getSettingsDirWithoutScope } from "./settings-paths.j
 import { cleanStaleSettingsSymlinks as cleanStaleSettingsSymlinksWithoutScope } from "./stale-settings-symlink-cleanup.js";
 
 let scopedConfigDirectory: string | undefined;
+
 let scopedHomeDirectory: string | undefined;
 
 function inSettingsScope<T>(callback: () => T): T {

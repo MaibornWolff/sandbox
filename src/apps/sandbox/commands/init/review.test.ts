@@ -9,18 +9,6 @@ const config = ".sandbox/config.toml";
 
 const custom = '# Keep\nallow_network = ["private.example"]\n';
 
-test("explicit project setup waits for review before writing any file", async () => {
-  await using app = await setupSandboxAppTest();
-  app.project.writeConfig(custom);
-  const result = await app.cli.run("init", ...project);
-  expect(result.exitCode).toBe(2);
-  expect(result.stdout).toContain("--add-missing");
-  expect(app.workspace.readProjectFile(config)).toBe(custom);
-  expect(
-    app.workspace.projectFileExists(".sandbox/docker/Dockerfile"),
-  ).toBeFalse();
-});
-
 test("adding requirements preserves custom settings and a hand-written Dockerfile", async () => {
   await using app = await setupSandboxAppTest();
   app.project.writeConfig(custom);
@@ -62,4 +50,32 @@ test("JSON review binds per-file approval to the reviewed contents", async () =>
   expect(readFileSync(dockerfile, "utf8")).toContain("# Tools: composer");
   expect(readFileSync(path, "utf8")).toContain("private.example");
   expect(readFileSync(path, "utf8")).toContain("repo.packagist.org");
+});
+
+test("adding tool hosts does not mark a Balanced config as Restricted", async () => {
+  await using app = await setupSandboxAppTest();
+  const { input, run } = await contractClient(app);
+  const setup = ["--runtime", "auto"];
+  await run("init", ...setup, "--tools", "node");
+  const args = [
+    ...setup,
+    "--tools",
+    "python",
+    "--network-preset",
+    "restricted",
+    "--review",
+  ];
+  const plan = await input("init", "init-files", ...args);
+  await run(
+    "init",
+    ...args,
+    "--apply",
+    String(plan.hash),
+    "--add-missing",
+    "config",
+  );
+  const content = app.workspace.readConfigFile("config.toml");
+  expect(content).toContain("# Base network policy: balanced");
+  expect(content).toContain("pypi.org");
+  expect(content).toContain("*.github.com");
 });

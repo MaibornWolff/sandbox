@@ -16,12 +16,11 @@ test("a target changed after planning is preserved without losing earlier file o
     }));
     const changed = path.join(root, "dockerfile");
     writeFileSync(changed, "new");
-    expect(() => applyPlan(plan, "dockerfile", true, { toolIds: [] })).toThrow(
-      "Failed to write",
-    );
-    expect(
-      applyPlan(plan, "config,dockerfile", true, { toolIds: [] }),
-    ).toMatchObject([{ action: "created" }, { action: "failed" }]);
+    expect(() => applyPlan(plan, "dockerfile")).toThrow("Failed to write");
+    expect(applyPlan(plan, "config,dockerfile")).toMatchObject([
+      { action: "created" },
+      { action: "failed" },
+    ]);
     expect(readFileSync(changed, "utf8")).toBe("new");
   } finally {
     cleanupTestDir(root);

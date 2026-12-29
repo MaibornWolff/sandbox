@@ -1,8 +1,21 @@
 # Network access
 
 Sandbox restricts outbound traffic to allowed domains.
-The generated user configuration allows many AI services, code hosts, and package registries.
-Review that list and remove services you do not need.
+
+## Network presets
+
+Choose a network preset during `sandbox init` to generate the user `allow_network` list:
+
+- **Restricted** allows hosts for your selected tools and their dependencies.
+- **Balanced** also allows common development services such as GitHub, GitLab and Docker registries.
+
+Sandbox defaults to your saved preset or Balanced if none is saved.
+To choose explicitly, run `sandbox init --network-preset restricted` or `sandbox init --network-preset balanced`.
+Project setup has no preset and adds only hosts for project tools and their dependencies.
+
+Review `allow_network` in each [configuration file](CONFIGURATION.md#paths).
+Selecting Pi adds `pi.dev`, not your model provider's hosts.
+For Pi or a custom OpenCode provider, add any missing API and sign-in hosts to your user configuration.
 
 ## Allow a service
 

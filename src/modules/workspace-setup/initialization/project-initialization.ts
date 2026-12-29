@@ -10,7 +10,10 @@ import {
   writeStandardOutput,
 } from "#platform/terminal/index.js";
 import { processFileUpdates } from "../files/file-updating.js";
-import { getProjectFileDefinitions } from "../files/generated-file-definition.js";
+import {
+  detectExistingTools,
+  getProjectFileDefinitions,
+} from "../files/generated-file-definition.js";
 import { reviewInit } from "../init-review.js";
 import { detectProjectCapabilities } from "../tools/detection.js";
 import type { ToolDefinition } from "../tools/tool-definition.js";
@@ -140,7 +143,8 @@ export async function initializeProject(
     });
     if (!customizeImage) {
       writeStandardOutput();
-      await processFileUpdates(configDefinitions, { toolIds: [] }, "project");
+      const { toolIds } = detectExistingTools(definitions);
+      await processFileUpdates(configDefinitions, { toolIds }, "project");
       writeStandardOutput();
       displayProjectNextSteps();
       return;
@@ -154,7 +158,8 @@ export async function initializeProject(
 
   writeStandardOutput();
   if (nonInteractive) {
-    if (!applyProjectSetup(definitions, selectedToolIds, decisions)) return;
+    const targets = getProjectFileDefinitions(projectRoot);
+    if (!applyProjectSetup(targets, selectedToolIds, decisions)) return;
   } else {
     await processFileUpdates(
       definitions,
@@ -167,8 +172,8 @@ export async function initializeProject(
   const copies = await planProjectContext(
     selectedToolIds,
     projectRoot,
-    currentDirectory,
+    nonInteractive ? projectRoot : currentDirectory,
   );
-  copyBuildContextFiles(copies, "create-only");
+  copyBuildContextFiles(copies);
   if (!nonInteractive) displayProjectNextSteps();
 }

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Run `sandbox init --network-preset restricted` to generate a user allowlist for just your selected tools and their dependencies.
+  The default [Balanced preset](docs/NETWORK-FIREWALL.md#network-presets) also allows common development services.
+- New user configurations mount [shared skills](docs/MOUNTS.md#share-agent-skills) read-only and include settings, persistence and host credentials only for selected agents.
+  Run `sandbox config update` to review the changes before adopting them.
+- Rerun `sandbox init` to [add missing tool requirements](docs/CONFIGURATION.md#rerun-setup) without replacing your settings.
+  `sandbox init --project --tools` exits with code 2 if existing files differ. Use `--json --review` to preview, `--add-missing` to supplement the config or `--overwrite` to regenerate files.
 - Use [JSON commands](docs/JSON.md) to inspect Sandbox and supply decisions without a terminal.
   Run `sandbox version --json` for capabilities and add `--json-schema` to a supported command for its response schema.
   `status --json` keeps its v1 format.

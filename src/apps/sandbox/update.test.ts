@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { setupSandboxAppTest } from "./__test__/sandbox-app-test.js";
+import {
+  confirmInitialAgents,
+  confirmNetworkPreset,
+  openDiffActions,
+  reviewCapabilities,
+} from "./__test__/setup-wizard.js";
 
 const packageName = "@maibornwolff/sandbox";
 
@@ -43,6 +49,8 @@ describe("sandbox update", () => {
 
   test("updates an accepted release, migrates changed templates, and prints guidance", async () => {
     await using app = await setupSandboxAppTest();
+    app.global.writeConfig('allow_network = ["keep.example"]\n');
+    app.global.writeDockerfile("# Tools: node\nFROM old\n");
     app.updates.givenPackageVersion(packageName, "2.0.0");
 
     const execution = app.cli.run("--verbose", "update");
@@ -124,33 +132,71 @@ describe("sandbox update", () => {
     );
   });
 
-  test("recognizes unchanged templates with a configured runtime", async () => {
+  test("launches config update when the user policy comment is removed", async () => {
     await using app = await setupSandboxAppTest();
-    const initialization = app.cli.run("init", "--runtime", "podman");
-    await app.tui.waitForText("Select AI agents first");
-    await app.tui.user.enter();
-    await app.tui.waitForText("Configure capabilities");
-    await app.tui.user.type("G");
-    await app.tui.user.enter();
-    await app.tui.waitForText("Review capabilities");
-    await app.tui.user.enter();
-    expect((await initialization).exitCode).toBe(0);
+    const init = app.cli.run("init", "--runtime", "auto");
+    await confirmInitialAgents(app);
+    await reviewCapabilities(app);
+    await confirmNetworkPreset(app);
+    expect((await init).exitCode).toBe(0);
+
+    const config = app.workspace.readConfigFile("config.toml");
+    const policyComment = "# Base network policy: balanced\n";
+    expect(config).toContain(policyComment);
+    app.global.writeConfig(config.replace(policyComment, ""));
     app.updates.givenPackageVersion(packageName, "2.0.0");
 
-    const execution = app.cli.run("update");
+    const update = app.cli.run("update");
     await app.tui.waitForText("Update to 2.0.0?");
     await app.tui.user.enter();
-    const result = await execution;
+    expect((await update).exitCode).toBe(0);
+    expect(app.updates.operations()).toEqual([
+      { type: "version.lookup", packageName },
+      { type: "package.update", packageName },
+      { type: "binary.run", binaryName: "sandbox", args: ["config", "update"] },
+    ]);
+  });
+
+  test("does not repeat a completed configuration migration", async () => {
+    await using app = await setupSandboxAppTest();
+    app.global.writeConfig('allow_network = ["old.example"]\n');
+    app.global.writeDockerfile("# Tools: node\nFROM old\n");
+    app.updates.givenPackageVersion(packageName, "2.0.0");
+
+    const first = app.cli.run("update");
+    await app.tui.waitForText("Update to 2.0.0?");
+    await app.tui.user.enter();
+    expect((await first).exitCode).toBe(0);
+    expect(
+      app.updates
+        .operations()
+        .filter((operation) => operation.type === "binary.run"),
+    ).toEqual([
+      { type: "binary.run", binaryName: "sandbox", args: ["config", "update"] },
+    ]);
+
+    const migration = app.cli.run("config", "update");
+    await confirmNetworkPreset(app);
+    await openDiffActions(app, "config.toml");
+    await app.tui.user.enter();
+    await openDiffActions(app, "docker/Dockerfile");
+    await app.tui.user.enter();
+    expect((await migration).exitCode).toBe(0);
+
+    const second = app.cli.run("update");
+    await app.tui.waitForText("Update to 2.0.0?");
+    await app.tui.user.enter();
+    const result = await second;
 
     expect(result.stderr).toContain("Configuration already up to date");
     expect(
       app.updates
         .operations()
         .filter((operation) => operation.type === "binary.run"),
-    ).toHaveLength(0);
+    ).toHaveLength(1);
   });
 
-  test("recognizes unchanged templates on a repeated real update", async () => {
+  test("does not migrate templates when no configuration exists", async () => {
     await using app = await setupSandboxAppTest();
     app.updates.givenPackageVersion(packageName, "2.0.0");
 
@@ -169,6 +215,31 @@ describe("sandbox update", () => {
       app.updates
         .operations()
         .filter((operation) => operation.type === "binary.run"),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
+  });
+
+  test("recognizes unchanged templates with a configured runtime", async () => {
+    await using app = await setupSandboxAppTest();
+    const initialization = app.cli.run("init", "--runtime", "podman");
+    await confirmInitialAgents(app);
+    await reviewCapabilities(app);
+    await app.tui.waitForText("Choose a network default:");
+    await app.tui.user.up();
+    await app.tui.user.enter();
+    expect((await initialization).exitCode).toBe(0);
+    app.updates.givenPackageVersion(packageName, "2.0.0");
+
+    const execution = app.cli.run("update");
+    await app.tui.waitForText("Update to 2.0.0?");
+    await app.tui.user.enter();
+    const result = await execution;
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain("Configuration already up to date");
+    expect(
+      app.updates
+        .operations()
+        .filter((operation) => operation.type === "binary.run"),
+    ).toHaveLength(0);
   });
 });

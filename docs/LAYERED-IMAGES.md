@@ -13,6 +13,14 @@ Project image    Tools for this repository       sandbox init --project
 The user and project images are optional.
 Each inherits the tools above it.
 To select project tools without prompts, run `sandbox init --project --tools node,mise-env` from the repository.
+If an existing file differs, the command exits with code 2 before writing anything.
+Repeat the command with `--json --review` to preview changes or choose an action:
+
+- `--add-missing` adds only missing tool hosts and persistence paths to the existing config. It does not install tools.
+- `--add-missing --overwrite dockerfile` also regenerates the Dockerfile.
+- `--overwrite` regenerates both files and discards manual changes.
+
+Existing build inputs such as `.mise.toml` in `.sandbox/docker/` are kept.
 
 ## Install guest tools
 

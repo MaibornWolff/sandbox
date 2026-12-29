@@ -9,12 +9,14 @@ import { processFileUpdates } from "../files/file-updating.js";
 import {
   detectExistingRuntime,
   detectExistingTools,
+  detectNetworkPolicy,
   getUserFileDefinitions,
 } from "../files/generated-file-definition.js";
 import {
-  computeTemplateHashes,
-  saveTemplateHashes,
-} from "../files/template-hashing.js";
+  type NetworkPolicy,
+  selectNetworkPolicy,
+} from "../files/network-policy.js";
+import { saveMatchingTemplateHashes } from "../files/template-hashing.js";
 import { detectUserCapabilities } from "../tools/detection.js";
 import type { ToolDefinition } from "../tools/tool-definition.js";
 
@@ -83,6 +85,7 @@ function replaceAgentSelections(
 }
 
 interface UserInitializationOptions {
+  networkPreset?: NetworkPolicy;
   /** Runtime from the caller. Unset asks the user. */
   runtime?: RuntimeSelection;
 }
@@ -129,6 +132,10 @@ export async function initializeUser(
   const selectedToolIds = await selectTools({ preSelectedIds });
 
   displaySeparator();
+  const policy =
+    options.networkPreset ??
+    (await selectNetworkPolicy(detectNetworkPolicy(definitions) ?? undefined));
+  const selectedDefinitions = getUserFileDefinitions(policy);
 
   // Agent settings stay after the complete capability review.
   const detectedConfigs = detectExistingAgentConfigs();
@@ -138,10 +145,9 @@ export async function initializeUser(
   );
 
   const choices = { toolIds: selectedToolIds, runtime };
-  await processFileUpdates(definitions, choices, "user");
+  await processFileUpdates(selectedDefinitions, choices, "user");
 
-  // Save template hashes so future updates can detect changes
-  saveTemplateHashes(computeTemplateHashes(choices));
+  saveMatchingTemplateHashes(choices, policy);
 
   writeStandardOutput();
 

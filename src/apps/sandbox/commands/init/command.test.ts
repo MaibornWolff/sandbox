@@ -72,3 +72,46 @@ test("setup reports an unwritable Dockerfile target alongside created config", a
     failures: [{ path: expect.stringContaining("Dockerfile") }],
   });
 });
+
+test("user setup offers Balanced by default and restores the chosen network preset", async () => {
+  await using app = await setupSandboxAppTest();
+  const { input, run } = await contractClient(app);
+  const initial = await input("init", "init");
+  expect(initial.networkPreset).toBe("balanced");
+  expect(initial.networkPresets).toContain("restricted");
+  await run(
+    "init",
+    "--runtime",
+    "auto",
+    "--tools",
+    "node",
+    "--network-preset",
+    "restricted",
+  );
+  const config = app.workspace.readConfigFile("config.toml");
+  expect(config).not.toContain("*.github.com");
+  expect((await input("init", "init")).networkPreset).toBe("restricted");
+  expect((await run("config update")).files).toMatchObject([
+    { action: "unchanged" },
+    { action: "unchanged" },
+  ]);
+});
+
+test("setup rejects invalid and project network presets before creating files", async () => {
+  await using app = await setupSandboxAppTest();
+  const { input, reject } = await contractClient(app);
+  const project = await input("init", "init", "--project");
+  expect(project).not.toHaveProperty("networkPresets");
+  expect(project).not.toHaveProperty("networkPreset");
+  await reject("init", "Unknown network preset", "--network-preset", "broad");
+  await reject(
+    "init",
+    "--network-preset cannot be used with --project",
+    "--project",
+    "--tools",
+    "node",
+    "--network-preset",
+    "balanced",
+  );
+  expect(app.project.configExists()).toBeFalse();
+});

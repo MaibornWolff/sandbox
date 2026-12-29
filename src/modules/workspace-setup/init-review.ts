@@ -24,7 +24,7 @@ export function reviewInit(
   template: TemplateChoices,
   project: boolean,
   options: ReviewOptions,
-  interactiveText: boolean,
+  textMode: boolean,
 ) {
   const plan = planInit(definitions, template, project);
   const changes = plan.filter((file) => file.current !== file.replacement);
@@ -33,18 +33,17 @@ export function reviewInit(
     options.overwrite !== undefined || options.addMissing !== undefined;
   if (options.apply !== undefined && options.apply !== hash)
     throw new Error("Initialization plan changed. Review it again.");
-  const needsReview = interactiveText
+  const needsReview = textMode
     ? !decided && changes.some((file) => file.current !== null)
     : !options.apply && changes.length > 0;
-  if (needsReview)
-    return requestReview(changes, hash, project, interactiveText);
-  const autoCreate = interactiveText && !decided;
+  if (needsReview) return requestReview(changes, hash, project, textMode);
+  const autoCreate = textMode && !decided;
   const overwrite =
-    autoCreate || (interactiveText && options.overwrite === "*")
+    autoCreate || (textMode && options.overwrite === "*")
       ? new Set(plan.map((file) => file.id))
       : new Set(options.overwrite?.split(","));
   validateDecisions(plan, overwrite, options.addMissing);
-  return applyDecisions(plan, overwrite, options.addMissing, interactiveText);
+  return applyDecisions(plan, overwrite, options.addMissing, textMode);
 }
 
 function planInit(
@@ -100,7 +99,7 @@ function applyDecisions(
   plan: InitFile[],
   overwrite: Set<string>,
   addMissing: string | undefined,
-  interactiveText: boolean,
+  textMode: boolean,
 ) {
   const result = {
     created: [] as string[],
@@ -118,7 +117,7 @@ function applyDecisions(
       overwrite.has(file.id) || supplement !== null,
     );
     if (outcome.action === "failed") {
-      if (interactiveText)
+      if (textMode)
         throw new Error(`Failed to write ${file.path}: ${outcome.error}`);
       result.failures.push({ path: file.path, error: outcome.error });
       continue;
@@ -133,7 +132,7 @@ function requestReview(
   changes: InitFile[],
   hash: string,
   project: boolean,
-  interactiveText: boolean,
+  textMode: boolean,
 ) {
   const scope: "project" | "user" = project ? "project" : "user";
   return {
@@ -141,7 +140,7 @@ function requestReview(
     id: "init-files" as const,
     scope,
     message: "Choose files to create or update",
-    context: interactiveText
+    context: textMode
       ? "Use --overwrite to regenerate files or --add-missing to add tool requirements to the existing config."
       : "Retry with --apply <hash> and --overwrite <ids> or --add-missing config. Omitted files are skipped.",
     default: [],

@@ -254,11 +254,9 @@ export function planFileCreation(
   const content = def.getTemplate(choices);
   return {
     path,
-    apply(mode: "overwrite" | "create-only") {
-      const force = mode === "overwrite";
-      const result = createFileUtil(path, content, { force });
-      if (force) assertFileWritten(result);
-      else if (result.error) throw new Error(result.error);
+    apply() {
+      const result = createFileUtil(path, content);
+      assertFileWritten(result);
       return !result.skipped;
     },
   };

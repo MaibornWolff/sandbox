@@ -3,13 +3,15 @@ import {
   getGlobalDockerfilePath,
   getProjectConfigPath,
   getProjectDockerfilePath,
-  injectAllowedDomains,
-  type PersistPathInput,
 } from "#modules/configuration/index.js";
 import { BASE_IMAGE, USER_IMAGE } from "#modules/sandbox-resources/index.js";
 import type { RuntimeId } from "#platform/container-runtime/index.js";
 import { getHostEnvironment } from "#platform/environment/index.js";
-import { pathExists, readTextFile } from "#platform/filesystem/index.js";
+import {
+  getPathType,
+  pathExists,
+  readTextFile,
+} from "#platform/filesystem/index.js";
 import { getRepoRootPath } from "#platform/git/index.js";
 import {
   readToolIdsFromDockerfile,
@@ -23,6 +25,11 @@ import {
   injectRuntime,
   readActiveRuntime,
 } from "./config-template-writing.js";
+import {
+  formatNetworkRules,
+  type NetworkPolicy,
+  parseNetworkPolicy,
+} from "./network-policy.js";
 import { loadTemplate } from "./template-loading.js";
 
 /** User choices that shape generated templates. */
@@ -40,27 +47,38 @@ export interface FileDefinition {
   getTemplate: (choices: TemplateChoices) => string;
 }
 
-/**
- * Collect all network domains from selected tools that declare allowNetwork.
- */
-function collectNetworkDomains(toolIds: readonly string[]): string[] {
-  return resolveTools(toolIds).dependencyClosure.flatMap(
-    (tool) => tool.allowNetwork ?? [],
-  );
+export function detectNetworkPolicy(
+  definitions: FileDefinition[],
+): NetworkPolicy | null {
+  const config = definitions
+    .find((definition) => definition.id === "config")
+    ?.getPath();
+  return config && getPathType(config) === "file"
+    ? parseNetworkPolicy(readTextFile(config))
+    : null;
 }
 
-function collectToolPersistPaths(
+const NETWORK_RULES = "  # {{network_rules}}";
+
+const AGENT_BLOCK =
+  /^ {2}# BEGIN agent:([\w-]+)\r?\n([\s\S]*?)^ {2}# END agent:\1\r?\n(?:\r?\n)?/gm;
+
+function selectAgentConfig(
+  template: string,
   toolIds: readonly string[],
-): PersistPathInput[] {
-  return resolveTools(toolIds).dependencyClosure.flatMap(
-    (tool) => tool.persistPaths ?? [],
+): string {
+  const selected = new Set(toolIds);
+  return template.replace(AGENT_BLOCK, (_, agent: string, content: string) =>
+    selected.has(agent) ? `${content}\n` : "",
   );
 }
 
 /**
  * User-level file definitions (used by init and config-update).
  */
-export function getUserFileDefinitions(): FileDefinition[] {
+export function getUserFileDefinitions(
+  policy: NetworkPolicy = "balanced",
+): FileDefinition[] {
   return [
     {
       id: "config",
@@ -68,9 +86,17 @@ export function getUserFileDefinitions(): FileDefinition[] {
       description: "Global configuration",
       getPath: getGlobalConfigPath,
       getTemplate: ({ toolIds, runtime }) => {
-        const domains = collectNetworkDomains(toolIds);
-        const content = injectRuntime(loadTemplate("config.toml"), runtime);
-        return injectAllowedDomains(content, domains);
+        const template = selectAgentConfig(
+          loadTemplate("config.toml"),
+          toolIds,
+        );
+        const { dependencyClosure } = resolveTools(toolIds);
+        const content = template
+          .replace("# {{network_policy}}", `# Base network policy: ${policy}`)
+          .replace(NETWORK_RULES, () =>
+            formatNetworkRules(dependencyClosure, policy),
+          );
+        return injectRuntime(content, runtime);
       },
     },
     {
@@ -164,9 +190,15 @@ function getProjectBaseImage(): string {
   return pathExists(userDockerfilePath) ? USER_IMAGE : BASE_IMAGE;
 }
 
-export async function getReportFileDefinitions(project: boolean) {
+export async function getReportFileDefinitions(
+  project: boolean,
+  policy?: NetworkPolicy,
+) {
   if (!project)
-    return { definitions: getUserFileDefinitions(), projectRoot: undefined };
+    return {
+      definitions: getUserFileDefinitions(policy),
+      projectRoot: undefined,
+    };
   const projectRoot = await getRepoRootPath(
     getHostEnvironment().currentWorkingDirectory,
   );
@@ -183,11 +215,16 @@ export function getProjectFileDefinitions(
       description: "Project configuration",
       getPath: () => getProjectConfigPath(projectRoot),
       getTemplate: ({ toolIds }) => {
-        const domains = collectNetworkDomains(toolIds);
-        const toolPaths = collectToolPersistPaths(toolIds);
-        const content = injectAllowedDomains(
-          loadTemplate("project-config.toml"),
-          domains,
+        const { dependencyClosure } = resolveTools(
+          toolIds,
+          PROJECT_TOOL_REGISTRY,
+        );
+        const content = loadTemplate("project-config.toml").replace(
+          NETWORK_RULES,
+          () => formatNetworkRules(dependencyClosure),
+        );
+        const toolPaths = dependencyClosure.flatMap(
+          (tool) => tool.persistPaths ?? [],
         );
         return injectPersistPaths(content, toolPaths);
       },

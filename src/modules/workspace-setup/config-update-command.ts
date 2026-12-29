@@ -5,15 +5,14 @@ import { processFileUpdates } from "./files/file-updating.js";
 import {
   detectExistingRuntime,
   detectExistingTools,
+  detectNetworkPolicy,
   type FileDefinition,
   getProjectFileDefinitions,
   getUserFileDefinitions,
   hasExistingConfig,
 } from "./files/generated-file-definition.js";
-import {
-  computeTemplateHashes,
-  saveTemplateHashes,
-} from "./files/template-hashing.js";
+import { selectNetworkPolicy } from "./files/network-policy.js";
+import { saveMatchingTemplateHashes } from "./files/template-hashing.js";
 import { selectTools } from "./tools/tool-selection.js";
 
 interface ConfigUpdateOptions {
@@ -21,11 +20,9 @@ interface ConfigUpdateOptions {
 }
 
 async function resolveToolIds(
-  definitions: FileDefinition[],
+  detected: ReturnType<typeof detectExistingTools>,
   options: ConfigUpdateOptions,
 ): Promise<string[]> {
-  const detected = detectExistingTools(definitions);
-
   if (detected.hasToolComment) {
     for (const id of detected.unknown) {
       writeStandardOutput(
@@ -51,6 +48,15 @@ async function resolveToolIds(
   return [];
 }
 
+async function resolveNetworkPolicy(definitions: FileDefinition[]) {
+  const policy = detectNetworkPolicy(definitions);
+  if (policy) return policy;
+  writeStandardOutput(
+    "The config.toml has no valid network policy. Select a default to review the generated config.",
+  );
+  return selectNetworkPolicy();
+}
+
 export async function configUpdateCommand(
   options: ConfigUpdateOptions = {},
 ): Promise<void> {
@@ -69,17 +75,25 @@ export async function configUpdateCommand(
     }
 
     writeStandardOutput("Checking for configuration updates...\n");
-    const toolIds = await resolveToolIds(definitions, options);
-    // Keep the configured runtime. Project templates have no runtime line.
+    const detected = detectExistingTools(definitions);
+    const toolIds = await resolveToolIds(detected, options);
+    const policy = options.project
+      ? undefined
+      : await resolveNetworkPolicy(definitions);
     const choices = {
       toolIds,
       runtime: options.project ? undefined : detectExistingRuntime(definitions),
     };
-    await processFileUpdates(definitions, choices);
+    const selectedDefinitions = policy
+      ? getUserFileDefinitions(policy)
+      : definitions;
+    const filesToUpdate =
+      options.project && !detected.hasDockerfile
+        ? definitions.filter((definition) => definition.id !== "dockerfile")
+        : selectedDefinitions;
+    await processFileUpdates(filesToUpdate, choices);
 
-    if (!options.project) {
-      saveTemplateHashes(computeTemplateHashes(choices));
-    }
+    if (policy) saveMatchingTemplateHashes(choices, policy);
 
     writeStandardOutput(
       `Done. Run ${chalk.cyan("sandbox build")} if any Dockerfile changed.`,

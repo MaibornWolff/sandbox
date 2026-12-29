@@ -19,6 +19,16 @@ See the [user template](../templates/config.toml) and [project template](../temp
 Edit existing keys in place.
 Sandbox rejects unknown keys.
 
+## Rerun setup
+
+When `sandbox init` shows a diff, **Overwrite** replaces the file with the generated version.
+Choose **Add missing entries** to review just the network rules and project persistence paths required by your tools.
+This keeps existing settings and permissions, even for tools you removed.
+It does not switch presets or remove previously allowed domains.
+To narrow access, review the replacement or edit `allow_network` directly.
+
+See [non-interactive project setup](LAYERED-IMAGES.md) and [JSON review](JSON.md).
+
 ## Precedence and merge rules
 
 ```text

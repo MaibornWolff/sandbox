@@ -65,10 +65,10 @@ If a mount covers that directory, use a narrower destination such as `/run/<your
 ## Share agent skills
 
 Put shared skills in `~/.agents/skills/` on the host.
-The default mounts expose them to Claude Code and Codex in `~/.claude/skills/` and `~/.codex/skills/`.
+New user configurations mount that directory read-only at the same path in the sandbox.
+If you select Claude Code or Codex, Sandbox also mounts the skills read-only at `~/.claude/skills/` or `~/.codex/skills/`, respectively.
 
-Those two mounts are read-only, but `~/.agents` is writable by default.
-Make that parent mount read-only too if agents must not change host skills.
+If your configuration still includes `~/.agents:rw`, replace it with `~/.agents/skills:ro` to prevent agents from editing host skills through the parent mount.
 
 ## Protect sensitive files
 

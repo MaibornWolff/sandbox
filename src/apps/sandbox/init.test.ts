@@ -1,19 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { setupSandboxAppTest } from "./__test__/sandbox-app-test.js";
+import {
+  type SandboxAppTest,
+  setupSandboxAppTest,
+} from "./__test__/sandbox-app-test.js";
 
-type App = Awaited<ReturnType<typeof setupSandboxAppTest>>;
-
-async function confirmRuntime(app: App): Promise<void> {
+async function confirmRuntime(app: SandboxAppTest): Promise<void> {
   await app.tui.waitForText("Select the container runtime");
   await app.tui.user.enter();
 }
 
-async function confirmInitialAgents(app: App): Promise<void> {
+async function confirmInitialAgents(app: SandboxAppTest): Promise<void> {
   await app.tui.waitForText("Select AI agents first");
   await app.tui.user.enter();
 }
 
-async function reviewCapabilities(app: App): Promise<void> {
+async function reviewCapabilities(app: SandboxAppTest): Promise<void> {
   await app.tui.waitForText("Configure capabilities");
   await app.tui.user.type("G");
   await app.tui.user.enter();
@@ -21,26 +22,32 @@ async function reviewCapabilities(app: App): Promise<void> {
   await app.tui.user.enter();
 }
 
-async function openDiffActions(app: App, fileName: string): Promise<void> {
+async function openDiffActions(
+  app: SandboxAppTest,
+  fileName: string,
+): Promise<void> {
   await app.tui.waitForText(`Do you want to update ${fileName}?`);
 }
 
-async function reviewUserCapabilities(app: App): Promise<void> {
+async function reviewUserCapabilities(app: SandboxAppTest): Promise<void> {
   await confirmInitialAgents(app);
   await reviewCapabilities(app);
 }
 
-async function customizeProjectImage(app: App): Promise<void> {
+async function customizeProjectImage(app: SandboxAppTest): Promise<void> {
   await app.tui.waitForText("Customize the project image?");
   await app.tui.user.type("y");
 }
 
-async function reviewProjectCapabilities(app: App): Promise<void> {
+async function reviewProjectCapabilities(app: SandboxAppTest): Promise<void> {
   await customizeProjectImage(app);
   await reviewCapabilities(app);
 }
 
-async function selectCapability(app: App, query: string): Promise<void> {
+async function selectCapability(
+  app: SandboxAppTest,
+  query: string,
+): Promise<void> {
   await app.tui.waitForText("Configure capabilities");
   await app.tui.user.type(`/${query}`);
   await app.tui.waitForText(query);
@@ -53,7 +60,7 @@ async function selectCapability(app: App, query: string): Promise<void> {
   await app.tui.user.enter();
 }
 
-function resetNonGitProject(app: App): void {
+function resetNonGitProject(app: SandboxAppTest): void {
   app.workspace.git.givenNoRepository(app.project.root);
 }
 

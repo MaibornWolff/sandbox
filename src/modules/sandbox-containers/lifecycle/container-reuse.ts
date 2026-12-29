@@ -22,6 +22,7 @@ interface FindOrCreateContainerResult {
 }
 
 const NAME_CONFLICT_RETRY_TIMEOUT_MS = 10_000;
+
 const NAME_CONFLICT_RETRY_DELAY_MS = 250;
 
 interface RunningContainer {

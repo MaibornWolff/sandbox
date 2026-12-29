@@ -44,7 +44,10 @@ export async function resolveTransferredImage(
     async () => {
       const imported = await cached();
       if (imported) return { image: imported, builtAny: false };
-      const result = await transfer.buildAndImport(requests);
+      const result = await transfer.buildAndImport(requests, (tag) => {
+        const entry = plan.layers.find((e) => e.layer.imageName === tag);
+        if (entry) entry.state.built = true;
+      });
       const images = readState().sandboxImages ?? {};
       const previous = images[key];
       if (previous && previous.reference !== result.image.reference) {

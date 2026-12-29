@@ -5,15 +5,19 @@ import type {
   SandboxInstanceDetails,
   SandboxInstanceSpec,
 } from "#platform/container-runtime/index.js";
-import { setupSandboxAppTest } from "./__test__/sandbox-app-test.js";
+import {
+  type SandboxAppTest,
+  setupSandboxAppTest,
+} from "./__test__/sandbox-app-test.js";
 
 const image = {
   reference: "localhost/sandbox-msb:verified",
   digest: `sha256:${"a".repeat(64)}`,
 };
+
 const ok = { exitCode: 0, stdout: "", stderr: "" };
 
-async function workspace(app: Awaited<ReturnType<typeof setupSandboxAppTest>>) {
+async function workspace(app: SandboxAppTest) {
   const launched: SandboxInstanceSpec[] = [];
   const sessions: SandboxExecSpec[] = [];
   const stopped: string[] = [];

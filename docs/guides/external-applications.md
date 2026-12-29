@@ -3,6 +3,8 @@
 A host application can start a guest tool that reads and writes standard streams or connect to a service that is already running in the guest.
 In both cases, start `sandbox exec` as a subprocess and use its stdin and stdout for the application protocol.
 
+Before starting a new session, [review project trust without a terminal](../JSON.md#review-a-project-before-starting-a-guest).
+
 ## Select a session
 
 Keep a Sandbox session open.

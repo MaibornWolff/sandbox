@@ -6,6 +6,7 @@ import type {
 import type { NetworkPortSelection } from "./network-port-selection.js";
 
 export const CLIPBOARD_MODES = ["enabled", "disabled"] as const;
+
 type ClipboardMode = (typeof CLIPBOARD_MODES)[number];
 
 export interface AllowedNetwork {
@@ -98,6 +99,7 @@ export interface ConfigOverrides {
 }
 
 export interface TrustEntry {
+  snapshot?: unknown;
   hash: string;
   trustedAt: string;
 }

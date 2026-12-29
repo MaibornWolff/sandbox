@@ -10,6 +10,7 @@ import { BASE_IMAGE, USER_IMAGE } from "#modules/sandbox-resources/index.js";
 import type { RuntimeId } from "#platform/container-runtime/index.js";
 import { getHostEnvironment } from "#platform/environment/index.js";
 import { pathExists, readTextFile } from "#platform/filesystem/index.js";
+import { getRepoRootPath } from "#platform/git/index.js";
 import {
   readToolIdsFromDockerfile,
   validateToolIds,
@@ -163,14 +164,24 @@ function getProjectBaseImage(): string {
   return pathExists(userDockerfilePath) ? USER_IMAGE : BASE_IMAGE;
 }
 
-export function getProjectFileDefinitions(): FileDefinition[] {
+export async function getReportFileDefinitions(project: boolean) {
+  if (!project)
+    return { definitions: getUserFileDefinitions(), projectRoot: undefined };
+  const projectRoot = await getRepoRootPath(
+    getHostEnvironment().currentWorkingDirectory,
+  );
+  return { definitions: getProjectFileDefinitions(projectRoot), projectRoot };
+}
+
+export function getProjectFileDefinitions(
+  projectRoot = getHostEnvironment().currentWorkingDirectory,
+): FileDefinition[] {
   return [
     {
       id: "config",
       name: "config.toml",
       description: "Project configuration",
-      getPath: () =>
-        getProjectConfigPath(getHostEnvironment().currentWorkingDirectory),
+      getPath: () => getProjectConfigPath(projectRoot),
       getTemplate: ({ toolIds }) => {
         const domains = collectNetworkDomains(toolIds);
         const toolPaths = collectToolPersistPaths(toolIds);
@@ -185,8 +196,7 @@ export function getProjectFileDefinitions(): FileDefinition[] {
       id: "dockerfile",
       name: "docker/Dockerfile",
       description: "Project-specific image",
-      getPath: () =>
-        getProjectDockerfilePath(getHostEnvironment().currentWorkingDirectory),
+      getPath: () => getProjectDockerfilePath(projectRoot),
       getTemplate: ({ toolIds }) => {
         const resolved = resolveTools(toolIds, PROJECT_TOOL_REGISTRY);
         return generateDockerfile({

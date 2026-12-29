@@ -6,4 +6,4 @@ export {
   UPDATE_CHECK_WORKER_ARGUMENT,
   warnIfUpdateAvailable,
 } from "./update-availability.js";
-export { updateCommand } from "./update-command.js";
+export { updateCommand, updateReport } from "./update-command.js";

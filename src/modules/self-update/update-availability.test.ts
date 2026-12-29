@@ -25,6 +25,7 @@ import {
 } from "./update-availability.js";
 
 const packageName = "@maibornwolff/sandbox";
+
 const hour = 60 * 60 * 1_000;
 
 function withNode<T>(callback: () => T): T {

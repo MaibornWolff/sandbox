@@ -103,6 +103,7 @@ export const architecture = defineArchitecture({
     "sandbox-images": {
       assets: ["docker"],
       dependencies: [
+        "clock",
         "configuration",
         "network",
         "sandbox-resources",

@@ -1,4 +1,4 @@
-export { parseEnvList } from "./env.js";
+export { listEnvReferences, parseEnvList } from "./env.js";
 /** @lintignore Public host environment contract and test factory. */
 export {
   createHostEnvironment,

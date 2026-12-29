@@ -10,6 +10,7 @@ import {
   exists,
   removeOwnedDirectory,
   setPathModifiedTime,
+  tryCopyPath,
 } from "./file.js";
 
 let testDir: string;
@@ -99,6 +100,18 @@ describe("ensureDirectory", () => {
 
     expect(fs.existsSync(dirPath)).toBe(true);
   });
+});
+
+it("creates a directory copy once without merging later files", () => {
+  const source = path.join(testDir, "source");
+  const target = path.join(testDir, "target");
+  fs.mkdirSync(source);
+  fs.writeFileSync(path.join(source, "first"), "first");
+
+  expect(tryCopyPath(source, target)).toBe(true);
+  fs.writeFileSync(path.join(source, "second"), "second");
+  expect(tryCopyPath(source, target)).toBe(false);
+  expect(fs.readdirSync(target)).toEqual(["first"]);
 });
 
 describe("createFile", () => {

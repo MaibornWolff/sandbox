@@ -3,21 +3,15 @@ import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { SANDBOX_RUNTIME_LABEL } from "#modules/sandbox-runtime/index.js";
 import { generateProjectSlug } from "#shared/text/index.js";
-import { setupSandboxAppTest } from "./__test__/sandbox-app-test.js";
+import { givenLayeredProject } from "./__test__/layered-project.js";
+import {
+  type SandboxAppTest,
+  setupSandboxAppTest,
+} from "./__test__/sandbox-app-test.js";
 
 const PROJECT_LABEL = "sandbox.project";
 
-async function givenLayeredProject(
-  app: Awaited<ReturnType<typeof setupSandboxAppTest>>,
-): Promise<void> {
-  app.global.writeDockerfile("FROM sandbox-base:latest\nRUN echo user\n");
-  app.project.writeDockerfile("FROM sandbox-user:latest\nRUN echo project\n");
-  await app.project.givenConfig({ allowNetwork: [] });
-}
-
-function givenSuccessfulPodmanBuild(
-  app: Awaited<ReturnType<typeof setupSandboxAppTest>>,
-): void {
+function givenSuccessfulPodmanBuild(app: SandboxAppTest): void {
   const inspection = {
     exitCode: 0,
     stdout: JSON.stringify([

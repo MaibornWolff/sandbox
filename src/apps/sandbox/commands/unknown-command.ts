@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 
 const MAX_DISTANCE = 3;
+
 const MIN_SIMILARITY = 0.4;
 
 /**

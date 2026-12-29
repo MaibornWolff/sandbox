@@ -4,7 +4,9 @@ import type { SandboxRuntime } from "#platform/container-runtime/index.js";
 import { getLogger } from "#platform/logging/index.js";
 
 const MAX_LINES = 200;
+
 const MAX_LINE_LENGTH = 16_384;
+
 const START_HOOK_WARNING =
   /^\[container-tools\] ⚠ (Lifecycle hook container\.start #\d+ [a-zA-Z0-9 ]+\.)$/u;
 

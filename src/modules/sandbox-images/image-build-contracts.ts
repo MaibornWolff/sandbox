@@ -42,6 +42,13 @@ export interface BuildImagesOptions {
  * don't need to re-fetch them.
  */
 export interface BuildImagesResult {
+  readonly layers: {
+    type: LayerType;
+    image: string;
+    selected: boolean;
+    cache: boolean;
+    built: boolean;
+  }[];
   readonly imageName: string;
   readonly image: SandboxImage;
 }

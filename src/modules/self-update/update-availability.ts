@@ -19,6 +19,7 @@ import { writeStandardError } from "#platform/terminal/index.js";
 import { getVersion, isNewerVersion } from "./package-version.js";
 
 const PACKAGE_NAME = "@maibornwolff/sandbox";
+
 export const UPDATE_CHECK_WORKER_ARGUMENT = "--internal-update-check";
 
 /** @testonly */

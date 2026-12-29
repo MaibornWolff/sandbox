@@ -6,7 +6,6 @@ import {
 import { getTerminal } from "#platform/terminal/index.js";
 import { checkConfigurationDiagnostics } from "./configuration-diagnostics.js";
 import {
-  type DoctorSummary,
   displayConfigurationDiagnostics,
   displayDoctorSummary,
   displaySettingsDiagnostics,
@@ -14,12 +13,45 @@ import {
 import { checkRuntime, displayRuntimeStatus } from "./runtime-check.js";
 import { checkSettingsDiagnostics } from "./settings-diagnostics.js";
 
-export async function doctorCommand(): Promise<void> {
+async function collectDoctor() {
   const resolution = getConfigurationService().loadUserRuntimeResolution();
-  getTerminal().stdout.write(`${chalk.bold("Sandbox Doctor\n")}\n`);
-  const summary: DoctorSummary = { errors: 0, warnings: 0 };
-
   const runtimeResult = await checkRuntime(resolution);
+  const configurationResult = checkConfigurationDiagnostics();
+  const settingsResult = await checkSettingsDiagnostics();
+  const checks = [
+    { id: "runtime", ...runtimeResult },
+    { id: "configuration", ...configurationResult },
+    { id: "settings", errors: [], ...settingsResult },
+  ];
+  const summary = {
+    errors: checks.flatMap((c) => c.errors).length,
+    warnings: checks.flatMap((c) => c.warnings).length,
+  };
+  return {
+    resolution,
+    runtimeResult,
+    configurationResult,
+    settingsResult,
+    summary,
+    checks,
+  };
+}
+
+export async function doctorReport() {
+  const { summary, checks } = await collectDoctor();
+  return { summary, checks };
+}
+
+export async function doctorCommand() {
+  const {
+    resolution,
+    runtimeResult,
+    settingsResult,
+    configurationResult,
+    summary,
+  } = await collectDoctor();
+  getTerminal().stdout.write(`${chalk.bold("Sandbox Doctor\n")}\n`);
+
   displayRuntimeStatus(runtimeResult);
   for (const line of formatRuntimeOptions(
     resolution.configuredRuntime,
@@ -28,21 +60,14 @@ export async function doctorCommand(): Promise<void> {
   )) {
     getTerminal().stdout.write(`  ${line}\n`);
   }
-  summary.errors += runtimeResult.errors.length;
-  summary.warnings += runtimeResult.warnings.length;
 
   getTerminal().stdout.write(
     "Clipboard access is automatic for attached sessions. Host clipboard access is not checked.\n\n",
   );
 
-  const configurationResult = checkConfigurationDiagnostics();
   displayConfigurationDiagnostics(configurationResult);
-  summary.errors += configurationResult.errors.length;
-  summary.warnings += configurationResult.warnings.length;
 
-  const settingsResult = await checkSettingsDiagnostics();
   displaySettingsDiagnostics(settingsResult);
-  summary.warnings += settingsResult.warnings.length;
 
   displayDoctorSummary(summary);
 }

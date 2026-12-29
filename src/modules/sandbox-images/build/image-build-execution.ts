@@ -61,7 +61,9 @@ async function buildFromDockerfilePath(
   const request = imageRequest(entry, silent);
   const logger = getLogger();
   logger.debug(`Building from Dockerfile path: ${request.dockerfilePath}`);
-  const image = await service.imageBuilder.build(request);
+  const image = await service.imageBuilder.build(request, () => {
+    entry.state.built = true;
+  });
   const images = readState().sandboxImages ?? {};
   recordBuilderImage(images, service.imageOwnershipKey, request, image);
   writeState({ sandboxImages: images });
@@ -152,7 +154,7 @@ export async function buildImages(
         `No complete image record exists for ${imageName}. Run sandbox build first or retry without --no-build.`,
       );
     }
-    return { imageName, image };
+    return { imageName, image, layers: [] };
   }
   const logger = getLogger();
   logger.debug("Resolving sandbox images");
@@ -192,5 +194,15 @@ export async function buildImages(
   logger.endTiming("Build images");
   logger.debug("Build images completed");
 
-  return { imageName, image: execution.image };
+  return {
+    imageName,
+    image: execution.image,
+    layers: plan.layers.map(({ layer, state }) => ({
+      type: layer.type,
+      image: layer.imageName,
+      selected: layer.selected,
+      cache: !state.forceNoCache,
+      built: state.built ?? false,
+    })),
+  };
 }

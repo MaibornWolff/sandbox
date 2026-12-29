@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { ContainerSession } from "#platform/container-system/index.js";
 import type {
   ContainerStatusInfo,
@@ -14,33 +15,35 @@ import type {
  */
 const STATUS_SCHEMA_VERSION = 1;
 
-interface StatusDocumentSession {
-  readonly id: string | null;
-  readonly pid: number;
-  readonly startedAt: string;
-  readonly command: readonly string[] | null;
-}
+const sessionSchema = z.object({
+  id: z.string().nullable(),
+  pid: z.int(),
+  startedAt: z.string(),
+  command: z.array(z.string()).readonly().nullable(),
+});
 
-interface StatusDocumentContainer {
-  readonly containerId: string;
-  readonly name: string;
-  readonly project: { readonly slug: string; readonly dir: string | null };
-  readonly image: string;
-  readonly startedAt: string | null;
-  readonly ready: boolean | null;
-  readonly hash: string | null;
-  readonly sessions: readonly StatusDocumentSession[] | null;
-}
+const containerSchema = z.object({
+  containerId: z.string(),
+  name: z.string(),
+  project: z.object({ slug: z.string(), dir: z.string().nullable() }),
+  image: z.string(),
+  startedAt: z.string().nullable(),
+  ready: z.boolean().nullable(),
+  hash: z.string().nullable(),
+  sessions: z.array(sessionSchema).nullable(),
+});
 
-interface StatusDocument {
-  readonly schemaVersion: typeof STATUS_SCHEMA_VERSION;
-  readonly runtime: SandboxStatus["runtime"];
-  readonly containers: readonly StatusDocumentContainer[];
-}
+export const statusSchema = z.object({
+  schemaVersion: z.literal(STATUS_SCHEMA_VERSION),
+  runtime: z.string(),
+  containers: z.array(containerSchema),
+});
 
-// ---------------------------------------------------------------------------
-// Mapping
-// ---------------------------------------------------------------------------
+type StatusDocument = z.infer<typeof statusSchema>;
+
+type StatusDocumentContainer = z.infer<typeof containerSchema>;
+
+type StatusDocumentSession = z.infer<typeof sessionSchema>;
 
 function toSession(session: ContainerSession): StatusDocumentSession {
   return {

@@ -101,15 +101,21 @@ async function cancelContainerSessions(
 export async function stopContainers(
   service: SandboxRuntime,
   containersWithSessions: readonly ContainerWithSessions[],
-): Promise<number> {
+) {
   const logger = getLogger();
-  let removed = 0;
+  const completed: string[] = [];
+  const failures: { resource: string; error: string; action: string }[] = [];
   for (const { container, sessions } of containersWithSessions) {
     try {
       if (service.capabilities.kind === "container") {
         await cancelContainerSessions(service, container.id, sessions ?? []);
       }
     } catch (error) {
+      failures.push({
+        resource: container.id,
+        action: "signal",
+        error: getErrorMessage(error),
+      });
       logger.warn(
         `Failed to cancel sessions in ${container.name} before stopping it: ${getErrorMessage(error)}`,
       );
@@ -117,17 +123,22 @@ export async function stopContainers(
     try {
       await service.instances.stopAndRemove(container.id);
       logger.success(`Stopped container: ${container.name}`);
-      removed++;
+      completed.push(container.id);
     } catch (error) {
+      failures.push({
+        resource: container.id,
+        action: "stop",
+        error: getErrorMessage(error),
+      });
       logger.error(
         `Failed to stop container ${container.name}: ${getErrorMessage(error)}`,
       );
     }
   }
-  return removed;
+  return { completed, failures };
 }
 
-export async function stopCommand(options: StopOptions): Promise<void> {
+export async function stopCommand(options: StopOptions, json = false) {
   const logger = getLogger();
   const { projectRoot, runtimeResolution } =
     await getConfigurationService().load(options);
@@ -140,22 +151,42 @@ export async function stopCommand(options: StopOptions): Promise<void> {
     projectSlug,
   });
 
+  const containersWithSessions = await gatherSessions(runtime, containers);
+  const resources = containersWithSessions.map(({ container, sessions }) => ({
+    id: container.id,
+    name: container.name,
+    sessions: sessions?.map(({ id, pid }) => ({ id, pid })) ?? null,
+  }));
+  const scope = {
+    runtime: runtime.runtime,
+    all: Boolean(options.all),
+    resources,
+  };
   if (containers.length === 0) {
     logger.info("No running sandbox containers");
-    return;
+    return { ...scope, completed: [], failures: [] };
   }
-
-  const containersWithSessions = await gatherSessions(runtime, containers);
   if (!options.force) {
+    if (json)
+      return {
+        ...scope,
+        type: "confirmation" as const,
+        id: "stop" as const,
+        message: "Stop and remove these containers?",
+        context:
+          "This ends all active sessions. Retry with --force to continue.",
+        default: false as const,
+      };
     const confirmed = await confirmDestruction(
       buildStopWarning(containersWithSessions),
     );
     if (!confirmed) {
       logger.info("Cancelled");
-      return;
+      return { ...scope, completed: [], failures: [] };
     }
   }
 
-  const removed = await stopContainers(runtime, containersWithSessions);
-  logger.success(`Stopped ${removed} container(s)`);
+  const outcome = await stopContainers(runtime, containersWithSessions);
+  logger.success(`Stopped ${outcome.completed.length} container(s)`);
+  return { ...scope, ...outcome };
 }

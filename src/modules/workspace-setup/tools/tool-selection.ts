@@ -58,8 +58,7 @@ export async function selectTools(
   options: SelectToolsOptions = {},
 ): Promise<string[]> {
   const fullRegistry =
-    options.registry ??
-    (options.projectLevel ? PROJECT_TOOL_REGISTRY : TOOL_REGISTRY);
+    options.registry ?? setupRegistry(Boolean(options.projectLevel));
   const excluded = new Set(options.excludeCategories ?? []);
   const registry = fullRegistry.filter(
     (tool) =>
@@ -84,4 +83,10 @@ export function getToolsById(
   return ids
     .map((id) => registry.find((tool) => tool.id === id))
     .filter((tool): tool is ToolDefinition => tool !== undefined);
+}
+
+export function setupRegistry(project: boolean) {
+  return project
+    ? PROJECT_TOOL_REGISTRY
+    : TOOL_REGISTRY.filter((tool) => !tool.projectOnly);
 }

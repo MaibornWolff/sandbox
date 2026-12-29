@@ -17,8 +17,8 @@ import {
 } from "../files/template-hashing.js";
 import { detectUserCapabilities } from "../tools/detection.js";
 import type { ToolDefinition } from "../tools/tool-definition.js";
-import { TOOL_REGISTRY } from "../tools/tool-registry.js";
-import { selectTools } from "../tools/tool-selection.js";
+
+import { selectTools, setupRegistry } from "../tools/tool-selection.js";
 import {
   displayNextSteps,
   handleAgentConfigs,
@@ -109,7 +109,7 @@ export async function initializeUser(
     hasToolComment,
     hasDockerfile,
   } = detectExistingTools(definitions);
-  const userRegistry = TOOL_REGISTRY.filter((tool) => !tool.projectOnly);
+  const userRegistry = setupRegistry(false);
   const initialIds = hasToolComment
     ? restoredIds
     : await getNewUserSelections(userRegistry);

@@ -16,14 +16,21 @@ import type { ToolDefinition } from "./tool-definition.js";
 import { resolveTools, setDirectSelection } from "./tool-resolution.js";
 
 const TOP_CONTINUE_ID = "action:continue-top";
+
 const BOTTOM_CONTINUE_ID = "action:continue-bottom";
+
 const MIN_PAGE_SIZE = 3;
+
 const MAX_PAGE_SIZE = 30;
+
 const NON_TREE_ROWS = 14;
+
 const ENGINE_NOTE = "Only the Microsandbox runtime supports guest engines.";
 
 type SearchMode = "inactive" | "editing" | "locked";
+
 type RowKind = "section" | "category" | "tool" | "review";
+
 type SelectionState = "available" | "direct" | "automatic" | "partial";
 
 interface FullKeyEvent {

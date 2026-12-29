@@ -32,7 +32,10 @@ import type { RuntimeId, runtimeCapabilities } from "./runtime-types.js";
 
 export interface SandboxImageBuilder {
   isAvailable(image: SandboxImage): Promise<boolean>;
-  build(request: SandboxImageBuildRequest): Promise<SandboxImage>;
+  build(
+    request: SandboxImageBuildRequest,
+    onBuild?: (tag: string) => void,
+  ): Promise<SandboxImage>;
   removeUnused(
     request: SandboxImageCleanupRequest,
   ): Promise<SandboxImageCleanupResult>;
@@ -277,7 +280,10 @@ export interface SandboxImageTransfer {
     image: SandboxImage,
     hash?: string,
   ): Promise<SandboxImage | null>;
-  buildAndImport(layers: readonly SandboxImageBuildRequest[]): Promise<{
+  buildAndImport(
+    layers: readonly SandboxImageBuildRequest[],
+    onBuild?: (tag: string) => void,
+  ): Promise<{
     readonly image: SandboxImage;
     readonly builder: "docker" | "podman" | "vm";
     readonly sources: readonly BuilderImage[];

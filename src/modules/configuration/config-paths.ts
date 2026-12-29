@@ -3,7 +3,9 @@ import { getHostEnvironment } from "#platform/environment/index.js";
 import { getLogger } from "#platform/logging/index.js";
 
 const PROJECT_SANDBOX_DIR = ".sandbox";
+
 const CONFIG_FILENAME = "config.toml";
+
 const DOCKERFILE_PATH = path.join("docker", "Dockerfile");
 
 /** @testonly */

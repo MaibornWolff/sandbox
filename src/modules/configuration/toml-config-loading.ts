@@ -93,6 +93,14 @@ export function loadTomlConfig(
       cause: error,
     });
   }
+  return parseConfig(content, configPath, onDeprecation);
+}
+
+export function parseConfig(
+  content: string,
+  configPath: string,
+  onDeprecation?: (warning: string) => void,
+) {
   const rawConfig = parseTomlDocument(content, configPath);
   rejectLegacyHostCommandSyntax(rawConfig, configPath);
   const result = tomlConfigSchema.safeParse(rawConfig);
@@ -119,6 +127,6 @@ export function loadTomlConfig(
       onDeprecation(`${formatConfigPath(configPath)}: ${warning}`);
     }
   }
-  logger.debug(`Loaded config from: ${configPath}`);
+  getLogger().debug(`Loaded config from: ${configPath}`);
   return config;
 }

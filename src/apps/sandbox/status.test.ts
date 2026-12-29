@@ -12,8 +12,11 @@ import {
 } from "./__test__/sandbox-app-test.js";
 
 const CLAUDE_SESSION_ID = "6f1c0d3e-9a4b-4c2d-8e7f-1a2b3c4d5e6f";
+
 const SHELL_SESSION_ID = "a82b48cf-c10b-48ed-9fc4-193b80ef2856";
+
 const CODEX_SESSION_ID = "c3d4e5f6-0a1b-4c2d-8e3f-4a5b6c7d8e9f";
+
 const SIMILAR_SESSION_ID = "6f1c0d9a-0000-4000-8000-000000000000";
 
 describe("sandbox status", () => {
@@ -498,7 +501,15 @@ describe("sandbox status --session", () => {
     await using app = await givenSessions();
     const target = app.runtime.instances.find("sandbox-other-aaaa");
     if (!target) throw new Error("Missing other project container");
-    const command = ["tool", "--session", "a b", "--help", ""];
+    const command = [
+      "tool",
+      "--session",
+      "a b",
+      "--json",
+      "--json-schema",
+      "--help",
+      "",
+    ];
     app.processes
       .expectStart({ match: { stdio: "inherit" } })
       .resolveResult({ exitCode: 23, stdout: "", stderr: "" });

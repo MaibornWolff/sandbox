@@ -29,6 +29,7 @@ describe("tomlConfigSchema", () => {
   ])("validates session config: $name", ({ session, valid }) => {
     expect(tomlConfigSchema.safeParse({ session }).success).toBe(valid);
   });
+
   test("validates valid config with all fields", () => {
     const config = {
       mounts: ["/data:/data:ro"],

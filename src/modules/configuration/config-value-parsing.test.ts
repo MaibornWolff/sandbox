@@ -64,9 +64,11 @@ describe("allow_network", () => {
       { host: "db.example.org", wildcard: false, ports: "*" },
     ]);
   });
+
   test("rejects IPv6 when the guest firewall cannot enforce it", () => {
     expect(() => parseAllowedNetworks(["[::1]:443"], "docker")).toThrow("IPv6");
   });
+
   test.each([
     "host:443:22",
     "host:443/udp",

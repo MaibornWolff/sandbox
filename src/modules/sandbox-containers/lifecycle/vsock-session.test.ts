@@ -33,6 +33,7 @@ import { cleanupTestDir, createTestDir } from "#test/utils.js";
 import { createHostEndpoints, startVmSession } from "./session-control.js";
 
 const containerId = "local:7";
+
 function instance() {
   const hostEndpoints = createHostEndpoints();
   const details: SandboxInstanceDetails = {
@@ -67,6 +68,7 @@ def dial(port):
     return s
 module['main'].__globals__['connect_host']=dial
 asyncio.run(module['main'](int(sys.argv[3])))`;
+
 function vm() {
   const { hostEndpoints, inspect } = instance();
   const launches: SandboxExecSpec[] = [];
@@ -115,6 +117,7 @@ function vm() {
     },
   };
 }
+
 function services<T>(run: () => Promise<T>) {
   const sockets = createNodeWebSocketService();
   return runWithDependencies(

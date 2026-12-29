@@ -2,6 +2,7 @@ import type { ProcessTestHarness } from "#platform/process/__test__/index.js";
 import type { ProcessResult } from "#platform/process/index.js";
 
 const ok = (stdout = "") => ({ exitCode: 0, stdout, stderr: "" });
+
 const failed = (stderr: string, exitCode = 1) => ({
   exitCode,
   stdout: "",

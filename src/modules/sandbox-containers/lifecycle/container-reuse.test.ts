@@ -268,6 +268,7 @@ describe("container reuse", () => {
         ),
     ).toHaveLength(0);
   });
+
   test("does not delete another caller's instance before it starts", async () => {
     const harness = createStatefulContainerRuntimeHarness();
     harness.instances.create({

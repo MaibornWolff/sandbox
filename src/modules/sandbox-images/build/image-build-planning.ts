@@ -49,6 +49,7 @@ interface ResolvedLayer {
 }
 
 interface LayerState {
+  built?: boolean;
   localHash: string;
   currentLabelHash: string | null;
   expectedHash: string;

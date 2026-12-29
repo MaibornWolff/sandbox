@@ -166,12 +166,15 @@ export async function runGlobalPackageBinary(
 }
 
 /** Run npm install -g to update a package globally. */
-export async function updateGlobalPackage(packageName: string): Promise<void> {
+export async function updateGlobalPackage(
+  packageName: string,
+  options: { version?: string; interactive?: boolean } = {},
+): Promise<void> {
   try {
     await executeNpm({
       command: "npm",
-      args: ["install", "-g", `${packageName}@latest`],
-      interactive: true,
+      args: ["install", "-g", `${packageName}@${options.version ?? "latest"}`],
+      interactive: options.interactive ?? true,
     });
   } catch (error) {
     const message = errorDetail(error);

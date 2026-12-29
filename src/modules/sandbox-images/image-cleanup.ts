@@ -9,6 +9,7 @@ import { readState, writeState } from "#platform/state/index.js";
 export const SANDBOX_MANAGED_IMAGE_LABEL = "sandbox.managed";
 
 interface RemovalStats {
+  readonly failures?: { resource: string; error: string }[];
   readonly removed: number;
   readonly freedSpace: string;
 }
@@ -25,6 +26,7 @@ async function removeOldImports(
   transfer: SandboxImageTransfer,
 ) {
   let removed = 0;
+  const failures: { resource: string; error: string }[] = [];
   for (const [key, image] of Object.entries(images)) {
     if (
       key !== `${prefix}obsolete:${image.reference}` ||
@@ -46,11 +48,12 @@ async function removeOldImports(
         removed++;
       }
     } catch (error) {
+      failures.push({ resource: image.reference, error: String(error) });
       getLogger().warn(`Kept Microsandbox image ${image.reference}: ${error}`);
     }
   }
 
-  return removed;
+  return { removed, failures };
 }
 
 async function cleanTransferred(
@@ -59,7 +62,7 @@ async function cleanTransferred(
 ): Promise<RemovalStats> {
   const prefix = `${services.imageOwnershipKey}:`;
   const images = readState().sandboxImages ?? {};
-  let removed = await removeOldImports(images, prefix, transfer);
+  let { removed, failures } = await removeOldImports(images, prefix, transfer);
   let bytes = 0;
   for (const builder of ["podman", "docker"] as const) {
     const records = Object.entries(images)
@@ -97,7 +100,7 @@ async function cleanTransferred(
   if (removed) {
     writeState({ sandboxImages: images });
   }
-  return { removed, freedSpace: formatImageSize(bytes) };
+  return { removed, freedSpace: formatImageSize(bytes), failures };
 }
 
 export async function removeUnusedManagedImages(

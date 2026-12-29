@@ -17,20 +17,23 @@ import {
 } from "./commands/cli-options.js";
 import { registerConfigCommands } from "./commands/config-command.js";
 import { registerContainerCommands } from "./commands/container-command.js";
+import { registerDiscoveryCommands } from "./commands/discovery-command.js";
 import { registerEscapeCommand } from "./commands/escape-command.js";
 import { registerLifecycleCommands } from "./commands/lifecycle-command.js";
 import { registerNetworkCommands } from "./commands/network-command.js";
+import { registerTrustCommand } from "./commands/trust/command.js";
 import { rejectUnknownCommand } from "./commands/unknown-command.js";
 import {
   displaySandboxInfo,
   isInsideSandbox,
   requireHost,
 } from "./host-environment.js";
+import type { JsonRegistry } from "./json.js";
 
 /**
  * Register all CLI subcommands
  */
-function registerCommands(program: Command): void {
+function registerCommands(program: Command, json: JsonRegistry): void {
   program.action(async (options, cmd) => {
     const unknownArgs = cmd.args.filter((arg: string) => !arg.startsWith("-"));
     if (unknownArgs.length > 0) {
@@ -95,17 +98,19 @@ Note:
     });
 
   registerEscapeCommand(program);
-  registerLifecycleCommands(program);
-  registerConfigCommands(program);
+  registerLifecycleCommands(program, json);
+  registerConfigCommands(program, json);
   registerAssistCommand(program);
-  registerNetworkCommands(program);
+  registerNetworkCommands(program, json);
   registerContainerCommands(program);
+  registerDiscoveryCommands(program, json);
+  registerTrustCommand(program, json);
 }
 
 /**
  * Run the CLI program
  */
-export function createProgram(): Command {
+export function buildProgram(json: JsonRegistry): Command {
   const program = new Command();
 
   program
@@ -123,7 +128,7 @@ export function createProgram(): Command {
   });
 
   configureGlobalOptions(program);
-  registerCommands(program);
+  registerCommands(program, json);
 
   if (isInsideSandbox()) {
     program.addHelpText(

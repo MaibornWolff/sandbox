@@ -12,6 +12,7 @@ import { selectOne, writeStandardOutput } from "#platform/terminal/index.js";
 export type RuntimeSelection = RuntimeId | "auto";
 
 const AUTO_DETECT_LABEL = "Auto-detect";
+
 const NAME_WIDTH = 16;
 
 function formatStatus(probe: RuntimeProbe): string {

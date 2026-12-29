@@ -2,7 +2,9 @@ import { describe, expect, it } from "bun:test";
 import { expandTildeInMount as expandTildeInMountWithHome } from "./mount-path-resolution.js";
 
 const CONTAINER_HOME = "/home/sandbox";
+
 const hostHome = "/host/home";
+
 const expandTildeInMount = (mount: string): string =>
   expandTildeInMountWithHome(mount, hostHome);
 

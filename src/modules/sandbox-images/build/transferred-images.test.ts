@@ -95,11 +95,11 @@ async function scenario(
       removed.push(image);
       return imports.delete(image.reference);
     },
-    async buildAndImport(layers) {
+    async buildAndImport(layers, onBuild) {
       plans.push(layers);
       const sources = [];
       for (const request of layers) {
-        const image = await shared.imageBuilder.build(request);
+        const image = await shared.imageBuilder.build(request, onBuild);
         sources.push({ ...image, tag: request.tag });
       }
       const image = {
@@ -177,10 +177,13 @@ async function run(
 test("warm and no-build paths check the import without discovery and stale imports cannot start a builder under --no-build", async () =>
   run(async ({ plans, service, projectRoot, imports, user }) => {
     const first = await buildImages(service, { projectRoot });
-    expect(await buildImages(service, { projectRoot })).toEqual(first);
-    expect(await buildImages(service, { projectRoot, noBuild: true })).toEqual(
-      first,
-    );
+    expect(first.layers.every((layer) => layer.built)).toBeTrue();
+    for (const noBuild of [false, true]) {
+      const reused = await buildImages(service, { projectRoot, noBuild });
+      expect(reused.image).toEqual(first.image);
+      expect(reused.imageName).toBe(first.imageName);
+      expect(reused.layers.some((layer) => layer.built)).toBeFalse();
+    }
     const state = readState().sandboxImages ?? {};
     expect(
       state[`${service.imageOwnershipKey}:${first.imageName}`]?.digest,
@@ -266,6 +269,7 @@ for (const runtime of ["docker", "podman"] as const) {
           withUser,
           withProject,
         ));
+
       test(`${name} reuses immutable builder IDs after Microsandbox import, including --no-build`, () =>
         run(
           async ({ service, shared, harness, projectRoot }) => {
@@ -327,4 +331,33 @@ test("a failed import never replaces a verified image record", async () =>
       buildImages(failed, { projectRoot, buildTrigger: "always" }),
     ).rejects.toThrow("import failed");
     expect(readState()).toEqual(previous);
+  }));
+
+test("cleanup reports obsolete import failures alongside successful removals", async () =>
+  run(async ({ service }) => {
+    const images = Object.fromEntries(
+      ["old", "busy"].map((reference) => [
+        `${service.imageOwnershipKey}:obsolete:${reference}`,
+        {
+          reference,
+          digest: "sha256:1",
+          labels: { "sandbox.managed": "true" },
+        },
+      ]),
+    );
+    writeState({ sandboxImages: images });
+    const stats = await removeUnusedManagedImages({
+      ...service,
+      imageTransfer: {
+        ...service.imageTransfer,
+        async removeObsolete(image) {
+          if (image.reference === "busy") throw new Error("in use");
+          return true;
+        },
+      },
+    });
+    expect(stats).toMatchObject({
+      removed: 1,
+      failures: [{ resource: "busy", error: "Error: in use" }],
+    });
   }));

@@ -31,6 +31,7 @@ import { lock } from "./storage.js";
 import { withBuilderVm } from "./vm-builder.js";
 
 type Handle = { reference: string; manifestDigest: string | null };
+
 interface ImageStore {
   list(): Promise<Handle[]>;
   inspect(reference: string): Promise<{
@@ -52,6 +53,7 @@ interface ImageDependencies {
 
 const managed =
   /^localhost\/sandbox-msb:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
+
 const digestPattern = /^sha256:[a-f0-9]{64}$/u;
 
 async function verified(
@@ -193,7 +195,7 @@ export function createMicrosandboxImages(
       await store.remove(image.reference);
       return true;
     },
-    async buildAndImport(layers) {
+    async buildAndImport(layers, onBuild) {
       const request = layers.at(-1);
       if (!request?.labels["dockerfile.hash"]) {
         throw new Error("Missing final image hash.");
@@ -221,7 +223,7 @@ export function createMicrosandboxImages(
           request,
         );
       if (selected.kind === "local") {
-        const result = await selected.builder.build(layers);
+        const result = await selected.builder.build(layers, onBuild);
         const image = await transferFinal(result);
         return { image, builder: result.builder, sources: result.sources };
       }
@@ -233,6 +235,7 @@ export function createMicrosandboxImages(
         );
       }
       const image = await deps.withVm(layers, transferFinal);
+      for (const layer of layers) onBuild?.(layer.tag);
       return { image, builder: "vm", sources: [] };
     },
   };

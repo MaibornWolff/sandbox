@@ -184,55 +184,81 @@ async function collectRawSections(
   });
 }
 
-export async function networkBlockedCommand(
-  options: NetworkLogsOptions,
-): Promise<void> {
+export async function networkReport(options: NetworkLogsOptions) {
   const configuration = getConfigurationService();
   const runtimeProvider = getRuntimeProvider();
-  const logger = getLogger();
-  const terminal = getTerminal();
   const clock = getClock();
+  const raw: {
+    container: SandboxContainer;
+    sections: readonly RawDiagnosticSection[];
+  }[] = [];
+  const failures: { container: string; error: string }[] = [];
   const { projectRoot, runtimeResolution } = await configuration.load(options);
   const { runtime } = await runtimeProvider.resolve(runtimeResolution);
   if (runtime.capabilities.networkEnforcement === "host") {
-    logger.warn(HOST_LOGS_UNAVAILABLE);
-    return;
+    return { available: false, containers: [], raw, failures, entries: [] };
   }
   const containers = await findSandboxContainers(runtime, {
     status: "running",
     projectSlug: generateProjectSlug(projectRoot),
   });
 
-  if (containers.length === 0) {
-    logger.info("No running sandbox containers found for this project.");
-    return;
-  }
-
-  if (options.raw) {
-    for (const container of containers) {
-      logger.debug(
-        `Collecting raw network diagnostics from ${chalk.cyan(container.id.substring(0, 12))}`,
-      );
-      terminal.stdout.write(
-        `${renderRawLogs(container, await collectRawSections(runtime, container.id))}\n`,
-      );
-    }
-    return;
-  }
-
   const allEntries: NetworkLogEntry[] = [];
   for (const container of containers) {
+    if (options.raw) {
+      raw.push({
+        container,
+        sections: await collectRawSections(runtime, container.id),
+      });
+      continue;
+    }
     allEntries.push(
       ...(await collectContainerEntries(
         runtime,
         container,
         options.resolve !== false,
         clock.now(),
+        (error) => failures.push({ container: container.id, error }),
       )),
     );
   }
   const showAllowed = options.status === "all";
   const visible = prepareNetworkLogEntries(allEntries, { showAllowed });
+  return {
+    available: true,
+    containers: containers.map((c) => c.id),
+    raw,
+    failures,
+    entries: visible,
+  };
+}
+
+export async function networkBlockedCommand(
+  options: NetworkLogsOptions,
+): Promise<void> {
+  const {
+    available,
+    containers,
+    raw,
+    entries: visible,
+  } = await networkReport(options);
+  const logger = getLogger();
+  const terminal = getTerminal();
+  const clock = getClock();
+  const showAllowed = options.status === "all";
+  if (!available) {
+    logger.warn(HOST_LOGS_UNAVAILABLE);
+    return;
+  }
+  if (!containers.length) {
+    logger.info("No running sandbox containers found for this project.");
+    return;
+  }
+  if (options.raw) {
+    for (const { container, sections } of raw)
+      terminal.stdout.write(`${renderRawLogs(container, sections)}\n`);
+    return;
+  }
   terminal.stdout.write(`\n${renderTable(visible, clock.now())}\n\n`);
   if (!showAllowed) {
     terminal.stdout.write(

@@ -20,16 +20,19 @@ import {
   PROJECT_TOOL_REGISTRY,
   TOOL_REGISTRY,
 } from "../tools/tool-registry.js";
-import { getToolsById, selectTools } from "../tools/tool-selection.js";
+import { selectTools } from "../tools/tool-selection.js";
 import {
   copyBuildContextFiles,
-  detectBuildContextFiles,
+  planProjectContext,
+  validateToolIds,
 } from "./build-context-detection.js";
 import { displayInitAssistHint } from "./initialization-display.js";
 
-function validateToolIds(toolIds: string[]): string[] {
-  const validIds = PROJECT_TOOL_REGISTRY.map((tool) => tool.id);
-  const invalidIds = toolIds.filter((id) => !validIds.includes(id));
+function validateProjectToolIds(toolIds: string[]): string[] {
+  const { unknown: invalidIds } = validateToolIds(
+    toolIds,
+    PROJECT_TOOL_REGISTRY,
+  );
   const userOnly = invalidIds.filter((id) =>
     TOOL_REGISTRY.some((tool) => tool.id === id),
   );
@@ -39,6 +42,7 @@ function validateToolIds(toolIds: string[]): string[] {
     );
   }
   if (invalidIds.length > 0) {
+    const validIds = PROJECT_TOOL_REGISTRY.map((tool) => tool.id);
     writeStandardOutput(
       chalk.red(`Unknown tool IDs: ${invalidIds.join(", ")}`),
     );
@@ -64,19 +68,6 @@ async function selectProjectTools(
     projectLevel: true,
     preSelectedIds: detectedTools.map((tool) => tool.id),
   });
-}
-
-async function copySelectedBuildContextFiles(
-  selectedToolIds: string[],
-  projectRoot: string,
-  currentDirectory: string,
-): Promise<void> {
-  const selectedTools = getToolsById(selectedToolIds);
-  const detectedFiles = await detectBuildContextFiles(
-    selectedTools,
-    projectRoot,
-  );
-  copyBuildContextFiles(detectedFiles, currentDirectory);
 }
 
 function displayProjectNextSteps(): void {
@@ -119,7 +110,7 @@ export async function initializeProject(toolIds?: string[]): Promise<void> {
 
   const projectRoot = await getRepoRootPath(currentDirectory);
   const selectedToolIds = nonInteractive
-    ? validateToolIds(toolIds)
+    ? validateProjectToolIds(toolIds)
     : await selectProjectTools(projectRoot, PROJECT_TOOL_REGISTRY);
 
   writeStandardOutput();
@@ -130,10 +121,11 @@ export async function initializeProject(toolIds?: string[]): Promise<void> {
     writeStandardOutput();
   }
 
-  await copySelectedBuildContextFiles(
+  const copies = await planProjectContext(
     selectedToolIds,
     projectRoot,
     currentDirectory,
   );
+  copyBuildContextFiles(copies);
   if (!nonInteractive) displayProjectNextSteps();
 }

@@ -124,6 +124,7 @@ Later runs reuse cached images and compatible containers.
 
 ### Integrations
 
+- [JSON commands](docs/JSON.md): discover schemas and review project permissions before launch.
 - [External applications](docs/guides/external-applications.md): connect a host tool to a guest process or Unix socket.
 - [Herdr App integration](docs/guides/herdr-app-integration.md): use Herdr safely inside Sandbox for subagents, agent teams, and background jobs, and view them in Herdr App.
 

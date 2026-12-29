@@ -183,6 +183,7 @@ export async function readyBuilder(
         getLogger().info(`Building ${request.tag} with ${engine}...`);
       }
       const final = await operations.build(request);
+
       if (!matches(final, request)) {
         throw new Error(`Unexpected platform or labels for ${request.tag}.`);
       }
@@ -191,6 +192,7 @@ export async function readyBuilder(
     }
     async function build(
       layers: readonly SandboxImageBuildRequest[],
+      onBuild?: (tag: string) => void,
     ): Promise<ImageBuildResult> {
       const sources: BuilderImage[] = [];
       const { score: start, details, tag } = await match(layers);
@@ -200,6 +202,7 @@ export async function readyBuilder(
       }
       for (const request of layers.slice(start)) {
         final = await buildLayer(request);
+        onBuild?.(request.tag);
         sources.push({
           tag: request.tag,
           reference: final.id,

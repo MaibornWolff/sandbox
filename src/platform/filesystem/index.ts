@@ -1,8 +1,9 @@
 export { fileIntegrity, hashDirectoryContents } from "./directory-snapshot.js";
-export type { FileResult } from "./file.js";
+export type { FileResult, TextFileEntry } from "./file.js";
 export {
   allocationInfo,
   availableBytes,
+  canonicalFileName,
   copyDirectory,
   copyFile,
   copyPathFollowingLinks,
@@ -36,6 +37,7 @@ export {
   resolveRealPath,
   setPathMode,
   setPathModifiedTime,
+  tryCopyPath,
   tryCreateDirectory,
   tryCreateHardLink,
   writeTextFile,

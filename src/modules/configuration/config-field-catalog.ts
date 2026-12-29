@@ -12,6 +12,7 @@ import { microsandboxSchema } from "./microsandbox-options.js";
 import { sizeInput } from "./size.js";
 
 export type MergeStrategy = "accumulate" | "override";
+
 type DefaultDecision = "runtime" | "value" | "optional";
 
 interface ConfigFieldDefinition<

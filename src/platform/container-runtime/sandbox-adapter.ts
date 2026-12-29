@@ -160,7 +160,7 @@ export function createSandboxImageBuilder(
           image.digest
       );
     },
-    async build(request): Promise<SandboxImage> {
+    async build(request, onBuild): Promise<SandboxImage> {
       const existing = await operations.inspect(request.tag);
       if (request.cachePolicy === "use") {
         const labelsMatch =
@@ -179,6 +179,7 @@ export function createSandboxImageBuilder(
         getLogger().info(`Building ${chalk.cyan(request.tag)}...`);
       }
       const image = await operations.build(request);
+      onBuild?.(request.tag);
       if (request.output === "interactive") {
         getLogger().success(`Built ${chalk.cyan(request.tag)}`);
       }

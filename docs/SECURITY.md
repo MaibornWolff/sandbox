@@ -25,7 +25,9 @@ They do not detect malicious instructions or stop destructive edits to writable 
   Repository location alone does not tell Sandbox which files you intend to share.
 - **What do you approve?** Trust applies to the complete project configuration, not just the mounts.
   Before interactive approval, Sandbox shows the resolved host sources, container destinations, and access modes for the requested project mounts.
-  For a symbolic link, review the target, not just the link name.
+  For a mount through a symbolic link, review the target, not just the link name.
+  Review network rules, host commands, settings, hooks and other project requests too.
+  [JSON approval](JSON.md#review-a-project-before-starting-a-guest) binds a decision to the reviewed hash.
 - **When does approval expire?** Sandbox requires approval again when the project configuration or resolved project mount access changes.
   This prevents approval for one folder or access mode from carrying over to another.
 - **What can the agent do?** A read-only mount protects files from changes through that mount, not from being read or copied.

@@ -41,6 +41,7 @@ function createBaseConfig(): Config {
 }
 
 const projectDir = "/test/project";
+
 const tmpDir = os.tmpdir();
 
 describe("applyTomlConfig - override strategy", () => {

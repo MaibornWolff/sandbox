@@ -186,3 +186,21 @@ describe("project trust", () => {
     }
   });
 });
+
+test("a captured configuration cannot become trusted when its directory disappears", () => {
+  const projectRoot = createTestDir("trust-disappeared");
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => cleanupTestDir(projectRoot));
+  const approval = inspectProjectTrust({
+    projectRoot,
+    sandboxDir: path.join(projectRoot, ".sandbox"),
+    storePath: path.join(projectRoot, "store.json"),
+    entries: [{ relativePath: "config.toml", content: "readonly=true" }],
+    config: { readonly: true },
+    mounts: [],
+  });
+  expect(approval.trusted).toBeFalse();
+  expect(() => approval.approve(trustedAt, [])).toThrow(
+    "changed during approval",
+  );
+});

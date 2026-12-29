@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Use [JSON commands](docs/JSON.md) to inspect Sandbox and supply decisions without a terminal.
+  Run `sandbox version --json` for capabilities and add `--json-schema` to a supported command for its response schema.
+  `status --json` keeps its v1 format.
+- Review project permissions with `sandbox trust --json` and approve only the reviewed hash.
+  Terminal prompts now show more than mounts.
+  If `.sandbox/config.toml` is a symbolic link, replace it with a reviewed regular file before loading the project.
+
 - Use `storage = "disk"` in [persist_paths](docs/PERSISTENCE.md#disk-storage) to keep directories on a native Linux filesystem across workspace replacements.
   Disks are project-specific by default.
   Add `global = true` to share a directory.

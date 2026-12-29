@@ -158,7 +158,7 @@ class StatusFailedError extends Error {
   readonly exitCode = 1;
 }
 
-export async function statusCommand(options: StatusOptions): Promise<void> {
+async function readStatus(options: StatusOptions) {
   let status: SandboxStatus;
   try {
     status = await getSandboxStatus(options);
@@ -169,8 +169,13 @@ export async function statusCommand(options: StatusOptions): Promise<void> {
     getTerminal().stderr.write(`${error.message}\n`);
     throw new StatusExitError(error.message, { cause: error });
   }
-  const output = options.json
-    ? JSON.stringify(toStatusDocument(status), null, 2)
-    : renderStatus(status);
-  getTerminal().stdout.write(`${output}\n`);
+  return status;
+}
+
+export async function statusReport(options: StatusOptions) {
+  return toStatusDocument(await readStatus(options));
+}
+
+export async function statusCommand(options: StatusOptions) {
+  getTerminal().stdout.write(`${renderStatus(await readStatus(options))}\n`);
 }

@@ -32,7 +32,7 @@ export {
   getProjectSandboxDir,
   getSandboxConfigDir,
 } from "./config-paths.js";
-export { formatConfigReference } from "./config-reference.js";
+export { formatConfigReference, getConfigFields } from "./config-reference.js";
 export {
   hasGlobChars,
   validateConfig,
@@ -56,6 +56,11 @@ export {
   type NetworkPortSelection,
   networkPortSelectionIncludes,
 } from "./network-port-selection.js";
+export {
+  confirmationSchema,
+  type ProjectConfirmation,
+  trustSchema,
+} from "./project-review.js";
 export { loadTomlConfig } from "./toml-config-loading.js";
 /** @lintignore Public configuration model contract. */
 export {

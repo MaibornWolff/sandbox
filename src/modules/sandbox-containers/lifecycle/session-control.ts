@@ -23,8 +23,11 @@ import { getLogger } from "#platform/logging/index.js";
 import { createControlWatchdog, readControlLines } from "./control-watchdog.js";
 
 const CONTROL_READY = "sandbox-session-control-ready";
+
 const START_HOOK_PULSE = "sandbox-start-hooks-running";
+
 const OUTPUT_LIMIT = 16_384;
+
 export const CONTAINER_START_FAILED = 78;
 
 export function createHostEndpoints() {

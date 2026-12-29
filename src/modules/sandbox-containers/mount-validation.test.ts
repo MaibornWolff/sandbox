@@ -17,7 +17,9 @@ function validateMountPath(path: string, fixture: PlatformFixture): void {
 }
 
 const linux = { platform: "linux" } as const;
+
 const darwin = { platform: "darwin" } as const;
+
 const windows = {
   platform: "win32",
   homeDirectory: "D:\\Users\\sandbox-test",

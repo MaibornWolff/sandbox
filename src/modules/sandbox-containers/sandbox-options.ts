@@ -22,5 +22,4 @@ export interface StopOptions extends SandboxOptions {
 export interface StatusOptions extends SandboxOptions {
   all?: boolean;
   session?: string;
-  json?: boolean;
 }

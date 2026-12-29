@@ -5,6 +5,7 @@ import {
   injectAllowedDomains,
 } from "#modules/configuration/index.js";
 import { resolveTools } from "../tools/tool-resolution.js";
+import { agentPersistence } from "./agent-template.js";
 import { injectPersistPaths } from "./config-template-writing.js";
 
 function parseConfig(text: string) {
@@ -49,11 +50,10 @@ function missingBlocks(
   const tools = resolveTools(toolIds).dependencyClosure;
   const hosts = new Set(tools.flatMap((tool) => tool.allowNetwork ?? []));
   for (const host of network.data ?? []) hosts.delete(host);
-  const missingPaths = new Map(
-    (project ? tools : [])
-      .flatMap((tool) => tool.persistPaths ?? [])
-      .map((entry) => [entry.path, entry]),
-  );
+  const required = project
+    ? tools.flatMap((tool) => tool.persistPaths ?? [])
+    : agentPersistence(toolIds);
+  const missingPaths = new Map(required.map((entry) => [entry.path, entry]));
   for (const entry of paths.data ?? []) missingPaths.delete(entry.path);
 
   return [

@@ -60,6 +60,20 @@ describe("planSupplement", () => {
     ]);
   });
 
+  it("adds only selected agent state and preserves custom storage", () => {
+    const existing = 'persist_paths = [{path = "~/.claude", storage = "disk"}]';
+    const result = planSupplement(existing, ["claude"], false);
+    if (!result) throw new Error("Expected a safe supplement");
+    expect(parse(result.content).persist_paths).toEqual([
+      { path: "~/.claude.json", global: true, default: "{}" },
+      { path: "~/.claude/.credentials.json", global: true, default: "{}" },
+      { path: "~/.claude", storage: "disk" },
+    ]);
+    expect(planSupplement(result.content, ["claude"], false)?.additions).toBe(
+      "",
+    );
+  });
+
   it.each([
     "allow_network = [",
     "allow_network = [1]",

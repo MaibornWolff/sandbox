@@ -11,6 +11,7 @@ import {
   getPathType,
   pathExists,
   readTextFile,
+  realPathOrSelf,
 } from "#platform/filesystem/index.js";
 import { getRepoRootPath } from "#platform/git/index.js";
 import {
@@ -53,8 +54,9 @@ export function detectNetworkPolicy(
   const config = definitions
     .find((definition) => definition.id === "config")
     ?.getPath();
-  return config && getPathType(config) === "file"
-    ? parseNetworkPolicy(readTextFile(config))
+  const target = config && realPathOrSelf(config);
+  return target && getPathType(target) === "file"
+    ? parseNetworkPolicy(readTextFile(target))
     : null;
 }
 

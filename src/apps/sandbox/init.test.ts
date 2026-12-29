@@ -882,7 +882,7 @@ describe("sandbox init", () => {
     app.project.writeConfig('allow_network = ["private.example"]\n');
     const result = await app.cli.run("init", "--project", "--tools", "node");
     expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("Project configuration already exists");
+    expect(result.stderr).toContain("sandbox init --project");
     expect(app.workspace.readProjectFile(".sandbox/config.toml")).toBe(
       'allow_network = ["private.example"]\n',
     );

@@ -102,7 +102,7 @@ function createMissingProjectFiles(
       throw new Error(`Failed to read ${path}: not a regular file`);
     if (readTextFile(path) !== definition.getTemplate(choices)) {
       throw new Error(
-        "Project configuration already exists. Run sandbox config update --project to review changes.",
+        "Project configuration already exists. Run sandbox init --project and choose to customize the project image to change tools.",
       );
     }
     return false;

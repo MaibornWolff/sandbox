@@ -14,7 +14,7 @@ The user and project images are optional.
 Each inherits the tools above it.
 To select project tools without prompts, run `sandbox init --project --tools node,mise-env` from the repository.
 If the project configuration or Dockerfile differs from what Sandbox would generate, the command stops without overwriting it.
-Run `sandbox config update --project` to review changes.
+To change tools, run `sandbox init --project` and answer **Yes** to **Customize the project image?**
 
 ## Install guest tools
 

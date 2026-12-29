@@ -347,6 +347,26 @@ describe("file-definitions", () => {
       }
     });
 
+    it("reads the preset through links only when the target is a file", () => {
+      const root = createTestDir("network-policy-link");
+      try {
+        const [config] = getUserFileDefinitions("restricted");
+        if (!config) throw new Error("Missing config definition");
+        const link = path.join(root, "link.toml");
+        const target = path.join(root, "config.toml");
+        const definitions = [{ ...config, getPath: () => link }];
+        fs.writeFileSync(target, config.getTemplate({ toolIds: [] }));
+        fs.symlinkSync(target, link);
+        expect(detectNetworkPolicy(definitions)).toBe("restricted");
+        fs.unlinkSync(target);
+        expect(detectNetworkPolicy(definitions)).toBeNull();
+        fs.mkdirSync(target);
+        expect(detectNetworkPolicy(definitions)).toBeNull();
+      } finally {
+        cleanupTestDir(root);
+      }
+    });
+
     it("stores and detects each policy and validates generated rules", () => {
       const root = createTestDir("network-policy");
       try {

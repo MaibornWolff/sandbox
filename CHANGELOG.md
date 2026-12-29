@@ -2,30 +2,61 @@
 
 ## [Unreleased]
 
-- Run `sandbox init --network-preset restricted` to generate a user allowlist for just your selected tools and their dependencies.
-  The default [Balanced preset](docs/NETWORK-FIREWALL.md#network-presets) also allows common development services.
-- New user configurations mount [shared skills](docs/MOUNTS.md#share-agent-skills) read-only and include settings, persistence and host credentials only for selected agents.
-  Run `sandbox config update` to review the changes before adopting them.
-- Rerun `sandbox init` to [add missing tool requirements](docs/CONFIGURATION.md#rerun-setup) without replacing your settings.
-- Use `sandbox init --add-tools node` to extend the current selection. Add `--json` to review per-file diffs before applying changes.
-- Use `sandbox init --tools` for [unattended user or project setup](docs/CONFIGURATION.md#set-up-without-prompts), including agents.
-  Both scopes exit with code 2 when files need review. Use `--add-missing` to keep custom settings or `--overwrite` to regenerate files.
-  Agent settings in JSON mode require [review and approval](docs/JSON.md#review-setup).
-- Use [JSON commands](docs/JSON.md) to inspect Sandbox and supply decisions without a terminal.
-  Run `sandbox version --json` for capabilities and add `--json-schema` to a supported command for its response schema.
-  `status --json` keeps its v1 format.
-- Review project permissions with `sandbox trust --json` and approve only the reviewed hash.
-  Terminal prompts now show more than mounts.
-  If `.sandbox/config.toml` is a symbolic link, replace it with a reviewed regular file before loading the project.
+### Safer defaults
 
-- Use `storage = "disk"` in [persist_paths](docs/PERSISTENCE.md#disk-storage) to keep directories on a native Linux filesystem across workspace replacements.
-  Disks are project-specific by default.
-  Add `global = true` to share a directory.
-  On Microsandbox and Apple `container`, you can override the size of a new disk with `size`.
-- `use_named_volume` is deprecated but still uses your existing storage.
-  `sandbox config` and `sandbox doctor` report deprecated settings without adding startup warnings.
-  Switching to `storage = "disk"` selects new storage.
-  Copy data you need before switching.
+New configurations give sandboxed tools less access to your network and host files.
+
+- **Narrower network access:** The default [Balanced preset](docs/NETWORK-FIREWALL.md#network-presets) keeps common development services available without allowing every subdomain of `amazonaws.com`, `azure.com` and `googleapis.com`. Choose **Restricted** to allow only hosts needed by your selected tools and their dependencies.
+- **Read-only skills:** Sandbox now mounts only [`~/.agents/skills`](docs/MOUNTS.md#share-agent-skills) instead of granting write access to all of `~/.agents`.
+- **Agent-specific access:** Sandbox configures host credentials, settings and persistent storage only for agents you select.
+
+**Existing setups keep their permissions.** Run `sandbox config update` to review the new defaults. Adding missing entries alone won’t remove old permissions.
+
+### Setup
+
+Every option in the `sandbox init` wizard is also available through [non-interactive CLI flags](docs/CONFIGURATION.md#set-up-without-prompts).
+
+```bash
+# Interactive setup
+sandbox init
+
+# Non-interactive setup
+sandbox init --tools node,claude \
+  --runtime microsandbox \
+  --network-preset restricted
+```
+
+[Rerun the wizard](docs/CONFIGURATION.md#rerun-setup) to add missing requirements, regenerate files or keep them unchanged.
+
+```bash
+# Preview changes, then add Node without removing other tools
+sandbox init --add-tools node --review
+sandbox init --add-tools node
+```
+
+### Automation
+
+Scripts and AI agents can use [JSON commands](docs/JSON.md) to review project permissions and preview setup changes file by file.
+
+```bash
+sandbox trust --json
+sandbox init --add-tools node --json
+```
+
+### Persistent storage
+
+Use [disk storage](docs/PERSISTENCE.md#disk-storage) to keep directories on a native Linux filesystem across workspace replacements.
+
+```toml
+persist_paths = [
+  { path = "./node_modules", storage = "disk" },
+]
+```
+
+### Migration notes
+
+- `use_named_volume` is deprecated. Existing storage still works. **Copy your data before switching** to `storage = "disk"`, which uses new storage.
+- If `.sandbox/config.toml` is a symbolic link, review its contents and replace the link with a regular file before loading the project.
 
 ## [0.77.0] - 2026-12-17
 

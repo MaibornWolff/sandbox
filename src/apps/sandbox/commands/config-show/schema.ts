@@ -3,6 +3,7 @@ import { result, strings } from "../schema-fields.js";
 
 export const schema = z.object({
   ...result,
+  projectTrust: z.enum(["trusted", "no-config", "no-entry", "hash-mismatch"]),
   projectRoot: z.string(),
   warnings: strings,
   config: z.object({

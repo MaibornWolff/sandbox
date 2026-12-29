@@ -23,9 +23,7 @@ export function registerNetworkLogsCommand(
     .option("--no-resolve", "Skip reverse DNS lookup");
 
   json.report(command, schema, {
-    project: true,
-    text: () =>
-      networkBlockedCommand({ ...network.parent?.opts(), ...command.opts() }),
-    json: () => networkReport(command.optsWithGlobals()),
+    text: () => networkBlockedCommand(command.opts()),
+    json: () => networkReport(command.opts()),
   });
 }

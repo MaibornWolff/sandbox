@@ -85,7 +85,7 @@ test("legacy records remain valid without inventing a baseline", async () => {
     changes: null,
     reason: "hash-mismatch",
   });
-  const execution = app.cli.run("config");
+  const execution = app.cli.run("stop");
   await app.tui.waitForText("Trust this project config?");
   expect(app.tui.output()).toContain("readonly: false");
   await app.tui.user.enter();

@@ -66,6 +66,9 @@ sandbox network logs --status=all
 sandbox network allow
 ```
 
+Like `sandbox status`, `sandbox network logs` uses your user-level runtime settings or automatic detection.
+It ignores project settings and never asks for project trust.
+
 The first command shows blocked requests.
 The second includes allowed requests.
 The third lets you select logged destinations and add them to configuration.

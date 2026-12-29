@@ -22,7 +22,11 @@ import {
 } from "./project-review.js";
 import type { TomlConfig } from "./toml-config-schema.js";
 
-type TrustReason = "no-config" | "trusted" | "no-entry" | "hash-mismatch";
+export type TrustReason =
+  | "no-config"
+  | "trusted"
+  | "no-entry"
+  | "hash-mismatch";
 
 interface ProjectTrustOptions {
   readonly entries?: readonly TextFileEntry[] | null;

@@ -6,6 +6,7 @@ import { schema } from "./schema.js";
 test("log reports preserve filters and source failures", async () => {
   await using app = await setupSandboxAppTest();
   const { run } = await contractClient(app);
+  app.project.writeConfig("invalid TOML");
   const logs = async (...args: string[]) =>
     schema.parse(await run("network logs", "--no-resolve", ...args));
   expect(await logs()).toMatchObject({

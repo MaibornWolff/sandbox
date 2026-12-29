@@ -23,6 +23,7 @@ export type {
 /** @lintignore Public configuration model factory. */
 export { createConfigFromDefaults } from "./config-defaults.js";
 export { CONFIG_FIELD_CATALOG } from "./config-field-catalog.js";
+export { escapeConfigText } from "./config-path-display.js";
 /** @lintignore Public configuration path contract. */
 export {
   getGlobalConfigPath,

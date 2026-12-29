@@ -16,6 +16,7 @@ export {
   execInSession,
   executeInSandbox,
 } from "./lifecycle/container-execution.js";
+export { resolveProjectInspection } from "./lifecycle/container-status.js";
 /** @lintignore Public sandbox container models. */
 export type {
   CleanOptions,

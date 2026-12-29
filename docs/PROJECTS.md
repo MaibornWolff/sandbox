@@ -25,7 +25,9 @@ See [custom images](LAYERED-IMAGES.md) for build commands and [configuration](CO
 Project configuration can expose host files, allow network access, permit host commands, and run Dockerfile instructions.
 Read the complete `.sandbox/` directory before trusting an unfamiliar repository.
 
-Sandbox asks you to trust the directory before using it.
+Run `sandbox config show` to preview merged settings and check project trust without granting approval.
+Sandbox hides environment values until you trust the project.
+Sandbox asks for approval before applying project settings.
 It asks again when the configuration or the resolved access requested by project mounts changes.
 New project configurations include `"./.sandbox:ro"` in `mounts` so agents can read the configuration while editing the rest of the project.
 Remove this entry if you want agents to edit `.sandbox/` too.

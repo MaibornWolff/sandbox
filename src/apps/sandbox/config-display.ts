@@ -7,6 +7,7 @@ import type {
   SettingsEntry,
 } from "#modules/configuration/index.js";
 import {
+  escapeConfigText,
   formatRuntimeOptions,
   getConfigurationService,
   getGlobalDockerfilePath,
@@ -24,7 +25,6 @@ import {
   getGlobalPersistDir,
   getProjectPersistDir,
 } from "#modules/storage/index.js";
-import { getRuntimeProvider } from "#platform/container-runtime/index.js";
 import { getHostEnvironment } from "#platform/environment/index.js";
 import { pathExists } from "#platform/filesystem/index.js";
 import { getTerminal } from "#platform/terminal/index.js";
@@ -35,7 +35,7 @@ import {
 } from "#shared/text/index.js";
 
 // Color helpers for consistent formatting
-const formatPath = (p: string) => chalk.blue(p);
+const formatPath = (p: string) => chalk.blue(escapeConfigText(p));
 
 const formatStatus = (exists: boolean) =>
   exists ? chalk.green("✓") : chalk.dim("○");
@@ -79,7 +79,9 @@ async function displayImages(
  */
 function formatPersistPathEntry(p: PersistPath): string {
   const defaultInfo =
-    p.default !== undefined ? chalk.dim(` [default: ${p.default}]`) : "";
+    p.default !== undefined
+      ? chalk.dim(` [default: ${escapeConfigText(p.default)}]`)
+      : "";
   const onlyIfExistsInfo = p.onlyIfExists ? chalk.dim(" [only_if_exists]") : "";
   const size = p.sizeBytes ? `, ${p.sizeBytes / 1024 ** 2} MiB` : "";
   const storage = p.storage === "disk" ? chalk.dim(` [disk${size}]`) : "";
@@ -177,26 +179,29 @@ function displayVolumes(config: Config): void {
   for (const p of config.persistPaths) {
     if (!p.useNamedVolume) continue;
     const volName = getNamedVolumeName(p.useNamedVolume);
-    writeLine(`  ${chalk.cyan(volName)} ${chalk.dim("→")} ${p.path}`);
+    writeLine(
+      `  ${chalk.cyan(escapeConfigText(volName))} ${chalk.dim("→")} ${escapeConfigText(p.path)}`,
+    );
   }
 }
 
 /**
  * Display environment variables
  */
-function displayEnvironment(env: string[]): void {
-  const allEnv = env;
+function displayEnvironment(allEnv: string[], showValues: boolean): void {
+  if (allEnv.length === 0) return;
+  writeLine(`\n${chalk.bold("Environment Variables:")}`);
 
-  if (allEnv.length > 0) {
-    writeLine(`\n${chalk.bold("Environment Variables:")}`);
+  for (const envVar of allEnv) {
+    const separator = envVar.indexOf("=");
+    if (separator <= 0) continue;
+    const key = envVar.slice(0, separator);
+    const value = envVar.slice(separator + 1);
 
-    allEnv.forEach((envVar) => {
-      const [key, value] = envVar.split("=");
-      if (!key || !value) return;
-
-      const displayValue = redactEnvValue(key, value);
-      writeLine(`  ${chalk.cyan(key)}${chalk.dim("=")}${displayValue}`);
-    });
+    const displayValue = showValues ? redactEnvValue(key, value) : "<redacted>";
+    writeLine(
+      `  ${chalk.cyan(escapeConfigText(key))}${chalk.dim("=")}${escapeConfigText(displayValue)}`,
+    );
   }
 }
 
@@ -283,27 +288,10 @@ async function displaySettings(
   }
 }
 
-/**
- * Show merged configuration
- */
-async function loadDisplayConfig(
-  options: ConfigOverrides,
-  onWarning: (message: string) => void,
-) {
-  const { config, projectRoot, runtimeResolution } =
-    await getConfigurationService().load(options, onWarning);
-  config.runtime =
-    runtimeResolution.configuredRuntime ??
-    (await getRuntimeProvider().resolve(runtimeResolution)).runtime.runtime;
-
-  return { config, projectRoot };
-}
-
 export async function configReport(options: ConfigOverrides) {
   const warnings: string[] = [];
-  const { config, projectRoot } = await loadDisplayConfig(options, (w) =>
-    warnings.push(w),
-  );
+  const { config, projectRoot, projectTrust, runtimeResolution } =
+    await getConfigurationService().preview(options, (w) => warnings.push(w));
   const {
     hooks,
     env,
@@ -315,9 +303,11 @@ export async function configReport(options: ConfigOverrides) {
   } = config;
   return {
     projectRoot,
+    projectTrust,
     warnings,
     config: {
       ...settings,
+      runtime: runtimeResolution.configuredRuntime ?? "auto",
       env: env.map((item) => item.split("=", 1)[0] ?? ""),
       session: {
         wrapper: session.commandWrapper.length > 0,
@@ -332,18 +322,26 @@ export async function configReport(options: ConfigOverrides) {
 }
 
 export async function showConfig(options: ConfigOverrides) {
-  const { config, projectRoot } = await loadDisplayConfig(options, (warning) =>
-    writeLine(chalk.yellow(`Warning: ${warning}`)),
-  );
+  const { config, projectRoot, projectTrust, runtimeResolution } =
+    await getConfigurationService().preview(options, (warning) =>
+      writeLine(chalk.yellow(`Warning: ${warning}`)),
+    );
   writeLine(chalk.bold("\nSandbox Configuration"));
   writeLine(chalk.bold("=====================\n"));
 
-  await displayImages(config.runtime, projectRoot);
+  writeLine(`Project trust: ${projectTrust}\n`);
+  await displayImages(
+    runtimeResolution.configuredRuntime ?? "auto",
+    projectRoot,
+  );
   await displayPersistentPaths(config.persistPaths, projectRoot);
   await displaySettings(config.settings);
   displayMounts(config, projectRoot);
   displayVolumes(config);
-  displayEnvironment(config.env);
+  displayEnvironment(
+    config.env,
+    projectTrust === "trusted" || projectTrust === "no-config",
+  );
   displayHooks(config.hooks);
   displayOptions(config);
 

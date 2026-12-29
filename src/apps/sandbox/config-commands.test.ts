@@ -12,7 +12,7 @@ describe("config commands through the sandbox application", () => {
     const stdout = stripAnsi(result.stdout);
     expect(result.exitCode).toBe(0);
     expect(stdout).toContain("Sandbox Configuration");
-    expect(stdout).toContain("Runtime: docker");
+    expect(stdout).toContain("Runtime: auto");
     expect(stdout).toContain("Readonly: false");
     expect(result.stderr).toBe("");
     expect(defaultResult).toEqual(result);
@@ -288,7 +288,7 @@ command = ["./cleanup"]
     const cache = fs.realpathSync(
       path.join(app.workspace.homeRoot, "demo-cache"),
     );
-    const execution = app.cli.run("config", "show");
+    const execution = app.cli.run("stop");
     await app.tui.waitForText("Trust this project config?");
     const prompt = stripAnsi(app.tui.output());
     expect(prompt).toContain(
@@ -303,11 +303,10 @@ command = ["./cleanup"]
     await app.tui.user.type("y");
     const accepted = await execution;
     expect(accepted.exitCode).toBe(0);
-    expect(stripAnsi(accepted.stdout)).toContain(
-      `${reference} → /reference ro`,
-    );
-    expect(stripAnsi(accepted.stdout)).toContain(`${cache} → /cache rw`);
-    const next = await app.cli.run("config", "show");
+    const preview = stripAnsi((await app.cli.run("config")).stdout);
+    expect(preview).toContain(`${reference} → /reference ro`);
+    expect(preview).toContain(`${cache} → /cache rw`);
+    const next = await app.cli.run("stop");
     expect(next.exitCode).toBe(0);
     expect(stripAnsi(next.stderr)).not.toContain("Trust this project config?");
   });
@@ -316,7 +315,7 @@ command = ["./cleanup"]
     await using app = await setupSandboxAppTest();
     app.workspace.writeRootFile("shared/guide.txt", "reference");
     app.project.writeConfig('mounts = ["../shared/guide.txt:/reference"]\n');
-    const execution = app.cli.run("config", "show");
+    const execution = app.cli.run("stop");
     await app.tui.waitForText("Trust this project config?");
     await app.tui.user.enter();
     const result = await execution;
@@ -337,10 +336,10 @@ command = ["./cleanup"]
     const link = path.join(app.project.root, "reference");
     fs.symlinkSync(first, link);
     app.project.writeConfig('mounts = ["./reference:/reference"]\n');
-    expect((await app.cli.run("--trust", "config", "show")).exitCode).toBe(0);
+    expect((await app.cli.run("--trust", "stop")).exitCode).toBe(0);
     fs.unlinkSync(link);
     fs.symlinkSync(second, link);
-    const execution = app.cli.run("config", "show");
+    const execution = app.cli.run("stop");
     await app.tui.waitForText("Trust this project config?");
     const prompt = stripAnsi(app.tui.output());
     expect(prompt).toContain("Project config or mount access has changed");
@@ -350,7 +349,17 @@ command = ["./cleanup"]
     await app.tui.user.type("y");
     const result = await execution;
     expect(result.exitCode).toBe(0);
-    expect(stripAnsi(result.stdout)).toContain(`${second} → /reference ro`);
+    expect(stripAnsi((await app.cli.run("config")).stdout)).toContain(
+      `${second} → /reference ro`,
+    );
+  });
+
+  test("escapes control characters in previewed mount targets", async () => {
+    await using app = await setupSandboxAppTest({ interactive: false });
+    app.project.writeConfig('mounts = [".:/test\\u001b[2J"]');
+    const result = await app.cli.run("config");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("/test\\u001b[2J");
   });
 
   test("escapes untrusted mount diagnostics before approval, including verbose output", async () => {
@@ -359,7 +368,7 @@ command = ["./cleanup"]
     app.project.writeConfig(
       `mounts = [${JSON.stringify(`/fictional/missing/${control}:/reference`)}]\n`,
     );
-    const execution = app.cli.run("--verbose", "config", "show");
+    const execution = app.cli.run("--verbose", "stop");
     await app.tui.waitForText("Trust this project config?");
     const output = app.tui.output();
     expect(output).not.toContain(control);
@@ -379,7 +388,7 @@ command = ["./cleanup"]
       path.join(app.workspace.root, "private"),
     );
     app.project.writeConfig('mounts = ["./reference:/reference:rw"]\n');
-    const execution = app.cli.run("config", "show");
+    const execution = app.cli.run("stop");
     await app.tui.waitForText("Trust this project config?");
     fs.rmdirSync(reference);
     fs.symlinkSync(privateDirectory, reference);
@@ -396,12 +405,12 @@ command = ["./cleanup"]
     await using app = await setupSandboxAppTest();
     app.workspace.writeRootFile("shared/guide.txt", "reference");
     app.project.writeConfig('mounts = ["../shared/guide.txt:/reference"]\n');
-    expect((await app.cli.run("--trust", "config", "show")).exitCode).toBe(0);
+    expect((await app.cli.run("--trust", "stop")).exitCode).toBe(0);
     app.project.writeConfig('mounts = ["../shared/guide.txt:/reference:rw"]\n');
     const source = fs.realpathSync(
       path.join(app.workspace.root, "shared", "guide.txt"),
     );
-    const execution = app.cli.run("config", "show");
+    const execution = app.cli.run("stop");
     await app.tui.waitForText("Trust this project config?");
     const prompt = stripAnsi(app.tui.output());
     expect(prompt).toContain(
@@ -416,38 +425,45 @@ command = ["./cleanup"]
   test("rejects newly available project mount access without non-interactive approval", async () => {
     await using app = await setupSandboxAppTest({ interactive: false });
     app.project.writeConfig('mounts = ["../shared/guide.txt:/reference"]\n');
-    const initial = await app.cli.run("--trust", "config", "show");
+    const initial = await app.cli.run("--trust", "stop");
     expect(initial.exitCode).toBe(0);
     expect(stripAnsi(initial.stderr)).toContain(
       "Skipping mount because source path does not exist",
     );
     app.workspace.writeRootFile("shared/guide.txt", "reference");
-    const rejected = await app.cli.run("config", "show");
+    const rejected = await app.cli.run("stop");
     expect(rejected.exitCode).toBe(1);
     expect(stripAnsi(rejected.stderr)).toContain("Untrusted project config");
-    const accepted = await app.cli.run("--trust", "config", "show");
+    const accepted = await app.cli.run("--trust", "stop");
     expect(accepted.exitCode).toBe(0);
-    expect(stripAnsi(accepted.stdout)).toContain(" → /reference ro");
+    expect(stripAnsi((await app.cli.run("config")).stdout)).toContain(
+      " → /reference ro",
+    );
     expect(stripAnsi(accepted.stderr)).not.toContain(
       "Trust this project config?",
     );
   });
 
-  test("accepts an untrusted project after confirmation", async () => {
-    await using app = await setupSandboxAppTest();
-    app.project.writeConfig("readonly = true\n");
-    const execution = app.cli.run("config", "show");
-    await app.tui.waitForText("Trust this project config?");
-    await app.tui.user.type("y");
-    const result = await execution;
+  test("previews an untrusted project without exposing host values or approving it", async () => {
+    await using app = await setupSandboxAppTest({
+      interactive: false,
+      variables: { API_TOKEN: "private-value" },
+    });
+    app.project.writeConfig('readonly=true\nenv=["DEBUG=$API_TOKEN"]');
+    const result = await app.cli.run("config", "show");
     expect(result.exitCode).toBe(0);
-    expect(stripAnsi(result.stdout)).toContain("Readonly: true");
+    const output = stripAnsi(result.stdout);
+    expect(output).toContain("Project trust: no-entry");
+    expect(output).toContain("Readonly: true");
+    expect(output).not.toContain("private-value");
+    expect(app.workspace.configFileExists("trusted-projects.json")).toBeFalse();
+    expect(app.runtime.resolvedConfigurations()).toEqual([]);
   });
 
   test("rejects declined and non-interactive untrusted project configuration", async () => {
     await using interactive = await setupSandboxAppTest();
     interactive.project.writeConfig("readonly = true\n");
-    const execution = interactive.cli.run("config", "show");
+    const execution = interactive.cli.run("stop");
     await interactive.tui.waitForText("Trust this project config?");
     await interactive.tui.user.type("n");
     const declined = await execution;
@@ -458,7 +474,7 @@ command = ["./cleanup"]
       interactive: false,
     });
     nonInteractive.project.writeConfig("readonly = true\n");
-    const rejected = await nonInteractive.cli.run("config", "show");
+    const rejected = await nonInteractive.cli.run("stop");
     expect(rejected.exitCode).toBe(1);
     expect(stripAnsi(rejected.stderr)).toContain("Untrusted project config");
   });

@@ -220,6 +220,14 @@ async function getStatusRuntime() {
   return runtime;
 }
 
+export async function resolveProjectInspection() {
+  const runtime = await getStatusRuntime();
+  const root = await getRepoRootPath(
+    getHostEnvironment().currentWorkingDirectory,
+  );
+  return { runtime, projectSlug: generateProjectSlug(root) };
+}
+
 export async function resolveRunningSession(session: string) {
   if (session.length < MIN_SESSION_ID_QUERY_LENGTH) {
     throw new SessionLookupError(
@@ -253,12 +261,9 @@ export async function getSandboxStatus(
       containers: [container],
     };
   }
-  const runtime = await getStatusRuntime();
-  const projectSlug = options.all
-    ? null
-    : generateProjectSlug(
-        await getRepoRootPath(getHostEnvironment().currentWorkingDirectory),
-      );
+  const { runtime, projectSlug } = options.all
+    ? { runtime: await getStatusRuntime(), projectSlug: null }
+    : await resolveProjectInspection();
 
   return {
     projectSlug,

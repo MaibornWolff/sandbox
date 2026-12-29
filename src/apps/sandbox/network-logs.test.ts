@@ -155,7 +155,8 @@ describe("sandbox network logs", () => {
     expect(failed.stderr).toContain("daemon unavailable");
 
     await using podman = await setupSandboxAppTest({ runtime: "podman" });
-    await podman.project.givenConfig({ allowNetwork: [], runtime: "podman" });
+    podman.global.writeConfig('runtime = "podman"');
+    podman.project.writeConfig('runtime = "docker"', { trusted: true });
     const result = await podman.cli.run("network", "logs");
     expect(result.exitCode).toBe(0);
     expect(podman.runtime.resolvedConfigurations()).toEqual(["podman"]);

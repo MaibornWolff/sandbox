@@ -18,7 +18,6 @@ export function registerConfigShowCommand(config: Command, json: JsonRegistry) {
     });
 
   json.report(command, schema, {
-    project: true,
     host: false,
     ...options,
     text: () => showConfig(config.parent?.opts() ?? {}),

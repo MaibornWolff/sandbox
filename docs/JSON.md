@@ -35,7 +35,7 @@ Expect `schemaVersion: 1` and ignore additional fields within a version.
 3. If the person declines, stop. Only after approval, pass the **full hash from that response** as one argument to `sandbox trust --approve "$REVIEWED_HASH" --json` in the same project.
 4. On success, retry the original operation without `--trust`. If files or resolved mounts changed, discard the decision and review again. Do not set `SANDBOX_TRUST_ALL` on the guest launch.
 
-Commands that load project settings can return the same `project-trust` request before accessing the runtime.
+Commands that apply project settings can return the same `project-trust` request before accessing the runtime.
 They ignore `SANDBOX_TRUST_ALL` in JSON mode, but an explicit `--trust` still bypasses review.
 `changes` is `null` without an approved snapshot, including for legacy approvals.
 Otherwise `permissions` and `files` under `changes` list added, removed and modified field names or relative paths.
@@ -50,7 +50,12 @@ Use `--` before guest arguments to [preserve application streams](guides/externa
 
 ## Inspect and change a workspace
 
-- `sandbox config --json` is short for `sandbox config show --json`. It reports merged settings with environment names, not values. `sandbox config schema --json` describes TOML fields, defaults and merge rules.
+`sandbox config show --json` (alias `sandbox config --json`) previews merged settings without requesting or granting trust.
+It reads current files, not a running guest’s settings, and reports environment names without values.
+If no runtime is configured, `config.runtime` is `auto`.
+Check `projectTrust` for `trusted`, `no-config`, `no-entry` (never approved) or `hash-mismatch` (changed since approval).
+
+- `sandbox config schema --json` describes TOML fields, defaults and merge rules.
 - `sandbox doctor --json` checks the user configuration, runtime and settings. `sandbox network logs --json` (alias `network l`) reports blocked requests. Add `--status all`, `--no-resolve` or `--raw` as needed. Raw sections can contain private session output. Check `available` and `failures` before interpreting an empty list.
 - `sandbox stop --json` previews running containers in the current project. `--all` includes other projects. `sandbox clean --json` removes stopped containers across projects and cleans unused resources **without a prompt**. `--all` includes running containers. Only `--data` requires confirmation for clean. Retry a confirmed operation with the same scope and `--force`. This acts on the current resources, not a frozen list.
 - `sandbox build --json` and `sandbox upgrade --json` report runtime, elapsed milliseconds and layer outcomes. `selected` reflects `--user` or `--project`, `built` indicates builder execution, and `cache` indicates whether caching was allowed. Upgrade bypasses cache for selected layers, as does `build --no-cache`.

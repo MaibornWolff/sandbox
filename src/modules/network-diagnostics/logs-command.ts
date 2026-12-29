@@ -1,18 +1,15 @@
 import chalk from "chalk";
-import type { ConfigOverrides } from "#modules/configuration/index.js";
-import { getConfigurationService } from "#modules/configuration/index.js";
 import {
   findSandboxContainers,
+  resolveProjectInspection,
   type SandboxContainer,
 } from "#modules/sandbox-containers/index.js";
 import { getClock } from "#platform/clock/index.js";
 import type { SandboxRuntime } from "#platform/container-runtime/index.js";
-import { getRuntimeProvider } from "#platform/container-runtime/index.js";
 import type { ContainerLogSource } from "#platform/container-system/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import { getTerminal } from "#platform/terminal/index.js";
 import { getErrorMessage } from "#shared/errors/index.js";
-import { generateProjectSlug } from "#shared/text/index.js";
 import { formatRelativeTime } from "#shared/time/index.js";
 import {
   buildContainerNetworkStateCommand,
@@ -32,7 +29,7 @@ import {
   type RawDiagnosticSection,
 } from "./network-log-presentation.js";
 
-interface NetworkLogsOptions extends ConfigOverrides {
+interface NetworkLogsOptions {
   readonly status?: "all" | "blocked";
   readonly raw?: boolean;
   readonly resolve?: boolean;
@@ -185,22 +182,19 @@ async function collectRawSections(
 }
 
 export async function networkReport(options: NetworkLogsOptions) {
-  const configuration = getConfigurationService();
-  const runtimeProvider = getRuntimeProvider();
   const clock = getClock();
   const raw: {
     container: SandboxContainer;
     sections: readonly RawDiagnosticSection[];
   }[] = [];
   const failures: { container: string; error: string }[] = [];
-  const { projectRoot, runtimeResolution } = await configuration.load(options);
-  const { runtime } = await runtimeProvider.resolve(runtimeResolution);
+  const { runtime, projectSlug } = await resolveProjectInspection();
   if (runtime.capabilities.networkEnforcement === "host") {
     return { available: false, containers: [], raw, failures, entries: [] };
   }
   const containers = await findSandboxContainers(runtime, {
     status: "running",
-    projectSlug: generateProjectSlug(projectRoot),
+    projectSlug,
   });
 
   const allEntries: NetworkLogEntry[] = [];

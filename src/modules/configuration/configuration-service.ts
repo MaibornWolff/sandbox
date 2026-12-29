@@ -39,6 +39,7 @@ import {
   getTrustStorePath,
   inspectProjectTrust,
   readProjectFiles,
+  type TrustReason,
 } from "./project-trust.js";
 import { loadTomlConfig, parseConfig } from "./toml-config-loading.js";
 import type { TomlConfig } from "./toml-config-schema.js";
@@ -48,6 +49,14 @@ type ConfigTarget = "global" | "project";
 
 interface ConfigurationService {
   reviewProject(approve?: string): Promise<TrustResponse>;
+  preview(
+    options: ConfigOverrides,
+    onDeprecation: (warning: string) => void,
+  ): Promise<
+    Omit<LoadConfigResult, "projectTrustHash"> & {
+      projectTrust: TrustReason;
+    }
+  >;
   load(
     options: ConfigOverrides,
     onDeprecation?: (warning: string) => void,
@@ -250,55 +259,77 @@ export function createConfigurationService(
     return approval.hash;
   }
 
+  async function readInputs(onDeprecation?: (warning: string) => void) {
+    logger.startTiming("Load configuration");
+    const projectRoot = await getRepoRootPath(
+      environment.currentWorkingDirectory,
+    );
+    const globalConfig = loadTomlConfig(globalConfigPath, onDeprecation);
+    const project = readProject(projectRoot, onDeprecation);
+    return { globalConfig, project };
+  }
+
+  function merge(
+    { globalConfig, project }: Awaited<ReturnType<typeof readInputs>>,
+    options: ConfigOverrides,
+  ) {
+    const {
+      projectRoot,
+      config: projectConfig,
+      mounts: projectMounts,
+    } = project;
+    const configuredRuntime = projectConfig?.runtime ?? globalConfig?.runtime;
+    const config = createUserConfig(globalConfig);
+    if (globalConfig) {
+      applyTomlConfig({
+        config,
+        toml: globalConfig,
+        source: "global",
+        mounts: resolveTomlMounts(globalConfig, projectRoot, false),
+        variables: environment.variables,
+      });
+    }
+    if (projectConfig) {
+      applyTomlConfig({
+        config,
+        toml: projectConfig,
+        source: "project",
+        mounts: projectMounts,
+        variables: environment.variables,
+      });
+    }
+    applyCliOptions(config, options, projectRoot, environment.variables);
+    if (config.noProxy && !config.fullNetwork) {
+      logger.error("--no-proxy requires --full-network to be enabled.");
+      throw new ConfigurationExitError("Invalid network configuration.");
+    }
+    logger.endTiming("Load configuration");
+    return {
+      config,
+      projectRoot,
+      runtimeResolution: {
+        ...(configuredRuntime ? { configuredRuntime } : {}),
+        options: config.runtimes,
+      },
+    };
+  }
+
   return {
     reviewProject,
+    async preview(options, onDeprecation) {
+      const inputs = await readInputs(onDeprecation);
+      return {
+        ...merge(inputs, options),
+        projectTrust: inputs.project.approval.reason,
+      };
+    },
     async load(options, onDeprecation) {
-      logger.startTiming("Load configuration");
-      const projectRoot = await getRepoRootPath(
-        environment.currentWorkingDirectory,
-      );
-      const globalConfig = loadTomlConfig(globalConfigPath, onDeprecation);
-      const project = readProject(projectRoot, onDeprecation);
-      const { config: projectConfig, mounts: projectMounts } = project;
+      const inputs = await readInputs(onDeprecation);
       const projectTrustHash = await checkProjectTrust(
-        project,
+        inputs.project,
         options.trust ?? false,
       );
-      const configuredRuntime = projectConfig?.runtime ?? globalConfig?.runtime;
-      const config = createUserConfig(globalConfig);
-      if (globalConfig) {
-        applyTomlConfig({
-          config,
-          toml: globalConfig,
-          source: "global",
-          mounts: resolveTomlMounts(globalConfig, projectRoot, false),
-          variables: environment.variables,
-        });
-      }
-      if (projectConfig) {
-        applyTomlConfig({
-          config,
-          toml: projectConfig,
-          source: "project",
-          mounts: projectMounts,
-          variables: environment.variables,
-        });
-      }
-      applyCliOptions(config, options, projectRoot, environment.variables);
-      if (config.noProxy && !config.fullNetwork) {
-        logger.error("--no-proxy requires --full-network to be enabled.");
-        throw new ConfigurationExitError("Invalid network configuration.");
-      }
-      logger.endTiming("Load configuration");
-      return {
-        config,
-        projectRoot,
-        projectTrustHash,
-        runtimeResolution: {
-          ...(configuredRuntime ? { configuredRuntime } : {}),
-          options: config.runtimes,
-        },
-      };
+      return { ...merge(inputs, options), projectTrustHash };
     },
     verifyProjectTrust(projectRoot, expectedHash) {
       const current = readProject(projectRoot).approval;

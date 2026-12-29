@@ -8,18 +8,12 @@ import {
 } from "./__test__/json-contract.js";
 import { setupSandboxAppTest } from "./__test__/sandbox-app-test.js";
 
-const projectCommands = [
-  "config show",
-  "network logs",
-  "network allow",
-  "stop",
-  "clean",
-  "build",
-  "upgrade",
-];
+const projectCommands = ["network allow", "stop", "clean", "build", "upgrade"];
 
 const commands = [
   ...projectCommands,
+  "config show",
+  "network logs",
   "status",
   "trust",
   "version",
@@ -98,7 +92,10 @@ test("native review, explicit approval and retry share one trust contract", asyn
   expect((await run("trust", "--approve", review.hash)).reason).toBe(
     "approved",
   );
-  expect(await run("config")).toMatchObject({ config: { readonly: true } });
+  expect(await run("config")).toMatchObject({
+    projectTrust: "trusted",
+    config: { readonly: true },
+  });
   expect((await run("trust")).reason).toBe("trusted");
 });
 
@@ -115,13 +112,18 @@ test("aliases advertise JSON support and return the canonical schema", async () 
   }
 });
 
-test("a JSON project operation does not consent through the environment", async () => {
+test("JSON inspection does not consent through the environment", async () => {
   await using app = await setupSandboxAppTest({
     variables: { SANDBOX_TRUST_ALL: "1" },
   });
   app.project.writeConfig("readonly=true");
-  expect(await app.cli.run("config", "--json")).toEqual(
-    await app.cli.run("trust", "--json"),
+  const { run, input } = await contractClient(app);
+  expect(await run("config")).toMatchObject({
+    projectTrust: "no-entry",
+    config: { readonly: true },
+  });
+  expect(await input("network allow", "project-trust")).toEqual(
+    await input("trust", "project-trust"),
   );
   expect(app.workspace.configFileExists("trusted-projects.json")).toBeFalse();
 });
@@ -134,11 +136,17 @@ test("redaction includes diagnostics for missing environment expansions", async 
   expect(result.stderr + result.stdout).not.toContain("secret-");
 });
 
-test("config and logs request the exact project review before runtime resolution", async () => {
+test("config show previews changed settings without approving them", async () => {
   await using app = await setupSandboxAppTest();
-  app.project.writeConfig("full_network=true");
-  const review = await app.cli.run("trust", "--json");
-  for (const args of [["config"], ["network", "l"]])
-    expect(await app.cli.run(...args, "--json")).toEqual(review);
+  const { run, input } = await contractClient(app);
+  await app.project.givenConfig({ allowNetwork: [] });
+  app.project.writeConfig('readonly=true\nenv=["TOKEN=hidden"]');
+  const report = await run("config show");
+  expect(report).toMatchObject({
+    projectTrust: "hash-mismatch",
+    config: { readonly: true, env: ["TOKEN"], runtime: "auto" },
+  });
+  expect(JSON.stringify(report)).not.toContain("hidden");
   expect(app.runtime.resolvedConfigurations()).toEqual([]);
+  expect((await input("trust", "project-trust")).reason).toBe("hash-mismatch");
 });

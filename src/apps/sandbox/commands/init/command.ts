@@ -48,7 +48,12 @@ export function registerInitCommand(program: Command, json: JsonRegistry) {
     )
     .option(
       "--tools <ids>",
-      "Non-interactive tool selection (comma-separated IDs, e.g. node,mise-env)",
+      "Set the entire tool selection (comma-separated IDs, e.g. node,mise-env)",
+      parseIds,
+    )
+    .option(
+      "--add-tools <ids>",
+      "Add tools to the current selection without replacing custom edits",
       parseIds,
     )
     .option(

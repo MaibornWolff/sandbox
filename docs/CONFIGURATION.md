@@ -29,7 +29,18 @@ To narrow access, review the replacement or edit `allow_network` directly.
 
 ## Set up without prompts
 
-Pass `--tools` with comma-separated tool and agent IDs, or `--tools ''` for none.
+To keep your current tools and add another, run:
+
+```bash
+sandbox init --add-tools node
+sandbox init --project --add-tools python --review
+```
+
+Sandbox reads the `# Tools:` header from the Dockerfile. It updates generated files directly if they still match their templates.
+If a file to update contains local changes, setup stops before writing. Run again with `--review` to see the diff.
+If Sandbox cannot read the selection from an existing Dockerfile, specify the complete list instead.
+
+Use `--tools` to set the **entire selection**, or `--tools ''` for none.
 User setup reuses your saved runtime and network preset, falling back to `auto` and `balanced`.
 
 ```bash
@@ -50,7 +61,7 @@ If existing files need review, the command exits with code 2.
 
 ### Configure agent settings
 
-These options require user setup with `--tools`.
+These options require user setup with `--tools` or `--add-tools`.
 Include each agent you want to configure in the tool list.
 
 - `--copy-settings claude,pi` imports host settings into [shared Sandbox settings](SETTINGS-SYNC.md). Directories named `sessions` are excluded. **Check the source files for secrets first.**

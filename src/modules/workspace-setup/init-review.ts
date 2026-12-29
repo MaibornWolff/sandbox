@@ -1,4 +1,5 @@
 import { getErrorMessage } from "#shared/errors/index.js";
+import { readActiveRuntime } from "./files/config-template-writing.js";
 import {
   generateUnifiedDiff,
   printColoredDiff,
@@ -9,61 +10,70 @@ import {
   planFiles,
   planHash,
 } from "./files/file-plan.js";
-import type {
-  FileDefinition,
-  TemplateChoices,
+import {
+  type FileDefinition,
+  getUserFileDefinitions,
+  type TemplateChoices,
 } from "./files/generated-file-definition.js";
+import { parseNetworkPolicy } from "./files/network-policy.js";
 import { planSupplement } from "./files/supplement.js";
 
-export interface ReviewOptions {
+export interface FileDecisions {
+  mode: "text" | "json";
+  automatic?: boolean;
   preview?: boolean;
-  skipFiles?: boolean;
-  settings?: string;
   apply?: string;
-  overwrite?: string;
+  overwrite: Set<string>;
   addMissing?: string;
 }
 
-type InitFile = FilePlan & { supplement: ReturnType<typeof planSupplement> };
+interface ReviewOptions extends FileDecisions {
+  previous: string[];
+  additive: boolean;
+  settings?: string;
+}
+
+type InitFile = FilePlan & {
+  action: "create" | "replace";
+  diffBase: "current" | "template";
+  baseline: string;
+  supplement: ReturnType<typeof planSupplement>;
+};
 
 export function reviewInit(
   definitions: FileDefinition[],
   template: TemplateChoices,
   project: boolean,
   options: ReviewOptions,
-  textMode: boolean,
 ) {
-  const plan = planInit(definitions, template, project);
+  const plan = planInit(definitions, template, project, options.previous);
   const changes = plan.filter((file) => file.current !== file.replacement);
   const hash = planHash(plan, options.settings);
-  const decided =
-    options.skipFiles ||
-    options.overwrite !== undefined ||
-    options.addMissing !== undefined;
-  if (options.apply !== undefined && options.apply !== hash)
+  const { apply, overwrite, addMissing, mode } = options;
+  if (apply !== undefined && apply !== hash)
     throw new Error("Initialization plan changed. Review it again.");
-  if (requiresReview(changes, options, textMode, Boolean(decided))) {
-    if (textMode && options.preview) showChanges(changes);
-    return requestReview(changes, hash, project, textMode);
+  if (requiresReview(changes, options)) {
+    if (options.preview) showChanges(changes);
+    return requestReview(changes, hash, project, Boolean(options.settings));
   }
-  const autoCreate = textMode && !decided;
-  const overwrite =
-    autoCreate || (textMode && options.overwrite === "*")
-      ? new Set(plan.map((file) => file.id))
-      : new Set(options.overwrite?.split(","));
-  validateDecisions(plan, overwrite, options.addMissing);
-  return applyDecisions(plan, overwrite, options.addMissing, textMode);
+  validateDecisions(plan, overwrite, addMissing);
+  return applyDecisions(plan, overwrite, addMissing, mode === "text");
 }
 
-function requiresReview(
-  changes: InitFile[],
-  options: ReviewOptions,
-  textMode: boolean,
-  decided: boolean,
+export function canApplyAutomatically(
+  files: Pick<InitFile, "action" | "diffBase">[],
+  additive: boolean,
 ) {
-  if (!textMode || options.preview)
+  return files.every(
+    (file) =>
+      file.action === "create" || (additive && file.diffBase === "current"),
+  );
+}
+
+function requiresReview(changes: InitFile[], options: ReviewOptions) {
+  if (options.mode === "json" || options.preview)
     return !options.apply && (changes.length > 0 || Boolean(options.settings));
-  return !decided && changes.some((file) => file.current !== null);
+  return options.automatic && !canApplyAutomatically(changes, options.additive);
 }
 
 function showChanges(changes: InitFile[]) {
@@ -88,19 +98,52 @@ function showChanges(changes: InitFile[]) {
   }
 }
 
+function previousTemplates(
+  plan: FilePlan[],
+  definitions: FileDefinition[],
+  project: boolean,
+  previous: string[],
+) {
+  const config = plan.find((file) => file.id === "config")?.current ?? "";
+  const originals = project
+    ? definitions
+    : getUserFileDefinitions(parseNetworkPolicy(config) ?? "balanced");
+  const choices = { toolIds: previous, runtime: readActiveRuntime(config) };
+  return new Map(originals.map((def) => [def.id, def.getTemplate(choices)]));
+}
+
 function planInit(
   definitions: FileDefinition[],
   template: TemplateChoices,
   project: boolean,
+  previous: string[],
 ): InitFile[] {
   try {
-    return planFiles(definitions, template).map((file) => ({
-      ...file,
-      supplement:
-        file.id === "config" && file.current !== null
-          ? planSupplement(file.current, template.toolIds, project)
-          : null,
-    }));
+    const plan = planFiles(definitions, template);
+    const baseline = previousTemplates(plan, definitions, project, previous);
+    return plan.map((file) => {
+      if (file.current === null)
+        return {
+          ...file,
+          action: "create",
+          baseline: "",
+          diffBase: "current",
+          supplement: null,
+        };
+      const original = baseline.get(file.id);
+      if (original === undefined)
+        throw new Error(`Missing template for ${file.id}`);
+      return {
+        ...file,
+        action: "replace",
+        baseline: original,
+        diffBase: file.current === original ? "current" : "template",
+        supplement:
+          file.id === "config"
+            ? planSupplement(file.current, template.toolIds, project)
+            : null,
+      };
+    });
   } catch (error) {
     throw new Error(
       `Failed to write initialization files: ${getErrorMessage(error)}`,
@@ -109,10 +152,20 @@ function planInit(
   }
 }
 
-function describeChange({ id, path, replacement, supplement }: InitFile) {
+function describeChange(file: InitFile) {
+  const { id, path, action, diffBase, baseline, replacement, supplement } =
+    file;
   return {
     id,
     path,
+    action,
+    diffBase,
+    diff: generateUnifiedDiff(
+      baseline,
+      replacement,
+      action === "create" ? "/dev/null" : path,
+      path,
+    ),
     replacement,
     ...(supplement?.additions && { supplement: supplement.additions }),
   };
@@ -170,21 +223,44 @@ function applyDecisions(
   return result;
 }
 
+function reviewContext(changes: InitFile[], settings: boolean) {
+  const steps = ["Repeat the same setup options with --apply <hash>."];
+  if (changes.length) {
+    if (changes.some((file) => file.diffBase === "template"))
+      steps.push(
+        "For diffBase template, the diff excludes local edits. Compare it with the local file before applying changes manually.",
+      );
+    const ids = changes.map((file) => file.id).join(",");
+    steps.push(
+      `Use --overwrite ${ids} for all listed files or omit IDs to skip files.`,
+    );
+    if (changes.some((file) => file.supplement?.additions))
+      steps.push(
+        "To preserve custom config entries, use --add-missing config instead of overwriting config.",
+      );
+  }
+  if (settings)
+    steps.push(
+      "Approval applies the requested agent settings even if you skip all files.",
+    );
+  return steps.join(" ");
+}
+
 function requestReview(
   changes: InitFile[],
   hash: string,
   project: boolean,
-  textMode: boolean,
+  settings: boolean,
 ) {
   const scope: "project" | "user" = project ? "project" : "user";
   return {
     type: "selection" as const,
     id: "init-files" as const,
     scope,
-    message: "Choose files to create or update",
-    context: textMode
-      ? "Use --overwrite to regenerate files or --add-missing to add tool requirements to the existing config."
-      : "Retry with --apply <hash> and --overwrite <ids> or --add-missing config. Omitted files are skipped.",
+    message: settings
+      ? "Review agent settings and any file changes"
+      : "Choose files to create or replace",
+    context: reviewContext(changes, settings),
     default: [],
     hash,
     files: changes.map(describeChange),

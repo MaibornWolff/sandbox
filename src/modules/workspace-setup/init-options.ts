@@ -13,6 +13,7 @@ export interface InitOptions {
   addMissing?: string | true;
   project?: boolean;
   tools?: string[];
+  addTools?: string[];
   runtime?: string;
 }
 
@@ -37,10 +38,17 @@ export function hasSettings(options: InitOptions) {
 }
 
 export function validateScope(options: InitOptions) {
+  if (options.addTools && (options.tools || options.configOnly))
+    throw new Error("Use --add-tools without --tools or --config-only.");
+  if (options.addTools?.includes(""))
+    throw new Error("Specify tool IDs with --add-tools.");
   if (options.configOnly && (!options.project || options.tools))
     throw new Error("Use --config-only with --project and without --tools.");
-  if (hasSettings(options) && (options.project || !options.tools))
+  if (
+    hasSettings(options) &&
+    (options.project || (!options.tools && !options.addTools))
+  )
     throw new Error(
-      "Agent settings require user-level --tools without --project.",
+      "Agent settings require user-level --tools or --add-tools without --project.",
     );
 }

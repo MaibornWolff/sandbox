@@ -43,7 +43,7 @@ export async function initCommand(options: InitOptions): Promise<InitResult> {
     }
     if (options.apply !== undefined)
       throw new Error("Use --json with --apply.");
-    if (options.tools || options.configOnly) {
+    if (options.tools || options.addTools || options.configOnly) {
       await runTextSetup(options);
       return "unattended";
     }
@@ -54,7 +54,7 @@ export async function initCommand(options: InitOptions): Promise<InitResult> {
       options.skipFiles
     )
       throw new Error(
-        "File decisions require --tools or --project --config-only.",
+        "File decisions require --tools, --add-tools or --project --config-only.",
       );
     const networkPreset = parseNetworkPreset(options);
     if (options.project) {

@@ -59,8 +59,13 @@ Use `--` before guest arguments to [preserve application streams](guides/externa
 
 Inspect `sandbox init --json` or `sandbox init --project --json` for available choices.
 Choose tools and agents with [the same IDs as in text mode](CONFIGURATION.md#set-up-without-prompts), for example `--tools node,claude`.
-User setup also requires `--runtime`, for example `--runtime auto`.
-By default, JSON setup creates missing files and skips existing ones.
+With `--tools`, user setup also requires `--runtime`, for example `--runtime auto`.
+To extend the existing selection, use `sandbox init --json --add-tools node` instead.
+This reuses the saved runtime and starts a review without writing files. Repeat `--add-tools node` when applying the plan.
+If anything is missing, the `init` selection lists `requiredFlags`.
+
+With `--tools`, JSON setup creates missing files and skips existing ones (`mode: "create-only"`).
+A successful result does not mean skipped files match your tool selection.
 Use this mode to copy missing project build inputs, which review mode skips.
 
 **Agent settings require review and explicit approval.**
@@ -71,7 +76,16 @@ For example, preview a user setup that imports Claude settings:
 sandbox init --json --review --runtime auto --tools claude --copy-settings claude
 ```
 
-For `init-files`, review each `replacement`, any `supplement` (new entries only) and the requested settings changes.
+If nothing would change, `--review` returns a result with `mode: "review"` and exit code 0.
+Otherwise, it returns an `init-files` selection and exit code 2 without writing files.
+Check `tools` and `removedTools` before replacing the Dockerfile. `--tools` sets the entire selection.
+Review each file’s `action` (`create` or `replace`), `replacement`, any `supplement` (new entries only) and the requested settings changes.
+
+To apply changes manually, inspect each file’s unified `diff`:
+
+- `diffBase: "current"` compares the current file (or an empty file for creation) with the proposed file.
+- `diffBase: "template"` compares generated templates for the previous and proposed selections. It excludes local edits and may be empty even when the file differs. Read the local file and merge the relevant changes yourself. Do not apply this diff blindly.
+
 After approval, set `PLAN_HASH` to the response’s `hash` and repeat the same flags with `--apply`:
 
 ```bash
@@ -79,7 +93,8 @@ sandbox init --json --review --runtime auto --tools claude --copy-settings claud
   --apply "$PLAN_HASH" --overwrite config,dockerfile
 ```
 
-To keep custom config entries, use `--add-missing config --overwrite dockerfile` instead.
+Check `created`, `updated`, `skipped` and `failures` in the `mode: "apply"` result.
+If the config has a `supplement`, keep custom entries with `--add-missing config --overwrite dockerfile` instead.
 Sandbox skips any file IDs you omit.
 For settings only, pass `--apply "$PLAN_HASH"` without file IDs instead of using `--skip-files`.
 Sandbox applies the reviewed agent settings and leaves the config and Dockerfile untouched.

@@ -3,6 +3,7 @@ import {
   detectExistingRuntime,
   detectExistingTools,
   detectNetworkPolicy,
+  type FileDefinition,
   getReportFileDefinitions,
   getUserFileDefinitions,
 } from "./files/generated-file-definition.js";
@@ -12,7 +13,7 @@ import {
   type InitOptions,
   parseNetworkPreset,
 } from "./init-options.js";
-import { type ReviewOptions, reviewInit } from "./init-review.js";
+import { type FileDecisions, reviewInit } from "./init-review.js";
 import { planAgentSettings } from "./initialization/agent-settings-plan.js";
 import { validateToolIds } from "./initialization/build-context-detection.js";
 import { TOOL_REGISTRY } from "./tools/tool-registry.js";
@@ -43,11 +44,22 @@ export function setupTools(project: boolean, tools?: string[]) {
   };
 }
 
+function toolSelection(options: InitOptions, definitions: FileDefinition[]) {
+  if (!options.configOnly && !options.addTools) return { ids: options.tools };
+  const previous = detectExistingTools(definitions);
+  if (!options.addTools) return { ids: previous.toolIds, previous };
+  if (
+    previous.hasDockerfile &&
+    (!previous.hasToolComment || previous.unknown.length)
+  )
+    throw new Error(
+      "Cannot infer the current selection. Check the Dockerfile’s # Tools: header or supply the complete list with --tools.",
+    );
+  return { ids: [...previous.toolIds, ...options.addTools], previous };
+}
+
 export async function resolveSetup(options: InitOptions) {
   const requested = parseNetworkPreset(options);
-  const needsSelection =
-    !options.configOnly &&
-    (!options.tools || (!options.project && !options.runtime));
   const project = Boolean(options.project);
   const scope = project ? "project" : "user";
   const runtimes = project ? [] : [...RUNTIME_IDS, "auto"];
@@ -66,9 +78,7 @@ export async function resolveSetup(options: InitOptions) {
   const definitions = options.configOnly
     ? all.filter((file) => file.id === "config")
     : all;
-  const ids = options.configOnly
-    ? detectExistingTools(all).toolIds
-    : options.tools;
+  const { ids, previous } = toolSelection(options, all);
   const { tools, choices } = setupTools(project, ids);
   const runtime =
     options.runtime === undefined && !project
@@ -77,7 +87,7 @@ export async function resolveSetup(options: InitOptions) {
   const template = { toolIds: tools, runtime };
   return {
     template,
-    needsSelection,
+    previous,
     project,
     scope,
     runtimes,
@@ -94,23 +104,26 @@ type Setup = Awaited<ReturnType<typeof resolveSetup>>;
 export function applySetup(
   setup: Setup,
   options: InitOptions,
-  decisions: ReviewOptions,
-  textMode: boolean,
+  decisions: FileDecisions,
 ) {
   const { definitions, template, project, tools, policy } = setup;
   const settings = hasSettings(options)
     ? planAgentSettings(tools, options)
     : undefined;
-  const result = reviewInit(
-    definitions,
-    template,
-    project,
-    { ...decisions, settings: settings?.fingerprint },
-    textMode,
-  );
-  if ("type" in result) return { ...result, agentSettings: settings?.actions };
+  const previous = setup.previous ?? detectExistingTools(definitions);
+  const result = reviewInit(definitions, template, project, {
+    ...decisions,
+    previous: previous.toolIds,
+    additive: Boolean(options.addTools),
+    settings: settings?.fingerprint,
+  });
+  if ("type" in result) {
+    const removedTools = previous.toolIds.filter((id) => !tools.includes(id));
+    return { ...result, tools, removedTools, agentSettings: settings?.actions };
+  }
   if (
     policy &&
+    (result.created.length || result.updated.length) &&
     !result.skipped.length &&
     !result.failures.length &&
     !decisions.addMissing

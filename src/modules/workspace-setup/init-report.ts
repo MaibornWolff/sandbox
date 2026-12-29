@@ -10,10 +10,11 @@ import {
   type InitOptions,
   validateScope,
 } from "./init-options.js";
+import type { FileDecisions } from "./init-review.js";
 import { applySetup, resolveSetup } from "./init-setup.js";
 import { planProjectContext } from "./initialization/build-context-detection.js";
 
-function reviewOptions(options: InitOptions) {
+function reviewOptions(options: InitOptions): FileDecisions | undefined {
   const { apply, overwrite, addMissing } = options;
   if (options.skipFiles)
     throw new Error(
@@ -31,19 +32,38 @@ function reviewOptions(options: InitOptions) {
     throw new Error(
       "Review changes with --review and pass --apply <hash> before selecting files.",
     );
-  if (options.review || apply !== undefined)
-    return { apply, overwrite, addMissing };
+  if (options.review || options.addTools || apply !== undefined)
+    return {
+      mode: "json",
+      apply,
+      overwrite: new Set(overwrite?.split(",")),
+      addMissing,
+    };
   return undefined;
 }
 
-function selection(setup: Awaited<ReturnType<typeof resolveSetup>>) {
+function selection(
+  setup: Awaited<ReturnType<typeof resolveSetup>>,
+  options: InitOptions,
+) {
+  const requiredFlags = [];
+  const hints = [];
+  if (!options.tools && !options.configOnly && !options.addTools) {
+    requiredFlags.push("--tools");
+    hints.push("Pass --tools with comma-separated IDs.");
+  }
+  if (!setup.project && !options.runtime && !options.addTools) {
+    requiredFlags.push("--runtime");
+    hints.push("Pass --runtime auto or select a listed runtime.");
+  }
+  if (!requiredFlags.length) return undefined;
   const { scope, choices, runtimes, policy, definitions } = setup;
   return {
     type: "selection" as const,
     id: "init" as const,
-    message: "Choose tools for Sandbox",
-    context:
-      "Pass --tools with comma-separated IDs. User setup also needs --runtime.",
+    message: `Specify ${requiredFlags.join(" and ")} for ${scope} setup`,
+    requiredFlags,
+    context: hints.join(" "),
     scope,
     choices,
     runtimes,
@@ -60,12 +80,20 @@ export async function initReport(options: InitOptions) {
   validateScope(options);
   const decisions = reviewOptions(options);
   const setup = await resolveSetup(options);
-  if (setup.needsSelection) return selection(setup);
+  const missing = selection(setup, options);
+  if (missing) return missing;
   const { scope, definitions, tools, policy, projectRoot, template } = setup;
+  const runtime = setup.project ? null : (template.runtime ?? "auto");
   if (decisions) {
-    const result = applySetup(setup, options, decisions, false);
+    const result = applySetup(setup, options, decisions);
     if ("type" in result) return result;
-    return { scope, tools, runtime: options.runtime ?? null, ...result };
+    return {
+      mode: decisions.apply ? ("apply" as const) : ("review" as const),
+      scope,
+      tools,
+      runtime,
+      ...result,
+    };
   }
   const operations = definitions.map((def) => planFileCreation(def, template));
   if (projectRoot)
@@ -73,7 +101,17 @@ export async function initReport(options: InitOptions) {
   const result = createMissingFiles(operations);
   if (policy && !result.skipped.length && !result.failures.length)
     saveTemplateHashes(computeTemplateHashes(template, policy));
-  return { scope, tools, runtime: options.runtime ?? null, ...result };
+  const context = result.skipped.length
+    ? "Existing files were kept. Repeat the same options with --review to inspect proposed changes to generated files."
+    : undefined;
+  return {
+    mode: "create-only" as const,
+    context,
+    scope,
+    tools,
+    runtime,
+    ...result,
+  };
 }
 
 function createMissingFiles(files: { path: string; apply: () => boolean }[]) {

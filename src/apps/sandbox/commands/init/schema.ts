@@ -15,6 +15,8 @@ const agentSettings = z
 
 export const resultSchema = z.object({
   ...result,
+  mode: z.enum(["create-only", "review", "apply"]),
+  context: z.string().optional(),
   agentSettings,
   scope: z.string(),
   tools: strings,
@@ -28,6 +30,7 @@ export const resultSchema = z.object({
 export const toolSelection = z.object({
   ...selection,
   id: z.literal("init"),
+  requiredFlags: strings,
   scope: z.string(),
   choices: tools,
   runtimes: strings,
@@ -42,10 +45,15 @@ export const fileSelection = z.object({
   agentSettings,
   scope: z.string(),
   hash: z.string(),
+  tools: strings,
+  removedTools: strings,
   files: z.array(
     z.object({
       id: z.string(),
       path: z.string(),
+      action: z.enum(["create", "replace"]),
+      diffBase: z.enum(["current", "template"]),
+      diff: z.string(),
       replacement: z.string(),
       supplement: z.string().optional(),
     }),

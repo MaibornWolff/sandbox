@@ -206,3 +206,82 @@ test("project config-only reruns restore requirements without rebuilding the Doc
     custom,
   );
 });
+
+test("a Node rerun explains the replacement without printing private config", async () => {
+  await using app = await setupSandboxAppTest();
+  app.global.writeConfig('allow_network = ["private.example"]\n');
+  app.global.writeDockerfile("# Tools: python,pi\nFROM custom\n");
+  const result = await app.cli.run("init", "--tools", "node");
+  expect(result.exitCode).toBe(2);
+  expect(result.stdout).toContain("No files changed");
+  expect(result.stdout).toContain("config.toml");
+  expect(result.stdout).toContain("Dockerfile");
+  expect(result.stdout).toContain("python, pi");
+  expect(result.stdout).toContain("node");
+  expect(result.stdout).toContain("--add-missing");
+  expect(result.stdout).not.toContain("private.example");
+});
+
+test("a Dockerfile-only change offers neither config additions nor a repeated preview", async () => {
+  await using app = await setupSandboxAppTest();
+  const args = ["init", "--tools", "node"];
+  await app.cli.run(...args);
+  app.global.writeDockerfile("FROM custom\n");
+  const result = await app.cli.run(...args, "--review");
+  expect(result.exitCode).toBe(2);
+  expect(result.stdout).not.toContain("--add-missing");
+  expect(result.stdout).not.toContain("Show the diff");
+  expect(result.stdout).toContain("--overwrite dockerfile");
+});
+
+test("JSON guides a rerun from missing runtime through review and approval", async () => {
+  await using app = await setupSandboxAppTest();
+  const { input, run } = await contractClient(app);
+  const tools = ["--tools", "node"];
+  const selection = await input("init", "init", ...tools);
+  expect(selection.requiredFlags).toEqual(["--runtime"]);
+  expect(selection.context).toContain("--runtime auto");
+  const args = [...tools, "--runtime", "auto"];
+  await run("init", "--tools", "python,node", "--runtime", "auto");
+  const skipped = await run("init", ...args);
+  expect(skipped.mode).toBe("create-only");
+  expect(skipped.context).toContain("--review");
+  const plan = await input("init", "init-files", ...args, "--review");
+  expect(plan.tools).toEqual(["node"]);
+  expect(plan.removedTools).toEqual(["python"]);
+  expect(plan.context).toContain("--overwrite config,dockerfile");
+  expect(plan.context).not.toContain("--add-missing");
+  expect(plan.files).toContainEqual(
+    expect.objectContaining({ id: "dockerfile", action: "replace" }),
+  );
+  const applied = await run(
+    "init",
+    ...args,
+    "--apply",
+    String(plan.hash),
+    "--overwrite",
+    "config,dockerfile",
+  );
+  expect(applied.mode).toBe("apply");
+  expect(applied.updated).toHaveLength(2);
+  expect((await run("init", ...args, "--review")).mode).toBe("review");
+});
+
+test("JSON settings-only review offers approval without file flags", async () => {
+  await using app = await setupSandboxAppTest();
+  const { input, run } = await contractClient(app);
+  const args = ["--tools", "claude", "--runtime", "auto"];
+  await run("init", ...args);
+  const plan = await input(
+    "init",
+    "init-files",
+    ...args,
+    "--review",
+    "--skip-permissions",
+    "claude",
+  );
+  expect(plan.files).toEqual([]);
+  expect(plan.message).toContain("settings");
+  expect(plan.context).toContain("--apply");
+  expect(plan.context).not.toContain("--overwrite");
+});

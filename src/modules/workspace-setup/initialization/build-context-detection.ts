@@ -181,10 +181,16 @@ export function planContextCopies(
 
 export function copyBuildContextFiles(
   copies: ReturnType<typeof planContextCopies>,
+  mode: "overwrite" | "create-only" = "overwrite",
 ): void {
   for (const { destination, apply } of copies) {
     try {
-      apply("overwrite");
+      if (!apply(mode)) {
+        writeStandardOutput(
+          chalk.dim(`Kept existing ${destination} in build context`),
+        );
+        continue;
+      }
       writeStandardOutput(
         `${chalk.green("✓")} Copied ${destination} to build context`,
       );

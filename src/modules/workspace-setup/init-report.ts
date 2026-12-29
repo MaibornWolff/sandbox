@@ -1,11 +1,17 @@
 import { RUNTIME_IDS } from "#platform/container-runtime/index.js";
 import { getErrorMessage } from "#shared/errors/index.js";
 import { planFileCreation } from "./files/file-updating.js";
-import { getReportFileDefinitions } from "./files/generated-file-definition.js";
+import {
+  detectNetworkPolicy,
+  getReportFileDefinitions,
+  getUserFileDefinitions,
+} from "./files/generated-file-definition.js";
+import { NETWORK_POLICIES } from "./files/network-policy.js";
 import {
   computeTemplateHashes,
   saveTemplateHashes,
 } from "./files/template-hashing.js";
+import { type InitOptions, parseNetworkPreset } from "./init-command.js";
 import {
   planProjectContext,
   validateToolIds,
@@ -29,18 +35,23 @@ export function setupTools(project: boolean, tools?: string[]) {
   };
 }
 
-export async function initReport(options: {
-  project?: boolean;
-  tools?: string[];
-  runtime?: string;
-}) {
+export async function initReport(options: InitOptions) {
+  const requested = parseNetworkPreset(options);
   const project = Boolean(options.project);
   const scope = project ? "project" : "user";
   const runtimes = project ? [] : [...RUNTIME_IDS, "auto"];
   if (options.runtime !== undefined && !runtimes.includes(options.runtime))
     throw new Error(`Invalid runtime for ${scope} setup: ${options.runtime}`);
   const { tools, choices } = setupTools(project, options.tools);
-  const { definitions, projectRoot } = await getReportFileDefinitions(project);
+  const policy = project
+    ? undefined
+    : (requested ??
+      detectNetworkPolicy(getUserFileDefinitions()) ??
+      "balanced");
+  const { definitions, projectRoot } = await getReportFileDefinitions(
+    project,
+    policy,
+  );
   if (!options.tools || (!project && !options.runtime))
     return {
       type: "selection" as const,
@@ -51,6 +62,10 @@ export async function initReport(options: {
       scope,
       choices,
       runtimes,
+      ...(policy && {
+        networkPresets: [...NETWORK_POLICIES],
+        networkPreset: policy,
+      }),
       default: [],
       paths: definitions.map((d) => d.getPath()),
     };
@@ -60,8 +75,8 @@ export async function initReport(options: {
   if (projectRoot)
     operations.push(...(await planProjectContext(tools, projectRoot)));
   const result = createMissingFiles(operations);
-  if (!project && !result.skipped.length && !result.failures.length)
-    saveTemplateHashes(computeTemplateHashes(template));
+  if (policy && !result.skipped.length && !result.failures.length)
+    saveTemplateHashes(computeTemplateHashes(template, policy));
   return { scope, tools, runtime: options.runtime ?? null, ...result };
 }
 

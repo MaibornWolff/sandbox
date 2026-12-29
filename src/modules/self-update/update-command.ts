@@ -1,12 +1,5 @@
 import chalk from "chalk";
-import {
-  computeTemplateHashes,
-  detectExistingRuntime,
-  detectExistingTools,
-  getUserFileDefinitions,
-  haveTemplatesChanged,
-  saveTemplateHashes,
-} from "#modules/workspace-setup/index.js";
+import { haveTemplatesChanged } from "#modules/workspace-setup/index.js";
 import { isStandaloneInstallation } from "#platform/filesystem/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import {
@@ -78,15 +71,11 @@ async function performUpdate(): Promise<boolean> {
 }
 
 async function handleTemplateUpdates(): Promise<boolean> {
-  const definitions = getUserFileDefinitions();
-  const { toolIds } = detectExistingTools(definitions);
-  const choices = { toolIds, runtime: detectExistingRuntime(definitions) };
-  const changed = haveTemplatesChanged(choices);
+  const changed = haveTemplatesChanged();
   if (changed) {
     writeStandardOutput("\nChecking for configuration updates...");
     await updateInstalledTemplates();
   }
-  saveTemplateHashes(computeTemplateHashes(choices));
   return changed;
 }
 

@@ -11,8 +11,10 @@ import { planFile } from "./files/file-updating.js";
 import {
   detectExistingRuntime,
   detectExistingTools,
+  detectNetworkPolicy,
   type FileDefinition,
   getReportFileDefinitions,
+  getUserFileDefinitions,
   type TemplateChoices,
 } from "./files/generated-file-definition.js";
 import {
@@ -78,6 +80,25 @@ function applyFile(plan: FilePlan, selected: Set<string>) {
   return { id, path: file, action: result.created ? "created" : "updated" };
 }
 
+function planUpdate(
+  project: boolean,
+  definitions: FileDefinition[],
+  tools: string[],
+) {
+  const template = {
+    toolIds: tools,
+    runtime: project ? undefined : detectExistingRuntime(definitions),
+  };
+  const policy = project
+    ? undefined
+    : (detectNetworkPolicy(definitions) ?? "balanced");
+  const selectedDefinitions = policy
+    ? getUserFileDefinitions(policy)
+    : definitions;
+  const plan = planFiles(selectedDefinitions, template);
+  return { plan, template, policy };
+}
+
 export async function configUpdateReport(options: Options) {
   const project = Boolean(options.project);
   const scope = project ? "project" : "user";
@@ -109,11 +130,7 @@ export async function configUpdateReport(options: Options) {
       context: "Retry with --tools before reviewing files.",
       choices,
     };
-  const template = {
-    toolIds: tools,
-    runtime: project ? undefined : detectExistingRuntime(definitions),
-  };
-  const plan = planFiles(definitions, template);
+  const { plan, template, policy } = planUpdate(project, definitions, tools);
   const hash = createHash("sha256").update(JSON.stringify(plan)).digest("hex");
   if (options.apply !== undefined && hash !== options.apply)
     throw new Error("Configuration update changed. Review it again.");
@@ -127,16 +144,17 @@ export async function configUpdateReport(options: Options) {
       files: plan.map(describeFile),
       hash,
     };
-  const files = applyPlan(plan, options.files, project, template);
+  const files = applyPlan(plan, options.files);
+  if (
+    policy &&
+    files.some((f) => f.action === "created" || f.action === "updated") &&
+    files.every((f) => f.action !== "failed" && f.action !== "skipped")
+  )
+    saveTemplateHashes(computeTemplateHashes(template, policy));
   return { scope, files, unknownTools, configured: true };
 }
 
-export function applyPlan(
-  plan: FilePlan[],
-  ids: string | undefined,
-  project: boolean,
-  template: TemplateChoices,
-) {
+export function applyPlan(plan: FilePlan[], ids: string | undefined) {
   const selected = new Set(ids?.split(",") ?? []);
   for (const id of selected)
     if (!plan.some((f) => f.id === id))
@@ -159,11 +177,5 @@ export function applyPlan(
   );
   if (failed && !changed)
     throw new Error(`Failed to write ${failed.path}: ${failed.error}`);
-  if (
-    !project &&
-    changed &&
-    files.every((f) => f.action !== "failed" && f.action !== "skipped")
-  )
-    saveTemplateHashes(computeTemplateHashes(template));
   return files;
 }

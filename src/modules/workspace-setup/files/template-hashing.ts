@@ -1,10 +1,15 @@
 import * as crypto from "node:crypto";
 import { readState, writeState } from "#platform/state/index.js";
 import {
+  detectExistingRuntime,
+  detectExistingTools,
+  detectNetworkPolicy,
   type FileDefinition,
   getUserFileDefinitions,
+  hasExistingConfig,
   type TemplateChoices,
 } from "./generated-file-definition.js";
+import type { NetworkPolicy } from "./network-policy.js";
 
 interface TemplateHashes {
   [fileId: string]: string;
@@ -28,8 +33,12 @@ export function computeTemplateHashesForDefinitions(
 
 export function computeTemplateHashes(
   choices: TemplateChoices,
+  policy: NetworkPolicy,
 ): TemplateHashes {
-  return computeTemplateHashesForDefinitions(getUserFileDefinitions(), choices);
+  return computeTemplateHashesForDefinitions(
+    getUserFileDefinitions(policy),
+    choices,
+  );
 }
 
 /** @lintignore Owner-local persisted hash reader covered by focused tests. */
@@ -60,9 +69,32 @@ export function templateHashesDiffer(
   return false;
 }
 
-export function haveTemplatesChanged(choices: TemplateChoices): boolean {
+export function saveMatchingTemplateHashes(
+  choices: TemplateChoices,
+  policy: NetworkPolicy,
+): void {
+  const definitions = getUserFileDefinitions(policy);
+  const stored = detectExistingTools(definitions);
+  if (
+    stored.hasToolComment &&
+    stored.toolIds.length === choices.toolIds.length &&
+    choices.toolIds.every((id) => stored.toolIds.includes(id)) &&
+    detectNetworkPolicy(definitions) === policy &&
+    detectExistingRuntime(definitions) === choices.runtime
+  ) {
+    saveTemplateHashes(computeTemplateHashes(choices, policy));
+  }
+}
+
+export function haveTemplatesChanged(): boolean {
+  const definitions = getUserFileDefinitions();
+  if (!hasExistingConfig(definitions)) return false;
+  const policy = detectNetworkPolicy(definitions);
+  if (!policy) return true;
+  const { toolIds } = detectExistingTools(definitions);
+  const choices = { toolIds, runtime: detectExistingRuntime(definitions) };
   return templateHashesDiffer(
     loadStoredTemplateHashes(),
-    computeTemplateHashes(choices),
+    computeTemplateHashes(choices, policy),
   );
 }

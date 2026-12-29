@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Run `sandbox init --network-preset restricted` to generate a user allowlist for just your selected tools and their dependencies.
+  The default [Balanced preset](docs/NETWORK-FIREWALL.md#network-presets) also allows common development services.
+- New user configurations mount [shared skills](docs/MOUNTS.md#share-agent-skills) read-only and include settings, persistence and host credentials only for selected agents.
+  Run `sandbox config update` to review the changes before adopting them.
+- `sandbox init --project --tools` now stops if the existing project configuration or Dockerfile differs from what it would generate.
+  Run `sandbox config update --project` to review changes.
 - Use [JSON commands](docs/JSON.md) to inspect Sandbox and supply decisions without a terminal.
   Run `sandbox version --json` for capabilities and add `--json-schema` to a supported command for its response schema.
   `status --json` keeps its v1 format.

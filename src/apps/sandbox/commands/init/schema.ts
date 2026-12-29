@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { NETWORK_POLICIES } from "#modules/workspace-setup/index.js";
 import { result, selection, strings, tools } from "../schema-fields.js";
 
 export const resultSchema = z.object({
@@ -17,6 +18,8 @@ export const toolSelection = z.object({
   scope: z.string(),
   choices: tools,
   runtimes: strings,
+  networkPresets: z.array(z.enum(NETWORK_POLICIES)).optional(),
+  networkPreset: z.enum(NETWORK_POLICIES).optional(),
   paths: strings,
 });
 

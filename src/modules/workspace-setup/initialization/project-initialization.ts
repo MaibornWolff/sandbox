@@ -4,16 +4,22 @@ import {
   getProjectDockerfilePath,
 } from "#modules/configuration/index.js";
 import { getHostEnvironment } from "#platform/environment/index.js";
+import { getPathType, readTextFile } from "#platform/filesystem/index.js";
 import { getRepoRootPath } from "#platform/git/index.js";
 import {
   promptSelectionConfirmation,
   writeStandardOutput,
 } from "#platform/terminal/index.js";
 import {
-  createFilesSilently,
+  planFileCreation,
   processFileUpdates,
 } from "../files/file-updating.js";
-import { getProjectFileDefinitions } from "../files/generated-file-definition.js";
+import {
+  detectExistingTools,
+  type FileDefinition,
+  getProjectFileDefinitions,
+  type TemplateChoices,
+} from "../files/generated-file-definition.js";
 import { detectProjectCapabilities } from "../tools/detection.js";
 import type { ToolDefinition } from "../tools/tool-definition.js";
 import {
@@ -84,11 +90,33 @@ function displayProjectNextSteps(): void {
   displayInitAssistHint();
 }
 
+function createMissingProjectFiles(
+  definitions: FileDefinition[],
+  choices: TemplateChoices,
+) {
+  const missing = definitions.filter((definition) => {
+    const path = definition.getPath();
+    const type = getPathType(path);
+    if (type === null) return true;
+    if (type !== "file")
+      throw new Error(`Failed to read ${path}: not a regular file`);
+    if (readTextFile(path) !== definition.getTemplate(choices)) {
+      throw new Error(
+        "Project configuration already exists. Run sandbox init --project and choose to customize the project image to change tools.",
+      );
+    }
+    return false;
+  });
+  for (const definition of missing) {
+    const file = planFileCreation(definition, choices);
+    if (!file.apply("create-only"))
+      throw new Error(`File appeared during setup: ${file.path}`);
+    writeStandardOutput(`${chalk.green("✓")} Created ${chalk.dim(file.path)}`);
+  }
+}
+
 export async function initializeProject(toolIds?: string[]): Promise<void> {
   const definitions = getProjectFileDefinitions();
-  const configDefinitions = definitions.filter(
-    (definition) => definition.id === "config",
-  );
   const nonInteractive = toolIds !== undefined;
   const currentDirectory = getHostEnvironment().currentWorkingDirectory;
   if (!nonInteractive) {
@@ -100,8 +128,12 @@ export async function initializeProject(toolIds?: string[]): Promise<void> {
       default: false,
     });
     if (!customizeImage) {
+      const configDefinitions = definitions.filter(
+        (definition) => definition.id === "config",
+      );
       writeStandardOutput();
-      await processFileUpdates(configDefinitions, { toolIds: [] });
+      const { toolIds: existingToolIds } = detectExistingTools(definitions);
+      await processFileUpdates(configDefinitions, { toolIds: existingToolIds });
       writeStandardOutput();
       displayProjectNextSteps();
       return;
@@ -113,11 +145,12 @@ export async function initializeProject(toolIds?: string[]): Promise<void> {
     ? validateProjectToolIds(toolIds)
     : await selectProjectTools(projectRoot, PROJECT_TOOL_REGISTRY);
 
+  const choices = { toolIds: selectedToolIds };
   writeStandardOutput();
-  if (nonInteractive)
-    createFilesSilently(definitions, { toolIds: selectedToolIds });
-  else {
-    await processFileUpdates(definitions, { toolIds: selectedToolIds });
+  if (nonInteractive) {
+    createMissingProjectFiles(definitions, choices);
+  } else {
+    await processFileUpdates(definitions, choices);
     writeStandardOutput();
   }
 
@@ -126,6 +159,6 @@ export async function initializeProject(toolIds?: string[]): Promise<void> {
     projectRoot,
     currentDirectory,
   );
-  copyBuildContextFiles(copies);
+  copyBuildContextFiles(copies, nonInteractive ? "create-only" : "overwrite");
   if (!nonInteractive) displayProjectNextSteps();
 }

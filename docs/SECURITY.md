@@ -64,8 +64,9 @@ Both settings default to `false`.
 - **Allowed destinations.** An allowed service can receive any data the agent can read.
   An allowlist is not a data-loss prevention system.
   Wildcard domains can also permit data transfer in crafted subdomain names.
-- **Generated configuration.** Sandbox allows many developer services and mounts selected host agent paths, including writable `~/.agents`.
-  Review the generated configuration before use.
+- **Generated configuration.** Review the [network preset](NETWORK-FIREWALL.md#network-presets) and generated mounts before use.
+  New user configurations mount [shared skills](MOUNTS.md#share-agent-skills) read-only.
+  Any process in the sandbox can read credentials mounted for a selected agent.
 - **Tool configuration.** The generated environment sets `MISE_TRUSTED_CONFIG_PATHS=/` for [mise](https://mise.jdx.dev/cli/trust.html).
   Repository mise configuration is trusted inside the container without a separate prompt.
   This is independent of Sandbox's `.sandbox/` trust check.

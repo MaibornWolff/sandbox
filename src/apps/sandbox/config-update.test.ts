@@ -3,13 +3,12 @@ import {
   type SandboxAppTest,
   setupSandboxAppTest,
 } from "./__test__/sandbox-app-test.js";
-
-async function openDiffActions(
-  app: SandboxAppTest,
-  fileName: string,
-): Promise<void> {
-  await app.tui.waitForText(`Do you want to update ${fileName}?`);
-}
+import {
+  confirmInitialAgents,
+  confirmNetworkPreset,
+  openDiffActions,
+  reviewCapabilities,
+} from "./__test__/setup-wizard.js";
 
 async function skipChangedFile(
   app: SandboxAppTest,
@@ -17,14 +16,6 @@ async function skipChangedFile(
 ): Promise<void> {
   await openDiffActions(app, fileName);
   await app.tui.user.down();
-  await app.tui.user.enter();
-}
-
-async function reviewCapabilities(app: SandboxAppTest): Promise<void> {
-  await app.tui.waitForText("Configure capabilities");
-  await app.tui.user.type("G");
-  await app.tui.user.enter();
-  await app.tui.waitForText("Review capabilities");
   await app.tui.user.enter();
 }
 
@@ -48,13 +39,15 @@ async function initializeUser(
   const initialization = app.cli.run("init");
   await app.tui.waitForText("Select the container runtime");
   await app.tui.user.enter();
-  await app.tui.waitForText("Select AI agents first");
-  await app.tui.user.enter();
+  await confirmInitialAgents(app);
   await reviewCapabilities(app);
+  await confirmNetworkPreset(app);
   expect((await initialization).exitCode).toBe(0);
 
   app.global.writeDockerfile(`# Tools: ${tools}\nFROM outdated\n`);
   const update = app.cli.run("config", "update");
+  await openDiffActions(app, "config.toml");
+  await app.tui.user.enter();
   await openDiffActions(app, "docker/Dockerfile");
   await app.tui.user.enter();
   expect((await update).exitCode).toBe(0);
@@ -85,7 +78,9 @@ describe("sandbox config update", () => {
 
   test("uses known tool metadata and reports unknown tools", async () => {
     await using app = await setupSandboxAppTest();
-    app.global.writeConfig("custom = 'keep'\n");
+    app.global.writeConfig(
+      "# Base network policy: balanced\ncustom = 'keep'\n",
+    );
     app.global.writeDockerfile("# Tools: node,retired-tool\nFROM old\n");
 
     const execution = app.cli.run("config", "update");
@@ -96,13 +91,97 @@ describe("sandbox config update", () => {
     expect(result).toMatchObject({ exitCode: 0, stderr: "" });
     expect(result.stdout).toContain("Skipping unknown tool: retired-tool");
     expect(result.stdout).not.toContain("Configure capabilities");
+    expect(result.stdout).not.toContain("Choose a network default:");
     expect(app.workspace.readConfigFile("config.toml")).toBe(
-      "custom = 'keep'\n",
+      "# Base network policy: balanced\ncustom = 'keep'\n",
     );
     expect(app.workspace.readConfigFile("docker/Dockerfile")).toContain(
       "# Tools: node,retired-tool",
     );
   });
+
+  test("shows mount changes and preserves the existing user config when skipped", async () => {
+    await using app = await setupSandboxAppTest();
+    const existing =
+      '# Base network policy: balanced\nmounts = ["~/.agents:rw", "~/.codex/auth.json:ro"]\n';
+    app.global.writeConfig(existing);
+    app.global.writeDockerfile("# Tools: claude\nFROM old\n");
+    app.editor.givenAvailableEditors([]);
+
+    const execution = app.cli.run("config", "update");
+    await skipChangedFile(app, "config.toml");
+    await skipChangedFile(app, "docker/Dockerfile");
+    const result = await execution;
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("~/.agents/skills:ro");
+    expect(result.stdout).toContain("~/.codex/auth.json:ro");
+    expect(app.workspace.readConfigFile("config.toml")).toBe(existing);
+  });
+
+  test("applies Restricted to legacy user settings only after review", async () => {
+    await using app = await setupSandboxAppTest();
+    const dockerfile = "# Tools: node\nFROM custom-image\n";
+    app.global.writeConfig('allow_network = ["private.example"]\n');
+    app.global.writeDockerfile(dockerfile);
+
+    const update = app.cli.run("config", "update");
+    await app.tui.waitForText("Choose a network default:");
+    await app.tui.user.up();
+    await app.tui.user.enter();
+    await openDiffActions(app, "config.toml");
+    await app.tui.user.enter();
+    await skipChangedFile(app, "docker/Dockerfile");
+
+    expect(await update).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(app.workspace.readConfigFile("docker/Dockerfile")).toBe(dockerfile);
+    expect(app.workspace.readConfigFile("config.toml")).toContain(
+      "# Base network policy: restricted\nallow_network = [",
+    );
+    expect(
+      (await app.global.readConfig()).allowNetwork.map((rule) => rule.host),
+    ).toEqual(["registry.npmjs.org"]);
+  });
+
+  test("asks for a missing network policy and keeps skipped files unchanged", async () => {
+    await using app = await setupSandboxAppTest();
+    const config = 'allow_network = ["private.example"]\n';
+    const dockerfile = "# Tools: node\nFROM old\n";
+    app.global.writeConfig(config);
+    app.global.writeDockerfile(dockerfile);
+    app.editor.givenAvailableEditors([]);
+
+    const execution = app.cli.run("config", "update");
+    await confirmNetworkPreset(app);
+    await skipChangedFile(app, "config.toml");
+    await skipChangedFile(app, "docker/Dockerfile");
+    const result = await execution;
+    expect(result.stdout).toContain("no valid network policy");
+    expect(app.workspace.readConfigFile("config.toml")).toBe(config);
+    expect(app.workspace.readConfigFile("docker/Dockerfile")).toBe(dockerfile);
+  });
+
+  test.each([
+    ["missing", ""],
+    ["invalid", "# Base network policy: unknown\n"],
+  ])(
+    "cancels before changing either file when the user preset is %s",
+    async (_label, header) => {
+      await using app = await setupSandboxAppTest();
+      const config = `${header}allow_network = ["private.example"]\n`;
+      const dockerfile = "# Tools: node\nFROM old\n";
+      app.global.writeConfig(config);
+      app.global.writeDockerfile(dockerfile);
+      const update = app.cli.run("config", "update");
+      await app.tui.waitForText("Choose a network default:");
+      await app.tui.user.chord("c", { ctrl: true });
+      expect((await update).stdout).toContain("Cancelled.");
+      expect(app.workspace.readConfigFile("config.toml")).toBe(config);
+      expect(app.workspace.readConfigFile("docker/Dockerfile")).toBe(
+        dockerfile,
+      );
+    },
+  );
 
   test("selects project tools when Dockerfile metadata is missing", async () => {
     await using app = await setupSandboxAppTest();
@@ -125,14 +204,17 @@ describe("sandbox config update", () => {
     );
     expect(dockerfile).toContain("# Tools:");
     expect(dockerfile).not.toContain("FROM custom-base");
+    expect(
+      (await app.project.readConfig()).allowNetwork.map((rule) => rule.host),
+    ).toEqual(["registry.npmjs.org"]);
   });
 
   test("keeps a configured runtime and reports current templates", async () => {
     await using app = await setupSandboxAppTest();
     const initialization = app.cli.run("init", "--runtime", "podman");
-    await app.tui.waitForText("Select AI agents first");
-    await app.tui.user.enter();
+    await confirmInitialAgents(app);
     await reviewCapabilities(app);
+    await confirmNetworkPreset(app);
     expect((await initialization).exitCode).toBe(0);
 
     const result = await app.cli.run("config", "update");
@@ -232,7 +314,9 @@ describe("sandbox config update", () => {
   test("reports a generated-file write failure", async () => {
     await using app = await setupSandboxAppTest();
     await initializeUser(app);
-    app.global.writeConfig("custom = 'write-failure'\n");
+    app.global.writeConfig(
+      "# Base network policy: balanced\ncustom = 'write-failure'\n",
+    );
     app.editor.givenAvailableEditors([]);
 
     const execution = app.cli.run("config", "update");
@@ -262,8 +346,12 @@ describe("sandbox config update", () => {
     await initializeUser(second, "php");
     first.global.givenSettings({ "owner.txt": "first" });
     second.global.givenSettings({ "owner.txt": "second" });
-    first.global.writeConfig("custom = 'first'\n");
-    second.global.writeConfig("custom = 'second'\n");
+    first.global.writeConfig(
+      "# Base network policy: balanced\ncustom = 'first'\n",
+    );
+    second.global.writeConfig(
+      "# Base network policy: balanced\ncustom = 'second'\n",
+    );
     first.editor.givenAvailableEditors(["code"]);
     second.editor.givenAvailableEditors(["idea"]);
     first.processes

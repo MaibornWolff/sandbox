@@ -9,11 +9,8 @@ Make technical documents easy to read.
 
 ## Language
 
-- Use ASD-STE100 Simplified Technical English.
-- Use simple words and phrases when they convey the same meaning.
-- Use short and direct sentences.
+- Write naturally for the intended audience. Give readers enough context to understand why a change matters and what to do next.
 - Use the imperative form for required actions.
-- Put one instruction in each sentence.
 - Use the same term for the same concept.
 - Define an acronym before you use it.
 - Avoid ambiguous words and unnecessary detail.
@@ -51,7 +48,7 @@ Make technical documents easy to read.
 Before you finish an instruction change:
 
 1. Remove duplicate and conflicting rules.
-2. Split long sentences.
+2. Check that edits preserve the reasoning and any conditions that affect the reader.
 3. Replace dense paragraphs with lists when this improves parsing.
 4. Check that each mandatory action has a clear condition.
 5. Check that commands identify the correct working directory or file.

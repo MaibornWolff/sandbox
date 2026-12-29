@@ -216,6 +216,39 @@ describe("createSandboxStorageOperations", () => {
     expect(harness.storage.find(storage.id)).toBeUndefined();
   });
 
+  test("keeps project cleanup independent of configured targets and legacy names", async () => {
+    const harness = createStatefulContainerRuntimeHarness();
+    const { runtime } = await harness.provider.resolve();
+    const key = "a".repeat(64);
+    const shared = await runtime.storage.ensure({
+      key,
+      scope: "global",
+      disk: { bytes: 100 },
+    });
+    const legacy = await runtime.storage.ensure({
+      key: `sandbox-${shared.id}`,
+      scope: "global",
+    });
+    const local = await runtime.storage.ensure({
+      key,
+      scope: "project",
+      disk: { project: "one", bytes: 100 },
+    });
+    const other = await runtime.storage.ensure({
+      key: "b".repeat(64),
+      scope: "project",
+      disk: { project: "two", bytes: 100 },
+    });
+    expect(shared.id).not.toStartWith("sandbox-");
+    expect(local.id).not.toStartWith("sandbox-");
+    await runtime.storage.removeProjectDisks("one");
+    expect(harness.storage.all().map(({ name }) => name)).toEqual([
+      shared.id,
+      legacy.id,
+      other.id,
+    ]);
+  });
+
   test("uses stable distinct native names for storage scopes", () => {
     const globalSpec = { key: "sandbox-work", scope: "global" } as const;
     const projectSpec = {

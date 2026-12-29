@@ -1,11 +1,13 @@
 import chalk from "chalk";
 import {
   computeTemplateHashes,
+  detectExistingRuntime,
   detectExistingTools,
   getUserFileDefinitions,
   haveTemplatesChanged,
   saveTemplateHashes,
 } from "#modules/workspace-setup/index.js";
+import { isStandaloneInstallation } from "#platform/filesystem/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import {
   fetchLatestVersion,
@@ -39,26 +41,26 @@ function printNextSteps(): void {
   );
 }
 
-async function checkForUpdate(): Promise<{
-  currentVersion: string;
-  latestVersion: string;
-} | null> {
+async function planVersion(currentVersion: string) {
+  const latestVersion = await fetchLatestVersion(PACKAGE_NAME);
+  return {
+    currentVersion,
+    latestVersion,
+    available: isNewerVersion(currentVersion, latestVersion),
+  };
+}
+
+async function checkForUpdate() {
   const logger = getLogger();
-  let latestVersion: string;
   try {
-    latestVersion = await fetchLatestVersion(PACKAGE_NAME);
+    const plan = await planVersion(getVersion());
+    if (plan.available) return plan;
+    writeStandardOutput();
+    logger.success(`Already on latest version (${plan.currentVersion})`);
   } catch (error) {
     logger.error(getErrorMessage(error));
-    return null;
   }
-
-  const currentVersion = getVersion();
-  if (!isNewerVersion(currentVersion, latestVersion)) {
-    writeStandardOutput();
-    logger.success(`Already on latest version (${currentVersion})`);
-    return null;
-  }
-  return { currentVersion, latestVersion };
+  return null;
 }
 
 async function performUpdate(): Promise<boolean> {
@@ -78,17 +80,27 @@ async function performUpdate(): Promise<boolean> {
 async function handleTemplateUpdates(): Promise<boolean> {
   const definitions = getUserFileDefinitions();
   const { toolIds } = detectExistingTools(definitions);
-  const changed = haveTemplatesChanged(toolIds);
+  const choices = { toolIds, runtime: detectExistingRuntime(definitions) };
+  const changed = haveTemplatesChanged(choices);
   if (changed) {
     writeStandardOutput("\nChecking for configuration updates...");
     await updateInstalledTemplates();
   }
-  saveTemplateHashes(computeTemplateHashes(toolIds));
+  saveTemplateHashes(computeTemplateHashes(choices));
   return changed;
 }
 
 /** Update the installed CLI and then migrate installed configuration templates. */
 export async function updateCommand(): Promise<void> {
+  if (isStandaloneInstallation()) {
+    writeStandardOutput(
+      "Update a Homebrew installation with brew upgrade maibornwolff/tap/sandbox.",
+    );
+    writeStandardOutput(
+      "For a standalone download, replace the installation with the latest archive from https://github.com/MaibornWolff/sandbox/releases.",
+    );
+    return;
+  }
   const logger = getLogger();
   try {
     logger.info("Checking for updates...");
@@ -116,4 +128,52 @@ export async function updateCommand(): Promise<void> {
     }
     throw error;
   }
+}
+
+export async function updateReport(
+  options: {
+    install?: string;
+    skip?: boolean;
+  },
+  standalone = isStandaloneInstallation(),
+) {
+  const currentVersion = getVersion();
+  if (standalone)
+    return {
+      currentVersion,
+      latestVersion: null,
+      action: "manual",
+      next: "Use brew upgrade maibornwolff/tap/sandbox or replace the standalone archive from https://github.com/MaibornWolff/sandbox/releases.",
+    };
+  const { latestVersion, available } = await planVersion(currentVersion);
+  const versions = { currentVersion, latestVersion };
+  if (
+    latestVersion !== currentVersion &&
+    !/^\d+\.\d+\.\d+$/u.test(latestVersion)
+  )
+    throw new Error("The registry returned an invalid release version.");
+  if (options.install !== undefined && options.install !== latestVersion)
+    throw new Error(
+      "Latest version changed. Review the new release before installing.",
+    );
+  if (!available) return { ...versions, action: "unchanged", next: null };
+  if (options.skip) return { ...versions, action: "skipped", next: null };
+  if (!options.install)
+    return {
+      ...versions,
+      type: "confirmation" as const,
+      id: "cli-update" as const,
+      message: `Update Sandbox to ${latestVersion}?`,
+      context: `Retry with --install ${latestVersion}. Review templates separately after installation.`,
+      default: false as const,
+    };
+  await updateGlobalPackage(PACKAGE_NAME, {
+    version: latestVersion,
+    interactive: false,
+  });
+  return {
+    ...versions,
+    action: "updated",
+    next: "sandbox config update --json",
+  };
 }

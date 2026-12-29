@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmod, readFile, rm } from "node:fs/promises";
+import { chmod, copyFile, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildContainerToolsBundle } from "./container-bundle.js";
@@ -7,11 +7,14 @@ import { buildPublicCliBundle } from "./public-cli-bundle.js";
 import { prepareRuntimePackage } from "./runtime-package.js";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
+
 const distDirectory = path.resolve(
   repoRoot,
   process.env.SANDBOX_BUILD_DIR ?? "dist",
 );
+
 const hostEntryPoint = path.join(distDirectory, "apps", "sandbox", "main.js");
+
 const containerToolsDirectory = path.join(
   distDirectory,
   "apps",
@@ -71,6 +74,27 @@ async function compileHostApplication(): Promise<void> {
 
 await rm(distDirectory, { recursive: true, force: true });
 await compileHostApplication();
+const core = path.join(distDirectory, "microsandbox/core");
+
+const bundle = await Bun.build({
+  entrypoints: [
+    path.join(
+      repoRoot,
+      "src/platform/container-runtime/microsandbox/provider.ts",
+    ),
+  ],
+  outdir: path.join(core, "dist/internal"),
+  target: "node",
+  format: "esm",
+  env: "disable",
+});
+if (!bundle.success) {
+  throw new Error(`Microsandbox bundle failed:\n${bundle.logs.join("\n")}`);
+}
+await copyFile(
+  path.join(repoRoot, "node_modules/@microsandbox/core/package.json"),
+  path.join(core, "package.json"),
+);
 await buildPublicCliBundle({
   repoRoot,
   outdir: path.dirname(hostEntryPoint),

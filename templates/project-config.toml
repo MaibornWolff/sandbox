@@ -10,14 +10,20 @@
 # Persistence - project-relative paths useful for build artifacts
 # persist_paths = [
 #   { path = "~/.gradle" },
-#   { path = "./node_modules", only_if_exists = true  },
-#   { path = "./**/node_modules" },
+#   { path = "./**/build", storage = "disk" },
 #   { path = "./.venv", only_if_exists = true },
 #   { path = "./**/.venv" },
 # ]
 
 # Settings
 # settings = ["~/.project-tool/*.json"]
+
+# Remove "./.sandbox:ro" to let agents edit the project configuration.
+mounts = [
+  "./.sandbox:ro",
+  # "../shared-lib:ro",
+  # "../data:rw",
+]
 
 # Host commands
 # SECURITY: Each matching command runs on the host with your user permissions.
@@ -36,9 +42,6 @@
 
 # Ports
 # ports = ["3000", "5432:5432"]
-
-# Mounts
-# mounts = ["../shared-lib", "../data:rw"]
 
 # Options
 # readonly = true

@@ -1,6 +1,7 @@
 import type { SandboxResult } from "./e2e-sandbox-helpers.js";
 
 const runtimeTargets = new Set(["/run/.containerenv"]);
+
 const readOnlyRuntimeTargets = new Set([
   "/opt/sandbox-cli",
   "/.cz-init",
@@ -9,6 +10,7 @@ const readOnlyRuntimeTargets = new Set([
   "/run/podman-init",
   "/usr/sbin/docker-init",
 ]);
+
 const systemFilesystems = new Set([
   "cgroup",
   "cgroup2",
@@ -35,13 +37,9 @@ function isSafeMount(line: string, projectDir: string): boolean {
   if (target === "/")
     return ["overlay", "ext4", "fuse.fuse-overlayfs"].includes(filesystem);
   if (
-    [
-      projectDir,
-      "/workspace",
-      "/var/cache",
-      "/home/sandbox",
-      "/etc/sandbox",
-    ].some((root) => isWithin(target, root))
+    [projectDir, "/workspace", "/home/sandbox", "/etc/sandbox"].some((root) =>
+      isWithin(target, root),
+    )
   )
     return true;
   if (["/etc/hosts", "/etc/hostname", "/etc/resolv.conf"].includes(target))

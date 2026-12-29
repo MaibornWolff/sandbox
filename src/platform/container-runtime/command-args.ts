@@ -4,10 +4,13 @@ import type {
   ExecSpec,
   TerminalSessionOptions,
 } from "./container-contract.js";
+import { isNativeDiskName } from "./native-disks.js";
 
 function formatMount(mount: ContainerMount): string {
   const source = mount.type === "bind" ? mount.sourcePath : mount.volumeName;
-  return `${source}:${mount.targetPath}:${mount.readOnly ? "ro" : "rw"}`;
+  const nocopy =
+    mount.type === "volume" && isNativeDiskName(source) ? ",nocopy" : "";
+  return `${source}:${mount.targetPath}:${mount.readOnly ? "ro" : "rw"}${nocopy}`;
 }
 
 function formatPort(port: ContainerSpec["ports"][number]): string {

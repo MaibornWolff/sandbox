@@ -40,6 +40,8 @@ export const architecture = defineArchitecture({
         "websocket",
         "x11-clipboard",
         "network",
+        "configuration",
+        "sandbox-hooks",
         "sandbox-settings",
         "container-system",
         "clock",
@@ -85,6 +87,7 @@ export const architecture = defineArchitecture({
     },
     "host-command-escape": {
       dependencies: [
+        "container-runtime",
         "host-bridge",
         "clock",
         "websocket",
@@ -100,7 +103,9 @@ export const architecture = defineArchitecture({
     "sandbox-images": {
       assets: ["docker"],
       dependencies: [
+        "clock",
         "configuration",
+        "network",
         "sandbox-resources",
         "container-runtime",
         "state",
@@ -122,9 +127,12 @@ export const architecture = defineArchitecture({
         "logging",
       ],
     },
+    "sandbox-hooks": { dependencies: ["configuration"] },
     "sandbox-containers": {
       dependencies: [
         "sandbox-runtime",
+        "sandbox-hooks",
+        "process",
         "configuration",
         "sandbox-images",
         "sandbox-resources",
@@ -136,7 +144,6 @@ export const architecture = defineArchitecture({
         "storage",
         "container-runtime",
         "container-system",
-        "state",
         "clock",
         "filesystem",
         "environment",
@@ -146,10 +153,10 @@ export const architecture = defineArchitecture({
         "text",
         "errors",
       ],
-      testDependencies: ["dependency-injection"],
+      testDependencies: ["dependency-injection", "websocket"],
     },
     network: {
-      dependencies: ["configuration", "container-system"],
+      dependencies: ["configuration", "container-system", "container-runtime"],
     },
     "network-diagnostics": {
       dependencies: [
@@ -177,7 +184,6 @@ export const architecture = defineArchitecture({
         "filesystem",
         "environment",
         "logging",
-        "terminal",
         "errors",
         "text",
       ],
@@ -199,6 +205,7 @@ export const architecture = defineArchitecture({
         "sandbox-resources",
         "sandbox-settings",
         "state",
+        "container-runtime",
         "filesystem",
         "environment",
         "git",
@@ -228,8 +235,8 @@ export const architecture = defineArchitecture({
         "configuration",
         "sandbox-settings",
         "container-runtime",
-        "clock",
         "filesystem",
+        "logging",
         "terminal",
       ],
       testDependencies: ["dependency-injection"],
@@ -253,6 +260,7 @@ export const architecture = defineArchitecture({
   platform: {
     "container-runtime": {
       dependencies: [
+        "npm",
         "process",
         "clock",
         "environment",
@@ -273,14 +281,14 @@ export const architecture = defineArchitecture({
         "errors",
       ],
     },
-    "native-clipboard": { dependencies: [] },
+    "native-clipboard": { dependencies: ["filesystem"] },
     "x11-clipboard": {
       dependencies: ["process", "clock", "environment", "logging", "errors"],
       testDependencies: ["dependency-injection"],
     },
-    websocket: { dependencies: ["dependency-injection"] },
+    websocket: { dependencies: ["clock", "dependency-injection"] },
     clock: { dependencies: ["dependency-injection"] },
-    filesystem: { dependencies: ["environment", "logging", "errors", "text"] },
+    filesystem: { dependencies: ["environment", "logging", "errors"] },
     environment: {
       dependencies: ["logging", "dependency-injection"],
     },
@@ -290,7 +298,9 @@ export const architecture = defineArchitecture({
       dependencies: ["dependency-injection", "environment", "process"],
     },
     "dependency-injection": { dependencies: [] },
-    npm: { dependencies: ["process", "clock", "errors"] },
+    npm: {
+      dependencies: ["process", "clock", "errors", "environment", "filesystem"],
+    },
     state: {
       dependencies: ["filesystem", "environment"],
       testDependencies: ["logging", "dependency-injection"],
@@ -319,6 +329,7 @@ export const architecture = defineArchitecture({
     "modules/clipboard",
     "modules/host-bridge",
     "modules/network-diagnostics",
+    "modules/sandbox-containers",
     "modules/self-update",
     "platform/clock",
     "platform/native-clipboard",

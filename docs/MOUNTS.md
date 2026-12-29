@@ -2,7 +2,6 @@
 
 The agent works on your real project files.
 Sandbox uses the nearest `.sandbox` marker or the detected Git root and mounts the complete selected project, including hidden files.
-Git worktrees can also expose the main repository needed for Git operations.
 
 Starting from a subdirectory does not limit access to that subdirectory.
 The session starts in the corresponding working directory.
@@ -18,7 +17,25 @@ Additional mounts, settings, and persistent paths can still be writable.
 
 ## Expose another host path
 
-Additional mounts are read-only by default:
+Additional mounts are read-only by default.
+
+To work in an external Git worktree, add the worktree or its parent folder to `mounts` in the main project's `.sandbox/config.toml`.
+For example, `"../worktrees/feature:rw"` shares a single worktree.
+
+Project configuration can mount paths outside the project after trust approval:
+
+```toml
+# .sandbox/config.toml
+mounts = ["../shared-lib:/workspace/shared-lib", "/data/demo-cache:/cache:rw"]
+```
+
+- Project paths start at the project root.
+  Missing sources are skipped with a warning.
+- Before [project approval](SECURITY.md#project-trust-and-external-mounts), check each resolved host path, destination and access mode.
+  Approval covers the full `.sandbox` directory.
+- Sandbox asks again if a mount changes, including when a link points elsewhere or a missing source appears.
+
+For one session:
 
 ```bash
 sandbox --mount ~/.aws run claude
@@ -40,12 +57,23 @@ Formats:
 - `/source:/destination:rw`: custom destination, read-write.
 
 `~` expands to the host home for a source and the container home for a destination.
-Relative sources in project configuration resolve from the project root and must stay inside it, including resolved symbolic links.
 Relative sources in user configuration or CLI flags resolve from the host working directory.
-Use user configuration or a CLI mount for a sibling repository.
-Missing sources are skipped with a warning.
 Custom destinations might not exist on the host, so error paths can differ.
+Sandbox reserves `/run/sandbox/`, also available as `/var/run/sandbox/`.
+If a mount covers that directory, use a narrower destination such as `/run/<your-app>`.
+
+## Share agent skills
+
+Put shared skills in `~/.agents/skills/` on the host.
+The default mounts expose them to Claude Code and Codex in `~/.claude/skills/` and `~/.codex/skills/`.
+
+Those two mounts are read-only, but `~/.agents` is writable by default.
+Make that parent mount read-only too if agents must not change host skills.
+
+## Protect sensitive files
 
 A read-only mount still exposes its contents, including credentials.
+Keep secrets outside every exposed host directory.
+Mounting another path over a secret in the guest does not protect it from guest root.
 Do not mount your complete home directory or a container-runtime socket unless you accept the resulting access.
 See [security](SECURITY.md).

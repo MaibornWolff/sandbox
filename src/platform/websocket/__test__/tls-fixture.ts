@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { createNodeWebSocketService } from "../node-websocket-service.js";
 
 const service = createNodeWebSocketService();
+
 const protocol = "tls-fixture.v1";
+
 const options = {
   host: "127.0.0.1",
   port: 0,
@@ -10,7 +12,9 @@ const options = {
   maxMessageBytes: 1024,
   authorizeUpgrade: () => ({ accepted: true as const }),
 };
+
 await using server = await service.startServer(options);
+
 await using otherServer = await service.startServer(options);
 assert.ok(server.certificate);
 assert.ok(otherServer.certificate);
@@ -29,6 +33,7 @@ await using client = await service.connect({
   ...clientOptions,
   pinnedCertificate: server.certificate,
 });
+
 const accepted = await server.connections[Symbol.asyncIterator]().next();
 assert.ok(!accepted.done);
 await using remote = accepted.value;

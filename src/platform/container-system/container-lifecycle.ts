@@ -8,10 +8,12 @@ import { executeContainerCommand } from "./command.js";
 import {
   CONTAINER_READY_FILE,
   CONTAINER_SESSIONS_DIRECTORY,
+  CONTAINER_START_FAILED_FILE,
+  CONTAINER_START_PHASE_FILE,
 } from "./container-paths.js";
 
 const CONTAINER_MOUNTS_FILE = "/proc/mounts";
-const SETTINGS_DIRECTORY = "/etc/sandbox/settings";
+
 const SESSION_CONTROL_DIRECTORY_NAME = ".controls";
 
 export function getSessionControlMarkerDirectory(): string {
@@ -25,8 +27,54 @@ function containerPath(absolutePath: string): string {
   );
 }
 
+function persistentDiskMounts(): string[] {
+  return JSON.parse(
+    getSandboxEnvironment().variables.SANDBOX_DISK_MOUNTS ?? "[]",
+  );
+}
+
+export async function syncGuestStorage(
+  includeEngineDisk: boolean,
+): Promise<void> {
+  const disks = persistentDiskMounts();
+  if (includeEngineDisk) disks.push("/var/lib/sandbox-engine");
+  if (disks.length)
+    await executeContainerCommand("/usr/bin/sync", ["-f", ...disks]);
+}
+
+export function reportSupervisorStatus(code: number): void {
+  const target = getSandboxEnvironment().variables.SANDBOX_SUPERVISOR_STATUS;
+  if (target === undefined) return;
+  if (
+    target !== "/run/sb-supervisor.status" ||
+    !Number.isInteger(code) ||
+    code < 0 ||
+    code > 255
+  ) {
+    throw new Error("Invalid Microsandbox supervisor status.");
+  }
+  const fd = fs.openSync(
+    containerPath(target),
+    fs.constants.O_WRONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
+  );
+  try {
+    const file = fs.fstatSync(fd);
+    if (!file.isFile() || file.size !== 0) {
+      throw new Error("Expected an empty Microsandbox supervisor status file.");
+    }
+    fs.writeFileSync(fd, String(code));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 export function prepareContainerState(): void {
-  fs.rmSync(containerPath(CONTAINER_READY_FILE), { force: true });
+  clearContainerReady();
+  fs.rmSync(containerPath(CONTAINER_START_PHASE_FILE), { force: true });
+  fs.rmSync(containerPath(CONTAINER_START_FAILED_FILE), { force: true });
+  fs.mkdirSync(path.dirname(containerPath(CONTAINER_READY_FILE)), {
+    recursive: true,
+  });
   const sessionsDirectory = containerPath(CONTAINER_SESSIONS_DIRECTORY);
   fs.mkdirSync(sessionsDirectory, { recursive: true });
   // A host connection can create its control marker before this initialization.
@@ -47,6 +95,7 @@ function decodeMountPath(value: string): string {
 export function getMountOwnershipTargets(
   mounts: string,
   ownedRoots: readonly string[],
+  disks: readonly string[] = [],
 ): readonly string[] {
   const targets = new Set<string>();
   for (const line of mounts.split(/\r?\n/)) {
@@ -56,7 +105,10 @@ export function getMountOwnershipTargets(
     const ownedRoot = ownedRoots.find(
       (root) => current === root || current.startsWith(`${root}/`),
     );
-    if (!ownedRoot) continue;
+    if (!ownedRoot) {
+      if (disks.includes(current)) targets.add(current);
+      continue;
+    }
     targets.add(current);
     current = path.posix.dirname(current);
     while (current !== ownedRoot && current.startsWith(`${ownedRoot}/`)) {
@@ -73,7 +125,8 @@ export function repairMountOwnership(): readonly string[] {
   const owner = fs.statSync(environment.homeDirectory);
   const targets = getMountOwnershipTargets(
     fs.readFileSync(containerPath(CONTAINER_MOUNTS_FILE), "utf8"),
-    [environment.homeDirectory, containerPath(SETTINGS_DIRECTORY)],
+    [environment.homeDirectory],
+    persistentDiskMounts(),
   );
   for (const target of targets) {
     try {
@@ -154,6 +207,20 @@ export function startIdeBridge(
 
 export function markContainerReady(): void {
   fs.closeSync(fs.openSync(containerPath(CONTAINER_READY_FILE), "a"));
+  fs.rmSync(containerPath(CONTAINER_START_PHASE_FILE), { force: true });
+}
+
+export function clearContainerReady(): void {
+  fs.rmSync(containerPath(CONTAINER_READY_FILE), { force: true });
+}
+
+export function markContainerStartHooks(): void {
+  fs.closeSync(fs.openSync(containerPath(CONTAINER_START_PHASE_FILE), "a"));
+}
+
+export function markContainerStartupFailed(): void {
+  fs.closeSync(fs.openSync(containerPath(CONTAINER_START_FAILED_FILE), "a"));
+  fs.rmSync(containerPath(CONTAINER_START_PHASE_FILE), { force: true });
 }
 
 /** @lintignore Public container session activity model. */
@@ -270,24 +337,13 @@ export async function terminateContainerSessions(
   }
 }
 
-async function runSettingsCommandAsSandbox(
-  command: "apply" | "sync",
-  signal?: AbortSignal,
-): Promise<void> {
-  const output = await executeContainerCommand(
-    "/usr/sbin/gosu",
-    ["sandbox", "/usr/local/bin/sandbox-container-tools", "settings", command],
-    signal ? { signal } : {},
-  );
-  if (output.trim()) getTerminal().stdout.write(`${output.trimEnd()}\n`);
-}
-
 export async function runSettingsApplyAsSandbox(
   signal: AbortSignal,
 ): Promise<void> {
-  await runSettingsCommandAsSandbox("apply", signal);
-}
-
-export async function runSettingsSyncAsSandbox(): Promise<void> {
-  await runSettingsCommandAsSandbox("sync");
+  const output = await executeContainerCommand(
+    "/usr/sbin/gosu",
+    ["sandbox", "/usr/local/bin/sandbox-container-tools", "settings", "apply"],
+    { signal },
+  );
+  if (output.trim()) getTerminal().stdout.write(`${output.trimEnd()}\n`);
 }

@@ -24,7 +24,9 @@ interface LineForwarder {
 }
 
 const MAX_FORWARDED_LINE_LENGTH = 16_384;
+
 const LOG_TAIL_LINES = 200;
+
 const STOP_TIMEOUT_MILLISECONDS = 1_000;
 
 export function followContainerLogs(

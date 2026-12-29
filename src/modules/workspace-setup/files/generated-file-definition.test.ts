@@ -45,7 +45,7 @@ describe("file-definitions", () => {
       ];
 
       for (const testCase of cases) {
-        const content = configDef?.getTemplate([testCase.toolId]);
+        const content = configDef?.getTemplate({ toolIds: [testCase.toolId] });
         const config = parseToml(content ?? "") as { allow_network: string[] };
         expect(config.allow_network).toEqual(
           expect.arrayContaining(testCase.included),
@@ -54,36 +54,6 @@ describe("file-definitions", () => {
           expect(config.allow_network).not.toContain(domain);
         }
       }
-    });
-
-    it("keeps existing content and adds only missing domains", () => {
-      const existing =
-        'readonly = true\nallow_network = [\n  "claude.ai", # own note\n]\n';
-      const content = getUserFileDefinitions()[0]?.addMissingToolEntries?.(
-        existing,
-        ["claude"],
-      );
-      expect(content).toBe(
-        'readonly = true\nallow_network = [\n  "claude.ai", # own note\n  "*.claude.com",\n]\n',
-      );
-    });
-
-    it("does not count a commented domain as existing", () => {
-      const existing = 'allow_network = [\n  # "claude.ai",\n]\n';
-      const content =
-        getUserFileDefinitions()[0]?.addMissingToolEntries?.(existing, [
-          "claude",
-        ]) ?? "";
-      const config = parseToml(content) as { allow_network: string[] };
-      expect(config.allow_network).toEqual(["*.claude.com", "claude.ai"]);
-    });
-
-    it("reports existing content that is not valid TOML", () => {
-      const content = getUserFileDefinitions()[0]?.addMissingToolEntries?.(
-        "allow_network = [",
-        ["claude"],
-      );
-      expect(content).toBeNull();
     });
 
     it("paths point to the scoped sandbox config dir", () => {
@@ -275,9 +245,21 @@ describe("file-definitions", () => {
       });
     }
 
+    it("does not restore user-only installers from project tool comments", () => {
+      const content = scoped(
+        () =>
+          getProjectFileDefinitions()[1]?.getTemplate({
+            toolIds: ["podman", "node", "microsandbox", "docker"],
+          }) ?? "",
+      );
+      expect(content).toContain("# Tools: node\n");
+      expect(content).not.toContain("sandbox-install-engines");
+    });
+
     it("extends the base image without a user Dockerfile", () => {
       const content = scoped(
-        () => getProjectFileDefinitions()[1]?.getTemplate([]) ?? "",
+        () =>
+          getProjectFileDefinitions()[1]?.getTemplate({ toolIds: [] }) ?? "",
       );
       expect(content).toContain("FROM sandbox-base:latest");
     });
@@ -290,28 +272,10 @@ describe("file-definitions", () => {
         "FROM sandbox-base:latest\n",
       );
       const content = scoped(
-        () => getProjectFileDefinitions()[1]?.getTemplate([]) ?? "",
+        () =>
+          getProjectFileDefinitions()[1]?.getTemplate({ toolIds: [] }) ?? "",
       );
       expect(content).toContain("FROM sandbox-user:latest");
-    });
-
-    it("adds only the persisted paths that existing content lacks", () => {
-      const existing =
-        'persist_paths = [\n  { path = "/home/sandbox/.cache/composer" },\n]\n';
-      const content = scoped(
-        () =>
-          getProjectFileDefinitions()[0]?.addMissingToolEntries?.(existing, [
-            "composer",
-            "devbox",
-          ]) ?? "",
-      );
-      const config = parseToml(content) as {
-        persist_paths: Array<{ path: string }>;
-      };
-      expect(config.persist_paths.map((entry) => entry.path)).toEqual([
-        "/home/sandbox/.cache/composer",
-        "/nix",
-      ]);
     });
 
     it("maps paths below the scoped current directory", () => {

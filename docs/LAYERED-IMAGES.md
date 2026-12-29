@@ -1,30 +1,43 @@
 # Custom tools and images
 
-Install tools in the scope where you need them:
+Choose where a tool belongs:
 
-- Base image: Sandbox-managed operating system and common tools.
-- User image: your agents and tools for all projects.
-- Project image: tools required by one repository.
-
-A project inherits the user image when it exists.
-It cannot opt out of that image or select an unrelated base.
-
-## Select tools
-
-```bash
-sandbox init
+```text
+Sandbox base     Common tools
+    ↓
+User image       Your tools for every project     sandbox init
+    ↓
+Project image    Tools for this repository       sandbox init --project
 ```
 
-Select personal agents and tools in the prompts.
-For repository-specific tools, run this from the project:
+The user and project images are optional.
+Each inherits the tools above it.
+To select project tools without prompts, run `sandbox init --project --tools node,mise-env` from the repository.
 
-```bash
-sandbox init --project
+## Install guest tools
+
+In `sandbox init`, choose **Tools > Container tools**.
+For an existing setup, [ask Sandbox Assist to configure Docker or Podman](MICROSANDBOX.md#select-guest-engines) or edit [`{config}/docker/Dockerfile`](CONFIGURATION.md#paths) yourself.
+
+Keep your current parent and tool steps.
+After the final `USER root`, add one line with only the tools you need:
+
+```dockerfile
+RUN sandbox-install-engines docker podman microsandbox
 ```
 
-For non-interactive project tool selection, use `sandbox init --project --tools <ids>`.
-For example, `sandbox init --project --tools node,mise-env`.
-Run `sandbox init --help` for available setup options.
+- `docker` installs Docker CE, BuildKit and Compose.
+- `podman` installs Debian's stable Podman package.
+- `microsandbox` installs the Linux `msb` CLI for nested VMs, not the host provider.
+  To enable [nested virtualization](SECURITY.md#microsandbox-privileges), set `nested_virtualization = true` in `[runtimes.microsandbox]`.
+
+Microsandbox starts the selected engines in rootless mode.
+For [rootful mode](MICROSANDBOX.md#select-guest-engines), use `docker-rootful` or `podman-rootful`.
+
+Use literal names, each at most once.
+To pin a version, append `@X.Y.Z`, for example `podman@5.4.2`.
+Run `sandbox build` on the host after editing the file.
+Use `sandbox upgrade --user` to refresh unpinned tools.
 
 ## JavaScript package managers
 
@@ -97,7 +110,7 @@ sandbox build --project
 ```
 
 Normal builds reuse cached layers.
-A changed layer also changes its child layers.
+Changing a layer rebuilds the layers below it.
 Targeted builds check parent layers and rebuild them if required.
 
 To refresh installed packages and agents without cached package steps:

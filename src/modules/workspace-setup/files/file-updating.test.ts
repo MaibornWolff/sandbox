@@ -6,7 +6,6 @@ import { runInHostTestScope } from "#test/host-test-scope.js";
 import { cleanupTestDir, createTestDir } from "#test/utils.js";
 import {
   cleanupTempFile,
-  createFilesSilently,
   processFileUpdate,
   processFileUpdates,
   writeTempFile,
@@ -56,7 +55,7 @@ describe("file updating", () => {
   it("creates a missing file and reports its final state", async () => {
     const filePath = path.join(root, "config.toml");
     const result = await scoped(() =>
-      processFileUpdate(definition(filePath, "new content"), [], "replace"),
+      processFileUpdate(definition(filePath, "new content"), { toolIds: [] }),
     );
     expect(result.action).toBe("created");
     expect(fs.readFileSync(filePath, "utf8")).toBe("new content");
@@ -67,7 +66,7 @@ describe("file updating", () => {
     const filePath = path.join(root, "config.toml");
     fs.writeFileSync(filePath, "same content");
     const result = await scoped(() =>
-      processFileUpdate(definition(filePath, "same content"), [], "replace"),
+      processFileUpdate(definition(filePath, "same content"), { toolIds: [] }),
     );
     expect(result.action).toBe("up-to-date");
   });
@@ -81,13 +80,12 @@ describe("file updating", () => {
     const overwritten = await scoped(() =>
       processFileUpdate(
         definition(overwritePath, "new"),
-        [],
-        "replace",
+        { toolIds: [] },
         "overwrite",
       ),
     );
     const skipped = await scoped(() =>
-      processFileUpdate(definition(skipPath, "new"), [], "replace", "skip"),
+      processFileUpdate(definition(skipPath, "new"), { toolIds: [] }, "skip"),
     );
 
     expect(overwritten.action).toBe("updated");
@@ -96,16 +94,34 @@ describe("file updating", () => {
     expect(fs.readFileSync(skipPath, "utf8")).toBe("old");
   });
 
+  it("does not report an update when the editor closes without saving", async () => {
+    const file = path.join(root, "config.toml");
+    fs.writeFileSync(file, "original");
+    const { result } = await runInHostTestScope({ root }, ({ processes }) => {
+      processes.expectStart({ match: { command: "nvim" } }).resolveResult({
+        exitCode: 0,
+        stdout: "",
+        stderr: "",
+      });
+      return processFileUpdate(
+        definition(file, "replacement"),
+        { toolIds: [] },
+        "nvim",
+      );
+    });
+    expect(result.action).toBe("skipped");
+  });
+
   it("creates all files on first run and uses diff behavior on rerun", async () => {
     const definitions = [
       definition(path.join(root, "config.toml"), "config"),
       definition(path.join(root, "Dockerfile"), "FROM base"),
     ];
     const first = await scoped(() =>
-      processFileUpdates(definitions, [], "replace"),
+      processFileUpdates(definitions, { toolIds: [] }),
     );
     const second = await scoped(() =>
-      processFileUpdates(definitions, [], "replace"),
+      processFileUpdates(definitions, { toolIds: [] }),
     );
     expect(first.map((result) => result.action)).toEqual([
       "created",
@@ -117,33 +133,19 @@ describe("file updating", () => {
     ]);
   });
 
-  it("compares unreadable existing content with the template", async () => {
-    const filePath = path.join(root, "config.toml");
-    fs.writeFileSync(filePath, "broken");
-    const def: FileDefinition = {
-      ...definition(filePath, "template"),
-      addMissingToolEntries: () => null,
+  it("does not overwrite a file created while rendering the template", async () => {
+    const file = path.join(root, "config.toml");
+    const def = {
+      ...definition(file, ""),
+      getTemplate() {
+        fs.writeFileSync(file, "concurrent edit");
+        return "template";
+      },
     };
-    const result = await scoped(() =>
-      processFileUpdate(def, [], "supplement", "overwrite"),
-    );
-    expect(result.action).toBe("updated");
-    expect(fs.readFileSync(filePath, "utf8")).toBe("template");
-    expect(lastOutput).toContain("Cannot read config.toml as TOML");
-  });
-
-  it("replaces existing content with the template on request", async () => {
-    const filePath = path.join(root, "config.toml");
-    fs.writeFileSync(filePath, "own");
-    const def: FileDefinition = {
-      ...definition(filePath, "template"),
-      addMissingToolEntries: (existing) => existing,
-    };
-    const result = await scoped(() =>
-      processFileUpdate(def, [], "replace", "overwrite"),
-    );
-    expect(result.action).toBe("updated");
-    expect(fs.readFileSync(filePath, "utf8")).toBe("template");
+    await expect(
+      scoped(() => processFileUpdates([def], { toolIds: [] }, "user")),
+    ).rejects.toThrow("File appeared");
+    expect(fs.readFileSync(file, "utf8")).toBe("concurrent edit");
   });
 
   it("creates files silently with requested tool IDs", async () => {
@@ -151,12 +153,14 @@ describe("file updating", () => {
     const filePath = path.join(root, "config.toml");
     const def: FileDefinition = {
       ...definition(filePath, "unused"),
-      getTemplate(toolIds) {
-        received = toolIds;
+      getTemplate({ toolIds }) {
+        received = [...toolIds];
         return "content";
       },
     };
-    const results = await scoped(() => createFilesSilently([def], ["node"]));
+    const results = await scoped(() =>
+      processFileUpdates([def], { toolIds: ["node"] }),
+    );
     expect(results[0]?.action).toBe("created");
     expect(received).toEqual(["node"]);
   });

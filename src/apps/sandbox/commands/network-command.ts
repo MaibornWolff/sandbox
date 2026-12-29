@@ -1,11 +1,12 @@
-import { type Command, Option } from "commander";
-import {
-  networkAllowCommand,
-  networkBlockedCommand,
-} from "#modules/network-diagnostics/index.js";
-import { requireHost } from "../host-environment.js";
+import type { Command } from "commander";
+import type { JsonRegistry } from "../json.js";
+import { registerNetworkAllowCommand } from "./network-allow/command.js";
+import { registerNetworkLogsCommand } from "./network-logs/command.js";
 
-export function registerNetworkCommands(program: Command): void {
+export function registerNetworkCommands(
+  program: Command,
+  json: JsonRegistry,
+): void {
   const network = program
     .command("network")
     .description("Network diagnostics")
@@ -19,29 +20,6 @@ Examples:
 `,
     );
 
-  network
-    .command("logs")
-    .alias("l")
-    .description("Show firewall logs")
-    .addOption(
-      new Option("--status <mode>", "Filter by status")
-        .choices(["all", "blocked"])
-        .default("blocked"),
-    )
-    .option("--raw", "Show full raw network diagnostic bundle")
-    .option("--no-resolve", "Skip reverse DNS lookup")
-    .action(async (options, cmd) => {
-      requireHost("network logs");
-      const globalOpts = cmd.parent?.parent?.opts() ?? {};
-      await networkBlockedCommand({ ...globalOpts, ...options });
-    });
-
-  network
-    .command("allow")
-    .description("Interactively add domains from logs to config")
-    .action(async (_options, cmd) => {
-      requireHost("network allow");
-      const globalOpts = cmd.parent?.parent?.opts() ?? {};
-      await networkAllowCommand(globalOpts);
-    });
+  registerNetworkLogsCommand(network, json);
+  registerNetworkAllowCommand(network, json);
 }

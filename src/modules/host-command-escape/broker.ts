@@ -4,6 +4,7 @@ import {
   type HostBridgeCapability,
 } from "#modules/host-bridge/index.js";
 import { getClock, waitWithTimeout } from "#platform/clock/index.js";
+import type { RuntimeId } from "#platform/container-runtime/index.js";
 import {
   getHostEnvironment,
   type HostEnvironment,
@@ -45,7 +46,7 @@ export interface CreateHostCommandCapabilityOptions {
   readonly hostProjectRoot: string;
   readonly containerProjectRoot: string;
   readonly sessionId: string;
-  readonly runtime: "docker" | "podman" | "apple-container";
+  readonly runtime: RuntimeId;
 }
 
 export interface HostCommandCapability

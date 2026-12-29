@@ -7,7 +7,9 @@ import {
   provideHostEnvironment,
 } from "#platform/environment/index.js";
 import { createLogger, provideLogger } from "#platform/logging/index.js";
+import { createTestTerminal } from "#platform/terminal/__test__/index.js";
 import { createProgram } from "./index.js";
+import { classification } from "./json.js";
 
 function createScopedProgram(variables: Readonly<Record<string, string>> = {}) {
   const environment = createHostEnvironment({
@@ -93,4 +95,29 @@ describe("sandbox program metadata", () => {
       start?.helpInformation().match(/^\s+--no-build\b/gm) ?? [],
     ).toHaveLength(1);
   });
+});
+
+test("every command declares its output mode and pairs JSON flags", () => {
+  const root = createScopedProgram();
+  for (const cmd of [root, ...listSubcommands(root)]) {
+    const kind = classification(cmd);
+    expect(kind, cmd.name()).toBeDefined();
+    for (const flag of ["--json", "--json-schema"])
+      expect(
+        cmd.options.some((o) => o.long === flag),
+        cmd.name(),
+      ).toBe(kind === "json");
+  }
+});
+
+test.each([
+  ["version", "--json"],
+  ["status", "--json-schema"],
+])("embedded %s %s resolves after writing one document", async (name, flag) => {
+  const terminal = createTestTerminal();
+  await using cleanup = new AsyncDisposableStack();
+  cleanup.defer(() => terminal.dispose());
+  const program = createScopedProgram();
+  await terminal.run(() => program.parseAsync([name, flag], { from: "user" }));
+  expect(JSON.parse(terminal.stdout())).toBeObject();
 });

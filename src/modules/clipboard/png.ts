@@ -1,6 +1,7 @@
 import { crc32, inflateSync } from "node:zlib";
 
 const MAX_DIMENSION = 16_384;
+
 const MAX_PIXELS = 16 * 1024 * 1024;
 
 function invalid(): never {
@@ -97,6 +98,7 @@ interface PngState {
   palette: boolean;
   dataEnded: boolean;
 }
+
 function acceptChunk(
   state: PngState,
   type: string,

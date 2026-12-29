@@ -1,10 +1,12 @@
 import { posix, win32 } from "node:path";
+import { CONTAINER_STATE_DIRECTORY } from "#platform/container-system/index.js";
 import { getHostEnvironment } from "#platform/environment/index.js";
 import { realPathOrSelf } from "#platform/filesystem/index.js";
 
 export function validateProtectedMountPaths(
   protectedPath: string,
   destinations: readonly string[],
+  resource = "Sandbox runtime",
 ): void {
   const root = posix.normalize(protectedPath).replace(/\/$/, "");
   for (const destination of destinations) {
@@ -17,9 +19,26 @@ export function validateProtectedMountPaths(
       root.startsWith(`${normalized}/`)
     ) {
       throw new Error(
-        `Mount destination ${destination} overlaps the managed Sandbox runtime at ${protectedPath}. Choose another destination.`,
+        `Mount destination ${destination} overlaps the managed ${resource} at ${protectedPath}. Choose another destination.`,
       );
     }
+  }
+}
+
+export function validateContainerMountDestinations(
+  runtimePackage: string,
+  destinations: readonly string[],
+): void {
+  validateProtectedMountPaths(runtimePackage, destinations);
+  for (const directory of [
+    CONTAINER_STATE_DIRECTORY,
+    `/var${CONTAINER_STATE_DIRECTORY}`,
+  ]) {
+    validateProtectedMountPaths(
+      directory,
+      destinations,
+      "Sandbox runtime state",
+    );
   }
 }
 

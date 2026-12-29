@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClipboardTestImage } from "#modules/clipboard/__test__/index.js";
 import { getRepoRootPath } from "#platform/git/index.js";
@@ -13,7 +13,9 @@ import {
 import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
 
 let project: string;
+
 let clipboard: string;
+
 let sandbox: SandboxInstance;
 
 beforeAll(async () => {
@@ -30,10 +32,39 @@ beforeAll(async () => {
   const fixture = pathToFileURL(
     join(root, "src/apps/sandbox/__test__/clipboard-application.ts"),
   ).href;
-  const executable = join(project, "controlled-sandbox.ts");
+  const binary = pathToFileURL(
+    resolve(
+      process.env.SANDBOX_TEST_JS_ENTRY ??
+        process.env.SANDBOX_BIN ??
+        "./dist/apps/sandbox/main.js",
+    ),
+  );
+  const application = new URL("./production-application.js", binary).href;
+  const nativeClipboard = new URL(
+    "../../platform/native-clipboard/index.js",
+    binary,
+  ).href;
+  const disposableStack = import.meta.resolve(
+    "core-js/stable/disposable-stack/index.js",
+  );
+  const asyncDisposableStack = import.meta.resolve(
+    "core-js/stable/async-disposable-stack/index.js",
+  );
+  const executable = join(project, "controlled-sandbox.mjs");
   await writeFile(
     executable,
-    `#!/usr/bin/env bun\nimport "core-js/stable/disposable-stack/index.js";\nimport "core-js/stable/async-disposable-stack/index.js";\nimport { runClipboardTestApplication } from ${JSON.stringify(fixture)};\nprocess.exitCode = await runClipboardTestApplication({ directory: ${JSON.stringify(clipboard)}, argv: process.argv.slice(2), streams: { input: process.stdin, stdout: process.stdout, stderr: process.stderr } });\n`,
+    `#!/usr/bin/env node
+import ${JSON.stringify(disposableStack)};
+import ${JSON.stringify(asyncDisposableStack)};
+import { createFileClipboard } from ${JSON.stringify(fixture)};
+import { runSandboxApplicationWithClipboard } from ${JSON.stringify(application)};
+import { NativeClipboardError } from ${JSON.stringify(nativeClipboard)};
+process.exitCode = await runSandboxApplicationWithClipboard(
+  process.argv.slice(2),
+  { input: process.stdin, stdout: process.stdout, stderr: process.stderr },
+  () => createFileClipboard(${JSON.stringify(clipboard)}, NativeClipboardError),
+);
+`,
   );
   await chmod(executable, 0o755);
   sandbox = createSandbox({
@@ -55,6 +86,11 @@ const payloads = {
     replacement: Buffer.from("new host content 🐈\n".repeat(20_000)),
     local: Buffer.from("container copy 世界\n".repeat(25_000)),
   },
+  "text/html": {
+    initial: Buffer.from("<p><b>Grüße</b> 世界</p>\n".repeat(20_000)),
+    replacement: Buffer.from("<h1>new host content</h1>\n".repeat(20_000)),
+    local: Buffer.from("<ul><li>container copy</li></ul>\n".repeat(20_000)),
+  },
   "image/png": {
     initial: createClipboardTestImage(512, 512),
     replacement: createClipboardTestImage(513, 512),
@@ -63,7 +99,7 @@ const payloads = {
 } as const;
 
 describe("isolated automatic clipboard across the container boundary", () => {
-  test.each(["text/plain", "image/png"] as const)(
+  test.each(["text/plain", "text/html", "image/png"] as const)(
     "serves fresh %s and publishes a complete large local selection",
     async (format) => {
       const { initial, replacement, local } = payloads[format];
@@ -80,6 +116,12 @@ describe("isolated automatic clipboard across the container boundary", () => {
       test -n "$DISPLAY"
       test -f "$XAUTHORITY"
       test -z "\${WAYLAND_DISPLAY:-}"
+      if [ '${format}' = image/png ]; then
+        for target in text/uri-list UTF8_STRING; do
+          if xclip -selection clipboard -o -t "$target" >/dev/null 2>&1; then exit 1; fi
+        done
+      fi
+      xclip -selection clipboard -o -t TARGETS | grep -Fx '${format}'
       xclip -selection clipboard -o -t '${format}' > clipboard-fixture/first
       printf '%s\\n' "$DISPLAY" > clipboard-fixture/display-one
       printf 'first-paste-complete\\n'
@@ -115,6 +157,9 @@ describe("isolated automatic clipboard across the container boundary", () => {
       const result = await interaction.result;
       expect(result.exitCode, result.stderr).toBe(0);
       expect(result.stdout).toContain("copy-complete");
+      expect(result.stdout + result.stderr).not.toMatch(
+        /Clipboard (operation|transfer) failed/,
+      );
       expect(
         (await readFile(join(clipboard, "second"))).equals(replacement),
       ).toBe(true);

@@ -260,5 +260,12 @@ export function generateDockerfile(options: GeneratorOptions): string {
     "",
   );
 
+  const engines = options.tools.flatMap(
+    (tool) => tool.imageSetup?.engine ?? [],
+  );
+  if (engines.length > 0) {
+    lines.push(`RUN sandbox-install-engines ${engines.join(" ")}`, "");
+  }
+
   return lines.join("\n");
 }

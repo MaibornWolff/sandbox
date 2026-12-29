@@ -8,19 +8,23 @@ import {
 } from "./__test__/index.js";
 
 const DNS_ENDPOINT = { host: "127.0.0.1", port: 53 } as const;
+
 const PROXY_ENDPOINT = { host: "127.0.0.1", port: 8888 } as const;
+
 const DISABLED_NETWORK = JSON.stringify({
   enabled: false,
   allowNetwork: [],
   fullNetwork: false,
   noProxy: false,
 });
+
 const MANAGED_NETWORK = JSON.stringify({
   enabled: true,
   allowNetwork: [{ host: "example.com", ports: [443], wildcard: false }],
   fullNetwork: false,
   noProxy: false,
 });
+
 const NO_PROXY_NETWORK = JSON.stringify({
   enabled: true,
   allowNetwork: [],
@@ -127,6 +131,192 @@ function finalLifecycleLabels(app: ContainerToolsAppTest): readonly string[] {
   });
 }
 
+function givenContainerHooks(app: ContainerToolsAppTest) {
+  const base = { command: ["./script"], wait: true };
+  const args = [
+    "sandbox",
+    "/usr/local/bin/sandbox-container-tools",
+    "__run-hook",
+    "once",
+  ];
+  return {
+    start: app.processes.expectStart({
+      match: {
+        args: [
+          ...args,
+          JSON.stringify({
+            event: "container.start",
+            ...base,
+            onError: "fail",
+          }),
+        ],
+      },
+    }),
+    stop: app.processes.expectStart({
+      match: {
+        args: [...args, JSON.stringify({ event: "container.stop", ...base })],
+      },
+    }),
+  };
+}
+
+const HOOKS_ENVIRONMENT = {
+  SANDBOX_HOOK_BOOT: JSON.stringify({
+    version: 1,
+    projectRoot: "/work/project",
+    hooks: [
+      {
+        event: "container.start",
+        command: ["./script"],
+        wait: true,
+        onError: "fail",
+      },
+      { event: "container.stop", command: ["./script"], wait: true },
+    ],
+  }),
+};
+
+describe("container lifecycle hooks", () => {
+  test("VM init ignores guest firewall, SSH proxy and TCP bridge settings", async () => {
+    await using app = await setupContainerToolsAppTest({
+      variables: {
+        SANDBOX_HOST_ACCESS_NAME: "",
+        SANDBOX_GUEST_HOST_MAPPINGS: "invalid",
+        SANDBOX_FIREWALL: MANAGED_NETWORK,
+        CLAUDE_CODE_SSE_PORT: "12345",
+      },
+    });
+    app.processes
+      .expectStart({ match: { name: "guest-engine-prepare" } })
+      .exit();
+    const execution = app.cli.run("microsandbox-entrypoint", "none");
+    await app.entrypoint.waitForReady();
+    expect(app.settings.initialApplyRequests()).toBe(1);
+    expect(childEventLabels(app)).toEqual(["spawn:guest-engine-prepare"]);
+    expect(
+      app.files.exists("/etc/ssh/ssh_config.d/50-sandbox-proxy.conf"),
+    ).toBe(false);
+    expect(app.files.exists("/etc/squid/squid.conf")).toBe(false);
+    expect(app.files.exists("/etc/dnsmasq.d/sandbox.conf")).toBe(false);
+    expect((await stopReadyEntrypoint(app, execution)).exitCode).toBe(143);
+  });
+
+  test("flushes persistent disks on VM shutdown without guest engines", async () => {
+    const disks = ["/workspace/.cache", "/home/sandbox/my data"];
+    await using app = await setupContainerToolsAppTest({
+      variables: { SANDBOX_DISK_MOUNTS: JSON.stringify(disks) },
+    });
+    app.processes
+      .expectStart({ match: { name: "guest-engine-prepare" } })
+      .exit();
+    const sync = app.processes.expectStart({
+      match: { command: "/usr/bin/sync" },
+    });
+    sync.exit();
+    const execution = app.cli.run("microsandbox-entrypoint", "none");
+    await app.entrypoint.waitForReady();
+    expect((await stopReadyEntrypoint(app, execution)).exitCode).toBe(143);
+    expect(sync.pid).toBeDefined();
+    expect((await sync.waitForStart()).args).toEqual(["-f", ...disks]);
+  });
+
+  test("keeps both guest engines ready throughout the hook lifecycle", async () => {
+    await using app = await setupContainerToolsAppTest({
+      variables: HOOKS_ENVIRONMENT,
+    });
+    const hooks = givenContainerHooks(app);
+    const engine = (name: string) =>
+      app.processes.expectStart({ match: { name: `guest-engine-${name}` } });
+    engine("prepare").exit();
+    const daemon = engine("start-docker");
+    daemon.exitOnSignal();
+    engine("probe-docker").exit();
+    const podman = engine("probe-podman");
+    const stop = engine("stop-podman");
+    const cleanup = engine("cleanup-docker");
+    const sync = app.processes.expectStart({
+      match: { command: "/usr/bin/sync" },
+    });
+    const execution = app.cli.run("microsandbox-entrypoint", "docker-podman");
+    await podman.waitForStart();
+    expect(hooks.start.pid).toBeUndefined();
+    podman.exit();
+    await hooks.start.waitForStart();
+    hooks.start.exit({ stdout: "ok\n" });
+    await app.entrypoint.waitForReady();
+    app.signals.send("SIGTERM");
+    await hooks.stop.waitForStart();
+    expect(stop.pid).toBeUndefined();
+    expect(daemon.signals).toEqual([]);
+    hooks.stop.exit({ stdout: "ok\n" });
+    await stop.waitForStart();
+    stop.exit();
+    await cleanup.waitForStart();
+    expect(sync.pid).toBeUndefined();
+    cleanup.exit();
+    expect((await sync.waitForStart()).args).toEqual([
+      "-f",
+      "/var/lib/sandbox-engine",
+    ]);
+
+    sync.exit();
+    expect((await execution).exitCode).toBe(143);
+    expect(daemon.signals).toEqual(["SIGTERM"]);
+    expect(app.children.pending()).toBe(0);
+  });
+
+  test("gates readiness and waits for stop hooks before exit", async () => {
+    await using app = await setupContainerToolsAppTest({
+      variables: HOOKS_ENVIRONMENT,
+    });
+    const hooks = givenContainerHooks(app);
+    const execution = app.cli.run("entrypoint");
+    expect(await hooks.start.waitForStart()).toMatchObject({
+      command: "/usr/sbin/gosu",
+      cwd: "/work/project",
+    });
+    expect(app.entrypoint.isReady()).toBe(false);
+    expect(
+      fs.existsSync(
+        path.join(app.roots.container, "run", "sandbox", "start-hooks"),
+      ),
+    ).toBe(true);
+    hooks.start.exit({ stdout: "ok\n" });
+    await app.entrypoint.waitForReady();
+    app.signals.send("SIGTERM");
+    await hooks.stop.waitForStart();
+    expect(app.entrypoint.isReady()).toBe(false);
+    hooks.stop.exit({ stdout: "ok\n" });
+    expect((await execution).exitCode).toBe(143);
+  });
+
+  test("marks a failed start and does not dispatch stop on partial startup", async () => {
+    await using app = await setupContainerToolsAppTest({
+      variables: HOOKS_ENVIRONMENT,
+    });
+    const hooks = givenContainerHooks(app);
+    const execution = app.cli.run("entrypoint");
+    await hooks.start.waitForStart();
+    hooks.start.exit({
+      stdout: "exit:23\n",
+      stderr: "discarded launcher detail",
+    });
+    const result = await execution;
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain(
+      "Lifecycle hook container.start #1 exited with code 23.",
+    );
+    expect(result.stderr).not.toContain("discarded launcher detail");
+    expect(app.entrypoint.isReady()).toBe(false);
+    expect(
+      fs.existsSync(
+        path.join(app.roots.container, "run", "sandbox", "start-failed"),
+      ),
+    ).toBe(true);
+    expect(hooks.stop.pid).toBeUndefined();
+  });
+});
+
 describe("container PID 1 production application lifecycle", () => {
   test("publishes readiness and shuts down after a scoped clock idle tick", async () => {
     await using app = await setupContainerToolsAppTest({
@@ -150,21 +340,19 @@ describe("container PID 1 production application lifecycle", () => {
     const result = await execution;
     expect(result).toMatchObject({ exitCode: 0, stdout: "" });
     expect(result.stderr).toContain("[container-tools] ready\n");
-    expect(result.stderr).toContain("[container-tools] syncing settings\n");
+
     expect(
-      fs.existsSync(path.join(app.roots.container, "tmp", ".sandbox-ready")),
-    ).toBe(true);
+      fs.existsSync(path.join(app.roots.container, "run", "sandbox", "ready")),
+    ).toBe(false);
     expect(app.processes.actions().map((action) => action.type)).toEqual([
-      "start",
       "start",
     ]);
   });
 
-  test("uses scoped SIGINT and keeps settings sync failures non-fatal", async () => {
+  test("returns the scoped SIGINT exit code", async () => {
     await using app = await setupContainerToolsAppTest({
       variables: { SANDBOX_DEBUG: "1" },
     });
-    app.settings.givenFinalSyncFailure(new Error("copy failed"));
 
     const execution = app.cli.run("entrypoint");
     await app.entrypoint.waitForReady();
@@ -172,9 +360,7 @@ describe("container PID 1 production application lifecycle", () => {
 
     const result = await execution;
     expect(result).toMatchObject({ exitCode: 130, stdout: "" });
-    expect(result.stderr).toContain(
-      "settings sync failed (non-fatal): copy failed\n",
-    );
+
     expect(app.processes.listenerCount()).toBe(1);
   });
 });
@@ -191,7 +377,6 @@ describe("container PID 1 real entrypoint startup scenarios", () => {
     });
     expect(app.entrypoint.isReady()).toBe(false);
     expect(app.settings.initialApplyRequests()).toBe(1);
-    expect(app.settings.finalSyncRequests()).toBe(1);
   });
 
   test("starts minimally, publishes final state and output, then disposes in owner order", async () => {
@@ -290,17 +475,7 @@ describe("container PID 1 real entrypoint startup scenarios", () => {
       stderr: "Invalid network bootstrap request: expected valid JSON\n",
     });
     expect(app.entrypoint.isReady()).toBe(false);
-    expect(app.processes.requests).toEqual([
-      {
-        command: "/usr/sbin/gosu",
-        args: [
-          "sandbox",
-          "/usr/local/bin/sandbox-container-tools",
-          "settings",
-          "sync",
-        ],
-      },
-    ]);
+    expect(app.processes.requests).toEqual([]);
     expect(childEventLabels(app)).toEqual([]);
   });
 
@@ -813,7 +988,7 @@ describe("container PID 1 real entrypoint startup scenarios", () => {
       stdout: "",
       stderr: "ide-bridge exited with code 29\n",
     });
-    expect(app.entrypoint.isReady()).toBe(true);
+    expect(app.entrypoint.isReady()).toBe(false);
     expect(childEventLabels(app)).toEqual(["spawn:ide-bridge"]);
     expect(app.signals.subscriptions()).toBe(1);
   });
@@ -943,7 +1118,6 @@ describe("container PID 1 real entrypoint startup scenarios", () => {
       expect(finalLifecycleLabels(app)).toEqual([
         "execute:/usr/sbin/gosu",
         `forward:dnsmasq:${signal}`,
-        "execute:/usr/sbin/gosu",
       ]);
     });
   }
@@ -971,12 +1145,11 @@ describe("container PID 1 real entrypoint shutdown scenarios", () => {
       expect(finalLifecycleLabels(app)).toEqual([
         "execute:/usr/sbin/gosu",
         `forward:ide-bridge:${signal}`,
-        "execute:/usr/sbin/gosu",
       ]);
     });
   }
 
-  test("terminates active exec sessions before final settings sync", async () => {
+  test("terminates active exec sessions during shutdown", async () => {
     await using app = await setupContainerToolsAppTest();
     const execution = app.entrypoint.start();
     await app.entrypoint.waitForReady();
@@ -989,15 +1162,7 @@ describe("container PID 1 real entrypoint shutdown scenarios", () => {
     const sessionSignalIndex = lifecycleActions.findIndex(
       (action) => action.type === "signal" && action.process.pid === 41,
     );
-    const settingsSyncIndex = lifecycleActions.findIndex(
-      (action) =>
-        action.type === "start" &&
-        action.request.command === "/usr/sbin/gosu" &&
-        action.request.args?.at(-1) === "sync",
-    );
     expect(sessionSignalIndex).toBeGreaterThanOrEqual(0);
-    expect(settingsSyncIndex).toBeGreaterThan(sessionSignalIndex);
-    expect(app.settings.finalSyncRequests()).toBe(1);
   });
 
   test("does not idle-shutdown a container that has never had sessions", async () => {
@@ -1010,7 +1175,6 @@ describe("container PID 1 real entrypoint shutdown scenarios", () => {
     await advanceIdleTicks(app, 3);
     expect(app.entrypoint.isReady()).toBe(true);
     expect(app.signals.subscriptions()).toBe(1);
-    expect(app.settings.finalSyncRequests()).toBe(0);
 
     expect(await stopReadyEntrypoint(app, execution)).toEqual({
       exitCode: 143,
@@ -1029,16 +1193,14 @@ describe("container PID 1 real entrypoint shutdown scenarios", () => {
 
     await advanceIdleTicks(app, 3);
     expect(app.sessions.markerExists(41)).toBe(true);
-    expect(app.settings.finalSyncRequests()).toBe(0);
 
     app.sessions.end(41);
     await advanceIdleTicks(app, 1);
     expect(app.sessions.markerExists(41)).toBe(false);
-    expect(app.settings.finalSyncRequests()).toBe(0);
+
     await advanceIdleTicks(app, 2);
 
     expect(await execution).toEqual({ exitCode: 0, stdout: "", stderr: "" });
-    expect(app.settings.finalSyncRequests()).toBe(1);
   });
 
   test("treats a stale session marker as activity for one idle period and removes it", async () => {
@@ -1051,7 +1213,7 @@ describe("container PID 1 real entrypoint shutdown scenarios", () => {
 
     await advanceIdleTicks(app, 1);
     expect(app.sessions.markerExists("stale-session")).toBe(false);
-    expect(app.settings.finalSyncRequests()).toBe(0);
+
     await advanceIdleTicks(app, 1);
 
     expect(await execution).toEqual({ exitCode: 0, stdout: "", stderr: "" });
@@ -1067,59 +1229,11 @@ describe("container PID 1 real entrypoint shutdown scenarios", () => {
 
     await advanceIdleTicks(app, 1);
     expect(app.signals.subscriptions()).toBe(1);
-    expect(app.settings.finalSyncRequests()).toBe(0);
 
     app.sessions.end(52);
     await advanceIdleTicks(app, 1);
     expect(await execution).toEqual({ exitCode: 0, stdout: "", stderr: "" });
     expect(app.sessions.markerExists(52)).toBe(false);
-  });
-
-  test("forwards successful final settings synchronization output", async () => {
-    await using app = await setupContainerToolsAppTest();
-    app.settings.givenFinalSync({
-      exitCode: 0,
-      stdout: "→ Synced ~/.claude/settings.json to host\n",
-      stderr: "",
-    });
-    const execution = app.entrypoint.start();
-    await app.entrypoint.waitForReady();
-
-    app.signals.send("SIGTERM");
-
-    expect(await execution).toEqual({
-      exitCode: 143,
-      stdout: "→ Synced ~/.claude/settings.json to host\n",
-      stderr: "",
-    });
-    expect(app.settings.finalSyncRequests()).toBe(1);
-  });
-
-  test("keeps final settings synchronization failure non-fatal", async () => {
-    await using app = await setupContainerToolsAppTest({
-      variables: { SANDBOX_DEBUG: "1" },
-    });
-    app.settings.givenFinalSyncFailure(
-      new Error("settings volume unavailable"),
-    );
-    const execution = app.entrypoint.start();
-    await app.entrypoint.waitForReady();
-
-    app.signals.send("SIGTERM");
-
-    expect(await execution).toEqual({
-      exitCode: 143,
-      stdout: "",
-      stderr:
-        "[container-tools] entrypoint starting\n" +
-        "[container-tools] container state prepared\n" +
-        "[container-tools] mount ownership repaired\n" +
-        "[container-tools] copied settings applied\n" +
-        "[container-tools] ready\n" +
-        "[container-tools] syncing settings\n" +
-        "[container-tools] settings sync failed (non-fatal): settings volume unavailable\n",
-    });
-    expect(app.settings.finalSyncRequests()).toBe(1);
   });
 
   for (const { signal, exitCode } of [
@@ -1134,11 +1248,7 @@ describe("container PID 1 real entrypoint shutdown scenarios", () => {
         },
       });
       const bridge = app.children.givenRequired("ide-bridge");
-      app.settings.givenFinalSync({
-        exitCode: 0,
-        stdout: "final sync\n",
-        stderr: "",
-      });
+
       const execution = app.entrypoint.start();
       await app.entrypoint.waitForReady();
 
@@ -1152,27 +1262,24 @@ describe("container PID 1 real entrypoint shutdown scenarios", () => {
 
       expect(await execution).toEqual({
         exitCode,
-        stdout: "final sync\n",
+        stdout: "",
         stderr:
           "[container-tools] entrypoint starting\n" +
           "[container-tools] container state prepared\n" +
           "[container-tools] mount ownership repaired\n" +
           "[container-tools] copied settings applied\n" +
           "[container-tools] ready\n" +
-          "[container-tools] ✗ Failed to terminate managed processes after SIGKILL: ide-bridge (pid 1001)\n" +
-          "[container-tools] syncing settings\n",
+          "[container-tools] ✗ Failed to terminate managed processes after SIGKILL: ide-bridge (pid 1001)\n",
       });
       expect(bridge.signals).toEqual([signal, "SIGKILL"]);
       expect(finalLifecycleLabels(app)).toEqual([
         "execute:/usr/sbin/gosu",
         `forward:ide-bridge:${signal}`,
         "forward:ide-bridge:SIGKILL",
-        "execute:/usr/sbin/gosu",
       ]);
       expect(
         app.children.events().some((action) => action.type === "unref"),
       ).toBe(true);
-      expect(app.settings.finalSyncRequests()).toBe(1);
     });
   }
 
@@ -1206,11 +1313,10 @@ describe("container PID 1 real entrypoint shutdown scenarios", () => {
     expect(
       app.children.events().some((action) => action.type === "unref"),
     ).toBe(true);
-    expect(app.settings.finalSyncRequests()).toBe(1);
   });
 
   for (const invalidTimeout of ["invalid", "-1", "Infinity"]) {
-    test(`rejects invalid idle timeout ${invalidTimeout} after readiness and still runs final sync`, async () => {
+    test(`rejects invalid idle timeout ${invalidTimeout} after readiness`, async () => {
       await using app = await setupContainerToolsAppTest({
         variables: {
           SANDBOX_IDLE_TIMEOUT_SECONDS: invalidTimeout,
@@ -1226,8 +1332,7 @@ describe("container PID 1 real entrypoint shutdown scenarios", () => {
           "[container-tools] container state prepared\n" +
           "[container-tools] mount ownership repaired\n" +
           "[container-tools] copied settings applied\n" +
-          "[container-tools] ready\n" +
-          "[container-tools] syncing settings\n",
+          "[container-tools] ready\n",
       );
       expect(result.stderr).toContain(
         `[container-tools] Error: Invalid SANDBOX_IDLE_TIMEOUT_SECONDS: ${invalidTimeout}`,
@@ -1235,8 +1340,7 @@ describe("container PID 1 real entrypoint shutdown scenarios", () => {
       expect(result.stderr).toEndWith(
         `Invalid SANDBOX_IDLE_TIMEOUT_SECONDS: ${invalidTimeout}\n`,
       );
-      expect(app.entrypoint.isReady()).toBe(true);
-      expect(app.settings.finalSyncRequests()).toBe(1);
+      expect(app.entrypoint.isReady()).toBe(false);
     });
   }
 });

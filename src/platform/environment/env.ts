@@ -30,6 +30,24 @@ export function expandEnvValue(
   onUndefined?: (varName: string) => void,
   variables: Readonly<Record<string, string>> = {},
 ): string {
+  return replaceVariableReferences(value, (name) =>
+    lookupVariable(name, definedVars, variables, onUndefined),
+  );
+}
+
+export function listEnvReferences(value: string): string[] {
+  const names: string[] = [];
+  replaceVariableReferences(value, (name) => {
+    names.push(name);
+    return "";
+  });
+  return names;
+}
+
+function replaceVariableReferences(
+  value: string,
+  resolve: (name: string) => string,
+) {
   let result = "";
   let i = 0;
 
@@ -49,13 +67,7 @@ export function expandEnvValue(
 
       if (expansion) {
         const { varName, endIndex } = expansion;
-        const varValue = lookupVariable(
-          varName,
-          definedVars,
-          variables,
-          onUndefined,
-        );
-        result += varValue;
+        result += resolve(varName);
         i = endIndex;
         continue;
       }
@@ -233,6 +245,12 @@ export function parseEnvWithExpansion(
   return `${key}=${expandedValue}`;
 }
 
+function assignmentDescription(entry: string) {
+  if (!entry.includes("=")) return "<passthrough found>";
+  if (entry.includes("$")) return "<expanded>";
+  return "<set>";
+}
+
 /**
  * Parse and filter environment variables with variable expansion.
  * Supports $VAR and ${VAR} syntax for referencing other env vars.
@@ -251,7 +269,9 @@ export function parseEnvList(
       env,
       results,
       (varName, fullEnv) => {
-        logger.warn(`Undefined variable $${varName} in env: ${fullEnv}`);
+        logger.warn(
+          `Undefined variable $${varName} in env: ${fullEnv.split("=", 1)[0]}`,
+        );
       },
       variables,
     );
@@ -261,14 +281,7 @@ export function parseEnvList(
 
       // Log the result
       const [key] = expanded.split("=", 1);
-      const isPassthrough = !env.includes("=");
-      const hasExpansion = env.includes("$");
-      const suffix = isPassthrough
-        ? "<passthrough found>"
-        : hasExpansion
-          ? "<expanded>"
-          : "<set>";
-      logger.debug(`  ${key}=${suffix}`);
+      logger.debug(`  ${key}=${assignmentDescription(env)}`);
     } else {
       logger.debug(`  ${env}: <not set, skipped>`);
     }

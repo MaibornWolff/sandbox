@@ -64,6 +64,7 @@ export type ImageSetupAction =
   | AddShellSetupAction;
 
 export interface ImageSetup {
+  readonly engine?: "docker" | "podman" | "microsandbox";
   readonly asRoot?: readonly ImageSetupAction[];
   readonly asContainerUser?: readonly ImageSetupAction[];
 }

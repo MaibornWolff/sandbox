@@ -13,7 +13,11 @@ import {
 } from "#platform/filesystem/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import { acquireRuntimeCacheLease } from "./runtime-coordination.js";
-import { type RuntimePackage, readRuntimePackage } from "./runtime-package.js";
+import {
+  type IdentifiedRuntimePackage,
+  type RuntimePackage,
+  readRuntimePackage,
+} from "./runtime-package.js";
 import {
   getContainerRuntimeDirectory,
   getRuntimeCacheRoot,
@@ -59,7 +63,16 @@ function publishRuntimePackage(
 export async function prepareSandboxRuntimeFromPackage(
   runtimePackage: RuntimePackage,
 ): Promise<CachedSandboxPackage> {
-  const contentHash = hashDirectoryContents(runtimePackage.directory);
+  return prepareIdentifiedRuntime({
+    ...runtimePackage,
+    contentHash: hashDirectoryContents(runtimePackage.directory),
+  });
+}
+
+async function prepareIdentifiedRuntime(
+  runtimePackage: IdentifiedRuntimePackage,
+): Promise<CachedSandboxPackage> {
+  const { contentHash } = runtimePackage;
   const id = getRuntimeId(runtimePackage.version, contentHash);
   const lease = await acquireRuntimeCacheLease(id);
   let leaseTransferred = false;
@@ -89,7 +102,7 @@ export async function prepareSandboxRuntimeFromPackage(
 }
 
 export function prepareSandboxRuntime(): Promise<CachedSandboxPackage> {
-  return prepareSandboxRuntimeFromPackage(readRuntimePackage());
+  return prepareIdentifiedRuntime(readRuntimePackage());
 }
 
 export function getCurrentSandboxRuntimeId(): string {

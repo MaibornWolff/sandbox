@@ -1,7 +1,1 @@
-export {
-  getExternalWorktreePath,
-  getGitRootPath,
-  getRepoRootPath,
-  type RepositoryRoots,
-  resolveRepositoryContext,
-} from "./git.js";
+export { getGitRootPath, getRepoRootPath } from "./git.js";

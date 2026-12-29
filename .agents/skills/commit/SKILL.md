@@ -31,6 +31,9 @@ Focus on the user-facing or developer-facing outcome.
 Multiple lines are fine for larger changes.
 ```
 
+End the message with one `Refs #123` line for each GitHub issue the commit directly addresses.
+Leave out issues that are only related, and omit the footer if none apply.
+
 ## Examples
 
 **Simple fix:**
@@ -39,6 +42,8 @@ fix: prevent crash when config file is missing
 
 Config loading now falls back to defaults when the file does not exist,
 instead of throwing an unhandled exception.
+
+Refs #123
 ```
 
 **New feature:**

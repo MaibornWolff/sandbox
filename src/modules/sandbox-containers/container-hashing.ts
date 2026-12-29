@@ -24,7 +24,18 @@ export function computeContainerHash(options: {
   readonly imageIdentity: string;
   readonly spec: SandboxInstanceSpec;
 }): string {
+  const vm = options.spec.vm;
   const structuralIdentity = {
+    ...(vm
+      ? {
+          image: options.spec.image,
+          vm: {
+            ...vm,
+            hostEndpoints: undefined,
+            engines: { ...vm.engines, kinds: [...vm.engines.kinds].sort() },
+          },
+        }
+      : {}),
     contract: 1,
     version: options.version,
     runtime: options.runtime,
@@ -43,7 +54,7 @@ export function computeContainerHash(options: {
     .createHash("sha256")
     .update(JSON.stringify(structuralIdentity))
     .digest("hex")
-    .substring(0, 12);
+    .substring(0, vm ? 64 : 12);
 }
 
 export async function computeRuntimeContainerHash(options: {
@@ -64,15 +75,4 @@ export async function computeRuntimeContainerHash(options: {
     imageIdentity: options.imageIdentity,
     spec: options.spec,
   });
-}
-
-export async function getContainerHash(
-  service: SandboxRuntime,
-  containerId: string,
-): Promise<string | null> {
-  return (
-    (await service.instances.inspect(containerId))?.labels[
-      SANDBOX_HASH_LABEL
-    ] ?? null
-  );
 }

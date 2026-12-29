@@ -3,15 +3,16 @@ import { HostCommandRuleSchema } from "#modules/host-command-escape/index.js";
 import {
   APPLE_CONTAINER_DNS_MODES,
   DEFAULT_CONTAINER_RUNTIME_OPTIONS,
-} from "#platform/container-runtime/index.js";
-import {
-  CLIPBOARD_MODES,
-  type Config,
   RUNTIME_IDS,
   type RuntimeId,
-} from "./config.js";
+} from "#platform/container-runtime/index.js";
+import { CLIPBOARD_MODES, type Config } from "./config.js";
+import { hookConfigSchema } from "./hook-config-schema.js";
+import { microsandboxSchema } from "./microsandbox-options.js";
+import { sizeInput } from "./size.js";
 
 export type MergeStrategy = "accumulate" | "override";
+
 type DefaultDecision = "runtime" | "value" | "optional";
 
 interface ConfigFieldDefinition<
@@ -25,6 +26,8 @@ interface ConfigFieldDefinition<
   readonly mergeStrategy: MergeStrategy;
   readonly defaultDecision: DefaultDecision;
   readonly defaultValue?: Config[ConfigKey];
+  // Needed as the the TOML-facing default can differ from the internal configuration value.
+  readonly defaultDisplay?: string;
   readonly examples: readonly string[];
 }
 
@@ -34,19 +37,36 @@ function defineField<ConfigKey extends keyof Config, Schema extends z.ZodType>(
   return definition;
 }
 
-const persistPathInputSchema = z.strictObject({
-  path: z.string(),
-  default: z.string().optional(),
-  global: z.boolean().optional(),
-  only_if_exists: z.boolean().optional(),
-  use_named_volume: z.string().optional(),
-});
+const persistPathInputSchema = z
+  .strictObject({
+    path: z.string(),
+    default: z.string().optional(),
+    global: z.boolean().optional(),
+    only_if_exists: z.boolean().optional(),
+    storage: z.enum(["bind", "disk"]).optional(),
+    size: sizeInput.optional(),
+    use_named_volume: z.string().optional().meta({
+      deprecated: true,
+      description:
+        'Use storage = "disk" for new directories. Existing volume data is not migrated automatically.',
+    }),
+  })
+  .refine((entry) => entry.size === undefined || entry.storage === "disk", {
+    path: ["size"],
+    message: 'size requires storage = "disk".',
+  });
+
+const sessionDefault: Config["session"] = {
+  commandWrapper: [],
+  wrapperConflict: false,
+};
 
 const settingsEntryInputSchema = z.union([
   z.string(),
   z.strictObject({
     path: z.string(),
     mode: z.enum(["mount", "copy"]).optional(),
+    readonly: z.boolean().optional(),
   }),
 ]);
 
@@ -58,7 +78,7 @@ export const CONFIG_FIELD_CATALOG = {
   runtime: defineField({
     configKey: "runtime",
     schema: z.enum(RUNTIME_IDS).optional(),
-    type: '"docker" | "podman" | "apple-container"',
+    type: RUNTIME_IDS.map((id) => JSON.stringify(id)).join(" | "),
     description: "Container runtime to use.",
     mergeStrategy: "override",
     defaultDecision: "runtime",
@@ -68,6 +88,7 @@ export const CONFIG_FIELD_CATALOG = {
     configKey: "runtimes",
     schema: z
       .strictObject({
+        microsandbox: microsandboxSchema.optional(),
         "apple-container": z
           .strictObject({
             dns: z.enum(APPLE_CONTAINER_DNS_MODES).optional(),
@@ -75,13 +96,16 @@ export const CONFIG_FIELD_CATALOG = {
           .optional(),
       })
       .optional(),
-    type: '{ "apple-container" = { dns = "default" | "host" | "host-ipv6" } }',
+    type: "table with apple-container or microsandbox options",
     description:
-      "Runtime-specific options. Apple DNS can use the runtime default, primary host DNS, or the host IPv6 bridge proxy.",
+      "Apple DNS can use the runtime default, primary host DNS, or the host IPv6 bridge proxy. Select Microsandbox in user config. Projects can tighten its limits but cannot grant privileges or change builders. Microsandbox uses persist_disk (default: 20G) for new disks without an explicit size.",
     mergeStrategy: "override",
     defaultDecision: "value",
     defaultValue: DEFAULT_CONTAINER_RUNTIME_OPTIONS,
-    examples: ['[runtimes.apple-container]\ndns = "host-ipv6"'],
+    examples: [
+      '[runtimes.apple-container]\ndns = "host-ipv6"',
+      '[runtimes.microsandbox]\nbuilder = "auto"\nnet_strict = true',
+    ],
   }),
   readonly: defineField({
     configKey: "readonly",
@@ -139,6 +163,41 @@ export const CONFIG_FIELD_CATALOG = {
     mergeStrategy: "override",
     defaultDecision: "optional",
     examples: ['"2g"'],
+  }),
+  session: defineField({
+    configKey: "session",
+    schema: z
+      .strictObject({
+        command_wrapper: z
+          .array(z.string())
+          .refine(
+            (items) => items.length === 0 || items[0] !== "",
+            "Wrapper executable must not be empty.",
+          )
+          .optional(),
+      })
+      .optional(),
+    type: "table with command_wrapper: string[]",
+    description:
+      "Command prefix for shell and run sessions. A non-empty project prefix overrides the user prefix. An empty prefix does not override it. Install or mount the executable and its interpreter in the container.",
+    mergeStrategy: "override",
+    defaultDecision: "value",
+    defaultValue: sessionDefault,
+    defaultDisplay: "{ command_wrapper = [] }",
+    examples: ['session = { command_wrapper = ["my-wrapper", "--"] }'],
+  }),
+  hooks: defineField({
+    configKey: "hooks",
+    schema: z.array(hookConfigSchema).optional(),
+    type: "array of tables with event, command, optional wait, timeout, and on_error",
+    description:
+      'In-container commands for container.start, container.stop, session.start, and session.end. Each hook needs a nonempty command array. User hooks run before trusted project hooks. wait defaults to false. timeout is optional and accepts positive durations in ms, s, m, or h. on_error is start-only and defaults to "fail".',
+    mergeStrategy: "accumulate",
+    defaultDecision: "value",
+    defaultValue: [],
+    examples: [
+      '[[hooks]]\nevent = "session.start"\ncommand = ["./scripts/session-helper", "start"]\nwait = true\ntimeout = "10s"',
+    ],
   }),
   env: defineField({
     configKey: "env",
@@ -202,9 +261,9 @@ export const CONFIG_FIELD_CATALOG = {
   settings: defineField({
     configKey: "settings",
     schema: z.array(settingsEntryInputSchema).optional(),
-    type: 'array of strings or { path, mode = "mount" | "copy" }',
+    type: 'array of strings or { path, mode = "mount" | "copy", readonly = true | false }',
     description:
-      'Settings from ~/.config/sandbox/settings/. Strings use mount mode. Tables can select mode = "mount" or "copy". Copy paths must be literal.',
+      "Settings from ~/.config/sandbox/settings/. Strings mount read-only. Set readonly = false for a writable mount or local copy. Copy paths must be literal.",
     mergeStrategy: "accumulate",
     defaultDecision: "value",
     defaultValue: [],
@@ -217,12 +276,12 @@ export const CONFIG_FIELD_CATALOG = {
     schema: z.array(persistPathInputSchema).optional(),
     type: "array of objects",
     description:
-      "Paths that survive container restarts via host-side storage. Fields: path (required), global (optional), default (optional), only_if_exists (optional).",
+      'Keep a path across restarts. Use storage = "bind" (default) or "disk" for runtime-managed directories. On Apple container and Microsandbox, size (such as "512M" or "10G") overrides the creation default for a disk. Set global to share across projects, only_if_exists to select existing paths, or default to initialize a bind-mounted file.',
     mergeStrategy: "accumulate",
     defaultDecision: "value",
     defaultValue: [],
     examples: [
-      '[\n  { path = "~/.claude" },\n  { path = "~/.claude/.credentials.json", global = true, default = "{}" },\n  { path = "./node_modules", only_if_exists = true },\n]',
+      '[\n  { path = "~/.claude" },\n  { path = "~/.claude/.credentials.json", global = true, default = "{}" },\n  { path = "./node_modules", storage = "disk", only_if_exists = true },\n]',
     ],
   }),
 } as const;
@@ -230,13 +289,14 @@ export const CONFIG_FIELD_CATALOG = {
 export function createCatalogDefaults(runtime: RuntimeId): Config {
   return {
     runtime,
-    runtimes: {
-      "apple-container": {
-        dns: DEFAULT_CONTAINER_RUNTIME_OPTIONS["apple-container"].dns,
-      },
-    },
+    runtimes: structuredClone(DEFAULT_CONTAINER_RUNTIME_OPTIONS),
     mounts: [...(CONFIG_FIELD_CATALOG.mounts.defaultValue ?? [])],
     env: [...(CONFIG_FIELD_CATALOG.env.defaultValue ?? [])],
+    session: {
+      ...sessionDefault,
+      commandWrapper: [...sessionDefault.commandWrapper],
+    },
+    hooks: [...(CONFIG_FIELD_CATALOG.hooks.defaultValue ?? [])],
     readonly: CONFIG_FIELD_CATALOG.readonly.defaultValue ?? false,
     clipboard: CONFIG_FIELD_CATALOG.clipboard.defaultValue ?? "enabled",
     persistPaths: [...(CONFIG_FIELD_CATALOG.persist_paths.defaultValue ?? [])],

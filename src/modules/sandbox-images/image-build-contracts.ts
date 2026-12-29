@@ -30,6 +30,7 @@ export interface BuildCommandOptions extends ConfigOverrides {
  * Options for buildImages() function
  */
 export interface BuildImagesOptions {
+  noBuild?: boolean;
   targetLayer?: LayerType;
   buildTrigger?: BuildTrigger;
   cacheStrategy?: CacheStrategy;
@@ -41,6 +42,13 @@ export interface BuildImagesOptions {
  * don't need to re-fetch them.
  */
 export interface BuildImagesResult {
+  readonly layers: {
+    type: LayerType;
+    image: string;
+    selected: boolean;
+    cache: boolean;
+    built: boolean;
+  }[];
   readonly imageName: string;
   readonly image: SandboxImage;
 }

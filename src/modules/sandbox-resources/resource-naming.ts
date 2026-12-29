@@ -1,7 +1,9 @@
 const SANDBOX_PREFIX = "sandbox-";
 
 export const BASE_IMAGE = `${SANDBOX_PREFIX}base:latest`;
+
 export const USER_IMAGE = `${SANDBOX_PREFIX}user:latest`;
+
 export const CACHE_VOLUME = `${SANDBOX_PREFIX}cache`;
 
 // Versions before the OCI-compliant naming used a double-dash prefix.

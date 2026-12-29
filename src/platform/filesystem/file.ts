@@ -1,12 +1,11 @@
 import * as fs from "node:fs";
 import * as fsPromises from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { platform, tmpdir } from "node:os";
 import * as path from "node:path";
 import chalk from "chalk";
 import { getLogger } from "#platform/logging/index.js";
 
 import { getErrorMessage, isFileNotFoundError } from "#shared/errors/index.js";
-import { isPathInside } from "#shared/text/index.js";
 
 export function pathExists(filePath: string): boolean {
   return fs.existsSync(filePath);
@@ -123,9 +122,9 @@ export function createTemporaryDirectoryIn(
   return fs.mkdtempSync(path.join(parentDirectory, prefix));
 }
 
-export function tryCreateDirectory(directoryPath: string): boolean {
+function tryCreate(create: () => void): boolean {
   try {
-    fs.mkdirSync(directoryPath);
+    create();
     return true;
   } catch (error: unknown) {
     if (error instanceof Error && "code" in error && error.code === "EEXIST") {
@@ -135,19 +134,60 @@ export function tryCreateDirectory(directoryPath: string): boolean {
   }
 }
 
+export function tryCreateDirectory(directoryPath: string): boolean {
+  return tryCreate(() => fs.mkdirSync(directoryPath));
+}
+
 export function tryCreateHardLink(
   existingPath: string,
   newPath: string,
 ): boolean {
-  try {
-    fs.linkSync(existingPath, newPath);
-    return true;
-  } catch (error: unknown) {
-    if (error instanceof Error && "code" in error && error.code === "EEXIST") {
-      return false;
-    }
-    throw error;
+  return tryCreate(() => fs.linkSync(existingPath, newPath));
+}
+
+export function tryCopyPath(source: string, target: string): boolean {
+  if (!isDirectoryPath(source)) {
+    return tryCreate(() =>
+      fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL),
+    );
   }
+  if (!tryCreateDirectory(target)) return false;
+  for (const name of listDirectory(source)) {
+    fs.cpSync(path.join(source, name), path.join(target, name), {
+      recursive: true,
+      force: false,
+      errorOnExist: true,
+      mode: fs.constants.COPYFILE_EXCL,
+    });
+  }
+  return true;
+}
+
+export function allocationInfo(target: string) {
+  const stats = fs.lstatSync(target);
+  if (!stats.isFile() && !stats.isDirectory()) {
+    throw new Error(`Not a regular file or directory: ${target}`);
+  }
+  const bytes = stats.blocks * 512;
+  return {
+    device: stats.dev,
+    allocatedBytes:
+      stats.isFile() &&
+      platform() !== "win32" &&
+      Number.isSafeInteger(bytes) &&
+      bytes >= 0
+        ? Math.min(stats.size, bytes)
+        : 0,
+  };
+}
+
+export function availableBytes(directory: string): number {
+  const { bavail, bsize } = fs.statfsSync(directory);
+  return bavail * bsize;
+}
+
+export function fileSizeBytes(file: string): number {
+  return fs.statSync(file).size;
 }
 
 export function getPathModifiedTime(filePath: string): number {
@@ -170,6 +210,10 @@ export function renamePath(sourcePath: string, destinationPath: string): void {
   fs.renameSync(sourcePath, destinationPath);
 }
 
+export function canonicalFileName(file: string): string {
+  return path.basename(fs.realpathSync.native(file));
+}
+
 export function realPathOrSelf(filePath: string): string {
   try {
     return fs.realpathSync(filePath);
@@ -178,7 +222,7 @@ export function realPathOrSelf(filePath: string): string {
   }
 }
 
-interface TextFileEntry {
+export interface TextFileEntry {
   readonly relativePath: string;
   readonly content: string;
 }
@@ -251,25 +295,6 @@ export function listTextFilesRecursively(directory: string): TextFileEntry[] {
   return entries;
 }
 
-export function validateSymlinkWithin(
-  linkPath: string,
-  parentDirectory: string,
-): void {
-  try {
-    if (!fs.lstatSync(linkPath).isSymbolicLink()) return;
-    const realPath = fs.realpathSync(linkPath);
-    const realParentDirectory = fs.realpathSync(parentDirectory);
-    if (!isPathInside(realPath, realParentDirectory)) {
-      throw new Error(`Symlink ${linkPath} escapes project directory`);
-    }
-  } catch (error: unknown) {
-    if (isFileNotFoundError(error)) {
-      return;
-    }
-    throw error;
-  }
-}
-
 export interface FileResult {
   path: string;
   created: boolean;
@@ -297,26 +322,22 @@ export function createFile(
   options: { force?: boolean } = {},
 ): FileResult {
   const force = options.force ?? false;
-  const exists = fs.existsSync(filePath);
-
-  if (exists && !force) {
-    return {
-      path: filePath,
-      created: false,
-      overwritten: false,
-      skipped: true,
-    };
-  }
-
   try {
     ensureDirectory(path.dirname(filePath));
-    fs.writeFileSync(filePath, content, "utf-8");
-
+    const overwritten = force && fs.existsSync(filePath);
+    let skipped = false;
+    if (force) {
+      writeTextFile(filePath, content);
+    } else {
+      skipped = !tryCreate(() =>
+        fs.writeFileSync(filePath, content, { flag: "wx" }),
+      );
+    }
     return {
       path: filePath,
-      created: !exists,
-      overwritten: exists,
-      skipped: false,
+      created: !skipped && !overwritten,
+      overwritten,
+      skipped,
     };
   } catch (err) {
     return {

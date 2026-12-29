@@ -1,11 +1,12 @@
 import type { CommandPattern } from "#modules/host-command-escape/index.js";
-import type { ContainerRuntimeOptions } from "#platform/container-runtime/index.js";
+import type {
+  ContainerRuntimeOptions,
+  RuntimeId,
+} from "#platform/container-runtime/index.js";
 import type { NetworkPortSelection } from "./network-port-selection.js";
 
-export const RUNTIME_IDS = ["docker", "podman", "apple-container"] as const;
-export type RuntimeId = (typeof RUNTIME_IDS)[number];
-
 export const CLIPBOARD_MODES = ["enabled", "disabled"] as const;
+
 type ClipboardMode = (typeof CLIPBOARD_MODES)[number];
 
 export interface AllowedNetwork {
@@ -19,6 +20,8 @@ export interface PersistPathInput {
   default?: string;
   global?: boolean;
   only_if_exists?: boolean;
+  storage?: "bind" | "disk";
+  size?: string;
   use_named_volume?: string;
 }
 
@@ -27,6 +30,8 @@ export interface PersistPath {
   default?: string;
   global: boolean;
   onlyIfExists: boolean;
+  storage?: "bind" | "disk";
+  sizeBytes?: number;
   useNamedVolume?: string;
 }
 
@@ -37,11 +42,30 @@ export type SettingsEntryInput =
   | {
       path: string;
       mode?: SettingsMode;
+      readonly?: boolean;
     };
 
 export interface SettingsEntry {
   path: string;
   mode: SettingsMode;
+  readonly: boolean;
+}
+
+export const HOOK_EVENTS = [
+  "container.start",
+  "container.stop",
+  "session.start",
+  "session.end",
+] as const;
+
+export type HookEvent = (typeof HOOK_EVENTS)[number];
+
+export interface HookConfig {
+  readonly event: HookEvent;
+  readonly command: readonly string[];
+  readonly wait: boolean;
+  readonly timeoutMs?: number;
+  readonly onError?: "fail" | "warn";
 }
 
 export interface Config {
@@ -49,6 +73,8 @@ export interface Config {
   runtimes: ContainerRuntimeOptions;
   mounts: string[];
   env: string[];
+  session: { commandWrapper: string[]; wrapperConflict: boolean };
+  hooks: readonly HookConfig[];
   readonly: boolean;
   clipboard: ClipboardMode;
   persistPaths: PersistPath[];
@@ -73,6 +99,7 @@ export interface ConfigOverrides {
 }
 
 export interface TrustEntry {
+  snapshot?: unknown;
   hash: string;
   trustedAt: string;
 }

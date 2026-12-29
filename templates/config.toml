@@ -1,13 +1,9 @@
 # Sandbox configuration - see README for details
 
-# Runtime: "docker", "podman", or "apple-container" (auto-detected if not set)
-# Automatic order: Docker, Podman, then Apple container
+# Runtime: "docker", "podman", "apple-container", or "microsandbox" (auto-detected if not set)
+# Automatic order: Docker, Podman, then Apple container.
+# Auto-detect selects the first running runtime, else the first installed one.
 # runtime = "docker"
-
-# Apple container DNS: "default" keeps the runtime resolver.
-# Use "host" for primary macOS DNS, or "host-ipv6" for its bridge DNS proxy.
-# [runtimes.apple-container]
-# dns = "host"
 
 # Host clipboard: "enabled" (default) or "disabled".
 # Uncomment to disable all Sandbox clipboard reads and writes.
@@ -59,7 +55,8 @@ persist_paths = [
   # Copilot
   { path = "~/.copilot" },
 
-  # Project dependencies - This ensures that the container has it's own node_modules, to avoid conflicts in native dependencies
+  # For native Linux storage, add storage = "disk" to a directory entry.
+  # Keep project dependencies separate from host binaries.
   { path = "./node_modules", only_if_exists = true },
   { path = "./.venv", only_if_exists = true },
 
@@ -69,8 +66,8 @@ persist_paths = [
 ]
 
 # Settings - shared config from ~/.config/sandbox/settings/
-# Strings are mounted read-write. New matching mount paths sync on exit.
-# Copy mode replaces the container path from the host at each start.
+# Mounts and copies are read-only by default. Set readonly = false to allow edits.
+# Mount edits change the host file. Copy edits last until the next container starts.
 settings = [
   # Claude Code
   "~/.claude/settings.json",
@@ -110,18 +107,6 @@ settings = [
   "!~/node_modules",
   "!~/.git",
 ]
-
-# Host commands
-# SECURITY: Each matching command runs on the host with your user permissions.
-# Only allow commands and arguments that you trust.
-#
-# [[allow_host_commands]]
-# pattern = ["bun", "run", "test:e2e"]
-#
-# [[allow_host_commands]]
-# pattern = ["git", ["status", "diff", "log"]]
-# test_match = [["git", "status"]]
-# test_no_match = [["git", "push"]]
 
 # Network - allowed outbound connections (firewall enabled by default)
 # Use *.domain to match domain itself and all subdomains
@@ -256,3 +241,39 @@ mounts = [
   "~/.claude/ide:ro",        # Claude Code IDE integration (VS Code/Cursor lock directories)
   "~/.codex/auth.json:ro",   # Use host Codex login. The normal browser login flow relies on localhost redirects.
 ]
+
+# Apple container DNS: "default" keeps the runtime resolver.
+# Use "host" for primary macOS DNS, or "host-ipv6" for its bridge DNS proxy.
+# [runtimes.apple-container]
+# dns = "host"
+
+# Microsandbox is opt-in. Set runtime = "microsandbox" at the top of this file.
+# [runtimes.microsandbox]
+# builder = "auto"  # auto | podman | docker | vm
+# cpus = 4
+# memory = "4G"  # M and G mean MiB and GiB
+# root_disk = "16G"  # VM root filesystem, separate from host mounts
+# bind_mount_quota = "128G"  # growth per writable mount. "unlimited" can fill the host disk
+# net_strict = false  # true inspects HTTPS and can break SSH and TLS clients
+# dns_rebind_protection = false  # true blocks private DNS answers and can block VPN services
+# guest_root = false  # true grants passwordless sudo to scripts and hooks too
+# nested_virtualization = false  # true exposes /dev/kvm on supported hosts without granting sudo
+# Select Docker and Podman in sandbox init. Both run rootless by default.
+# persist_disk = "20G"  # capacity of each new persistence disk
+# container_engine_disk = "24G"  # shared by all selected engines
+# container_engine_persist = false  # true keeps project engine data after VM deletion
+
+# Session command prefix. Install or mount the executable and interpreter in the
+# container and grant execute permission. Bare names use the container PATH.
+# Relative paths use the session working directory. Empty arrays are ignored.
+# [session]
+# command_wrapper = ["my-wrapper", "--"]
+
+# Host commands
+# SECURITY: Each matching command runs on the host with your user permissions.
+# Only allow commands and arguments that you trust.
+
+# [[allow_host_commands]]
+# pattern = ["git", "bun", "run", "test:e2e", ["status", "diff", "log"]]
+# test_match = [["git", "status"]]
+# test_no_match = [["git", "push"]]

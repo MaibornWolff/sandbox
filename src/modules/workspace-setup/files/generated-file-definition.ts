@@ -1,4 +1,3 @@
-import { parse as parseToml } from "smol-toml";
 import {
   getGlobalConfigPath,
   getGlobalDockerfilePath,
@@ -8,91 +7,51 @@ import {
   type PersistPathInput,
 } from "#modules/configuration/index.js";
 import { BASE_IMAGE, USER_IMAGE } from "#modules/sandbox-resources/index.js";
+import type { RuntimeId } from "#platform/container-runtime/index.js";
 import { getHostEnvironment } from "#platform/environment/index.js";
-import { pathExists } from "#platform/filesystem/index.js";
+import { pathExists, readTextFile } from "#platform/filesystem/index.js";
+import { getRepoRootPath } from "#platform/git/index.js";
 import {
   readToolIdsFromDockerfile,
   validateToolIds,
 } from "../initialization/build-context-detection.js";
 import { generateDockerfile } from "../tools/dockerfile-generation.js";
+import { PROJECT_TOOL_REGISTRY } from "../tools/tool-registry.js";
 import { resolveTools } from "../tools/tool-resolution.js";
-import { injectNamedVolumePersistPaths } from "./config-template-writing.js";
 import {
-  CONFIG_TOML_TEMPLATE,
-  PROJECT_CONFIG_TOML_TEMPLATE,
-} from "./template-loading.js";
+  injectPersistPaths,
+  injectRuntime,
+  readActiveRuntime,
+} from "./config-template-writing.js";
+import { loadTemplate } from "./template-loading.js";
+
+/** User choices that shape generated templates. */
+export interface TemplateChoices {
+  readonly toolIds: readonly string[];
+  /** Active runtime for the user config. Unset leaves the runtime line commented out. */
+  readonly runtime?: RuntimeId;
+}
 
 export interface FileDefinition {
   id: string;
   name: string;
   description?: string;
   getPath: () => string;
-  getTemplate: (toolIds: string[]) => string;
-  /**
-   * Add the entries that the selected tools need to existing file content.
-   * Returns null when the existing content cannot be read.
-   * Files without this operation are regenerated from their template.
-   */
-  addMissingToolEntries?: (
-    existingContent: string,
-    toolIds: string[],
-  ) => string | null;
-}
-
-function readStringItems(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((item): item is string => typeof item === "string");
-}
-
-function readPersistedPaths(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item: unknown) => {
-    if (typeof item === "string") return [item];
-    if (typeof item !== "object" || item === null || !("path" in item)) {
-      return [];
-    }
-    return typeof item.path === "string" ? [item.path] : [];
-  });
-}
-
-/**
- * Keep existing config content and add only the tool entries it lacks.
- */
-function addMissingConfigEntries(
-  existingContent: string,
-  domains: string[],
-  persistPaths: PersistPathInput[],
-): string | null {
-  let existing: Record<string, unknown>;
-  try {
-    existing = parseToml(existingContent);
-  } catch {
-    return null;
-  }
-  const existingDomains = new Set(readStringItems(existing.allow_network));
-  const existingPaths = new Set(readPersistedPaths(existing.persist_paths));
-  const missingDomains = [...new Set(domains)].filter(
-    (domain) => !existingDomains.has(domain),
-  );
-  const missingPaths = persistPaths.filter(
-    (entry) => !existingPaths.has(entry.path),
-  );
-  return injectNamedVolumePersistPaths(
-    injectAllowedDomains(existingContent, missingDomains),
-    missingPaths,
-  );
+  getTemplate: (choices: TemplateChoices) => string;
 }
 
 /**
  * Collect all network domains from selected tools that declare allowNetwork.
  */
-function collectNetworkDomains(toolIds: string[]): string[] {
+function collectNetworkDomains(toolIds: readonly string[]): string[] {
   return resolveTools(toolIds).dependencyClosure.flatMap(
     (tool) => tool.allowNetwork ?? [],
   );
 }
 
-function collectToolPersistPaths(toolIds: string[]): PersistPathInput[] {
+function collectToolPersistPaths(
+  toolIds: readonly string[],
+): PersistPathInput[] {
   return resolveTools(toolIds).dependencyClosure.flatMap(
     (tool) => tool.persistPaths ?? [],
   );
@@ -108,23 +67,18 @@ export function getUserFileDefinitions(): FileDefinition[] {
       name: "config.toml",
       description: "Global configuration",
       getPath: getGlobalConfigPath,
-      getTemplate: (toolIds) => {
+      getTemplate: ({ toolIds, runtime }) => {
         const domains = collectNetworkDomains(toolIds);
-        return injectAllowedDomains(CONFIG_TOML_TEMPLATE, domains);
+        const content = injectRuntime(loadTemplate("config.toml"), runtime);
+        return injectAllowedDomains(content, domains);
       },
-      addMissingToolEntries: (existingContent, toolIds) =>
-        addMissingConfigEntries(
-          existingContent,
-          collectNetworkDomains(toolIds),
-          [],
-        ),
     },
     {
       id: "dockerfile",
       name: "docker/Dockerfile",
       description: "User-level image template",
       getPath: getGlobalDockerfilePath,
-      getTemplate: (toolIds) => {
+      getTemplate: ({ toolIds }) => {
         const resolved = resolveTools(toolIds);
         return generateDockerfile({
           tools: resolved.dependencyClosure,
@@ -191,6 +145,18 @@ export function detectExistingTools(definitions: FileDefinition[]): {
 }
 
 /**
+ * Read the active runtime from the config file in the definitions.
+ * Callers that do not ask the user keep this runtime in regenerated templates.
+ */
+export function detectExistingRuntime(
+  definitions: FileDefinition[],
+): RuntimeId | undefined {
+  const configPath = definitions.find((d) => d.id === "config")?.getPath();
+  if (!configPath || !pathExists(configPath)) return undefined;
+  return readActiveRuntime(readTextFile(configPath));
+}
+
+/**
  * Project-level file definitions (used by init --project).
  */
 function getProjectBaseImage(): string {
@@ -198,38 +164,41 @@ function getProjectBaseImage(): string {
   return pathExists(userDockerfilePath) ? USER_IMAGE : BASE_IMAGE;
 }
 
-export function getProjectFileDefinitions(): FileDefinition[] {
+export async function getReportFileDefinitions(project: boolean) {
+  if (!project)
+    return { definitions: getUserFileDefinitions(), projectRoot: undefined };
+  const projectRoot = await getRepoRootPath(
+    getHostEnvironment().currentWorkingDirectory,
+  );
+  return { definitions: getProjectFileDefinitions(projectRoot), projectRoot };
+}
+
+export function getProjectFileDefinitions(
+  projectRoot = getHostEnvironment().currentWorkingDirectory,
+): FileDefinition[] {
   return [
     {
       id: "config",
       name: "config.toml",
       description: "Project configuration",
-      getPath: () =>
-        getProjectConfigPath(getHostEnvironment().currentWorkingDirectory),
-      getTemplate: (toolIds) => {
+      getPath: () => getProjectConfigPath(projectRoot),
+      getTemplate: ({ toolIds }) => {
         const domains = collectNetworkDomains(toolIds);
         const toolPaths = collectToolPersistPaths(toolIds);
         const content = injectAllowedDomains(
-          PROJECT_CONFIG_TOML_TEMPLATE,
+          loadTemplate("project-config.toml"),
           domains,
         );
-        return injectNamedVolumePersistPaths(content, toolPaths);
+        return injectPersistPaths(content, toolPaths);
       },
-      addMissingToolEntries: (existingContent, toolIds) =>
-        addMissingConfigEntries(
-          existingContent,
-          collectNetworkDomains(toolIds),
-          collectToolPersistPaths(toolIds),
-        ),
     },
     {
       id: "dockerfile",
       name: "docker/Dockerfile",
       description: "Project-specific image",
-      getPath: () =>
-        getProjectDockerfilePath(getHostEnvironment().currentWorkingDirectory),
-      getTemplate: (toolIds) => {
-        const resolved = resolveTools(toolIds);
+      getPath: () => getProjectDockerfilePath(projectRoot),
+      getTemplate: ({ toolIds }) => {
+        const resolved = resolveTools(toolIds, PROJECT_TOOL_REGISTRY);
         return generateDockerfile({
           tools: resolved.dependencyClosure,
           baseImage: getProjectBaseImage(),

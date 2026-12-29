@@ -17,6 +17,7 @@ import {
 import type { ArchitectureDefinition } from "./define-architecture.js";
 
 const PROJECT_ROOT = path.resolve(import.meta.dir, "..", "..");
+
 const directories: string[] = [];
 
 function emptyArchitecture(

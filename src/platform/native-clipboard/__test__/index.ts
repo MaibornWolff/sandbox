@@ -7,42 +7,51 @@ import {
   type NativeClipboardService,
 } from "../types.js";
 
+interface FakeClipboardItem {
+  readonly format: NativeClipboardFormat;
+  readonly data: Uint8Array;
+}
+
+/** Holds one snapshot that can offer several formats, like a host clipboard. */
 export function createFakeNativeClipboardService(
   initial?: NativeClipboardItem,
 ): NativeClipboardService & {
   readonly publications: readonly NativeClipboardItem[];
-  replace(item?: NativeClipboardItem): void;
+  replace(...items: FakeClipboardItem[]): void;
 } {
-  let item = initial;
+  let items = new Map<NativeClipboardFormat, Buffer>();
   let disposed = false;
   const publications: NativeClipboardItem[] = [];
+  function replace(...next: FakeClipboardItem[]): void {
+    items = new Map(next.map((item) => [item.format, Buffer.from(item.data)]));
+  }
   function available(signal?: AbortSignal): void {
     if (disposed) throw new NativeClipboardError("disposed");
     if (signal?.aborted) throw new NativeClipboardError("cancelled");
   }
+  if (initial) replace(initial);
   return {
     publications,
-    replace(next) {
-      item = next && { format: next.format, data: Buffer.from(next.data) };
-    },
+    replace,
     async discover(options) {
       available(options?.signal);
-      return item ? [item.format] : [];
+      return [...items.keys()];
     },
     async read(format: NativeClipboardFormat, options) {
       available(options?.signal);
-      if (!item || item.format !== format)
-        throw new NativeClipboardError("missing-format");
-      return Buffer.from(item.data);
+      const data = items.get(format);
+      if (!data) throw new NativeClipboardError("missing-format");
+      return Buffer.from(data);
     },
     async publish(next, options) {
       available(options?.signal);
-      item = { format: next.format, data: Buffer.from(next.data) };
+      const item = { format: next.format, data: Buffer.from(next.data) };
+      replace(item);
       publications.push(item);
     },
     async [Symbol.asyncDispose]() {
       disposed = true;
-      item = undefined;
+      items.clear();
     },
   };
 }

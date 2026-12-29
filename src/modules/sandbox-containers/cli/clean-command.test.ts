@@ -20,29 +20,38 @@ describe("shouldPromptForConfirmation", () => {
 });
 
 describe("buildConfirmationMessage", () => {
-  it("includes the scoped project data path for data deletion", async () => {
-    const root = createTestDir("clean-confirmation");
-    try {
-      const { result } = await runInHostTestScope({ root }, () =>
-        buildConfirmationMessage({ data: true }),
-      );
-      expect(result).toContain("containers");
-      expect(result).toContain("volumes");
-      expect(result).toContain("persistent data");
-      expect(result).toMatch(/[/\\]sandbox[/\\][a-z0-9-]+/);
-      expect(result).not.toMatch(/[/\\]sandbox[/\\]default/);
-    } finally {
-      cleanupTestDir(root);
-    }
-  });
+  it.each([
+    ["docker", "named volumes"],
+    ["podman", "named volumes"],
+    ["apple-container", "named directories"],
+  ] as const)(
+    "describes %s shared storage and project data",
+    async (runtime, storage) => {
+      const root = createTestDir("clean-confirmation");
+      try {
+        const { result } = await runInHostTestScope({ root }, () =>
+          buildConfirmationMessage({ data: true }, runtime, root),
+        );
+        expect(result).toContain("containers");
+        expect(result).toContain(storage);
+        expect(result).toContain("only stopped Sandbox containers");
+        expect(result).not.toContain("engine disks");
+        expect(result).toContain("persistent data");
+        expect(result).toMatch(/[/\\]sandbox[/\\][a-z0-9-]+/);
+        expect(result).not.toMatch(/[/\\]sandbox[/\\]default/);
+      } finally {
+        cleanupTestDir(root);
+      }
+    },
+  );
 
   it("mentions only containers without data deletion", async () => {
     const root = createTestDir("clean-confirmation");
     try {
       const { result } = await runInHostTestScope({ root }, () =>
-        buildConfirmationMessage({ data: false }),
+        buildConfirmationMessage({ data: false, all: true }, "docker", root),
       );
-      expect(result).toContain("containers");
+      expect(result).toContain("stop running Sandbox containers");
       expect(result).not.toContain("volumes");
       expect(result).not.toContain("persistent data");
     } finally {

@@ -1,6 +1,6 @@
 import { parseEnvList } from "#platform/environment/index.js";
 import type { Config, ConfigOverrides } from "./config.js";
-import { parseAllowedNetwork, parsePort } from "./config-value-parsing.js";
+import { parseAllowedNetworks, parsePort } from "./config-value-parsing.js";
 import { resolveExistingMounts } from "./mount-path-resolution.js";
 
 /**
@@ -38,7 +38,7 @@ export function applyCliOptions(
 
   const networks = toArray(cliOptions.allowNetwork);
   if (networks.length > 0) {
-    config.allowNetwork.push(...networks.map(parseAllowedNetwork));
+    config.allowNetwork.push(...parseAllowedNetworks(networks, config.runtime));
   }
 
   // Override options

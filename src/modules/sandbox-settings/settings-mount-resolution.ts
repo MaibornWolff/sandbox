@@ -1,5 +1,8 @@
 import path from "node:path";
-import { hasGlobChars } from "#modules/configuration/index.js";
+import {
+  hasGlobChars,
+  type SettingsEntry,
+} from "#modules/configuration/index.js";
 import type { Mount } from "#modules/storage/index.js";
 import {
   exists,
@@ -31,27 +34,6 @@ function shouldExclude(filePath: string, excludePatterns: string[]): boolean {
     }
   }
   return false;
-}
-
-/**
- * Separate patterns into include and exclude lists.
- */
-function separatePatterns(patterns: string[]): {
-  includePatterns: string[];
-  excludePatterns: string[];
-} {
-  const includePatterns: string[] = [];
-  const excludePatterns: string[] = [];
-
-  for (const pattern of patterns) {
-    if (pattern.startsWith("!")) {
-      excludePatterns.push(pattern.slice(1));
-    } else {
-      includePatterns.push(pattern);
-    }
-  }
-
-  return { includePatterns, excludePatterns };
 }
 
 /**
@@ -107,14 +89,17 @@ async function resolveMatchRealPath(
  * Select matched paths in the settings directory together with the pattern
  * that selected each path first.
  */
-async function selectSettingsMatches(
+export async function selectSettingsMatches(
   settingsDir: string,
-  patterns: readonly string[],
+  entries: readonly SettingsEntry[],
 ): Promise<SettingsMatch[]> {
-  const { includePatterns, excludePatterns } = separatePatterns([...patterns]);
+  const excludePatterns = entries
+    .filter((entry) => entry.path.startsWith("!"))
+    .map((entry) => entry.path.slice(1));
   const seen = new Set<string>();
   const selected: SettingsMatch[] = [];
-  for (const pattern of includePatterns) {
+  for (const { path: pattern, readonly } of entries) {
+    if (pattern.startsWith("!")) continue;
     for (const match of await expandPattern(settingsDir, pattern)) {
       if (shouldExclude(match, excludePatterns)) {
         getLogger().debug(`Settings excluded: ${match}`);
@@ -122,42 +107,24 @@ async function selectSettingsMatches(
       }
       if (seen.has(match)) continue;
       seen.add(match);
-      selected.push({ path: match, pattern });
+      selected.push({ path: match, pattern, readonly });
     }
   }
   return selected;
 }
 
-/**
- * Resolve settings patterns to matched relative paths.
- *
- * @param settingsDir - Absolute (resolved) path to the settings directory
- * @param patterns - Normalized patterns (~/prefix already stripped)
- */
-export async function resolveSettingsPaths(
-  settingsDir: string,
-  patterns: readonly string[],
-): Promise<readonly string[]> {
-  const matches = await selectSettingsMatches(settingsDir, patterns);
-  return matches.map((match) => match.path);
-}
-
-/**
- * Resolve matches to bind mounts with link-free host paths.
- * A container can write the settings directory, so a link that leaves it
- * would let the container select any host path as a read-write mount source.
- * Throws one error for all matches that resolve outside the directory.
- */
-async function resolveSettingsToMounts(
-  settingsDir: string,
-  patterns: readonly string[],
+export async function getSettingsMounts(
+  entries: readonly SettingsEntry[],
 ): Promise<Mount[]> {
+  const directory = getSettingsDir();
+  if (!entries.length || !(await exists(directory))) return [];
+  const settingsDir = await resolveRealPath(directory);
   const mounts: Mount[] = [];
   const escapingMatches: SettingsMatch[] = [];
-  for (const match of await selectSettingsMatches(settingsDir, patterns)) {
+  for (const match of await selectSettingsMatches(settingsDir, entries)) {
     const hostPath = await resolveMatchRealPath(settingsDir, match.path);
     if (hostPath === null) continue;
-    if (!isPathInside(hostPath, settingsDir)) {
+    if (hostPath === settingsDir || !isPathInside(hostPath, settingsDir)) {
       getLogger().debug(
         `Rejected settings path ${match.path}: resolves to ${hostPath} outside ${settingsDir}`,
       );
@@ -167,72 +134,11 @@ async function resolveSettingsToMounts(
     mounts.push({
       hostPath,
       containerPath: `${CONTAINER_HOME}/${match.path}`,
-      mode: "rw",
+      mode: match.readonly ? "ro" : "rw",
     });
   }
   if (escapingMatches.length > 0) {
     throw createSettingsLinkEscapeError(settingsDir, escapingMatches);
   }
-  return mounts;
-}
-
-/**
- * Get settings directory mounts for the container
- *
- * Mounts the settings directory itself (for backsync), plus individual
- * file/directory mounts resolved from the settings patterns.
- *
- * @param patterns - Normalized settings patterns (~/prefix already stripped)
- * @returns Array of mounts (empty if settings dir doesn't exist)
- */
-export async function getSettingsMounts(
-  patterns: string[] = [],
-): Promise<Mount[]> {
-  const settingsDir = getSettingsDir();
-
-  // Check if settings directory exists
-  if (!(await exists(settingsDir))) {
-    getLogger().debug("Settings directory does not exist");
-    return [];
-  }
-
-  // Resolve the settings directory itself (important for Nix/Home Manager)
-  const resolvedSettingsDir = await resolveRealPath(settingsDir);
-
-  const mounts: Mount[] = [];
-
-  // Mount the settings directory itself for container-tools backsync.
-  mounts.push({
-    hostPath: resolvedSettingsDir,
-    containerPath: "/etc/sandbox/settings",
-    mode: "rw",
-  });
-  getLogger().debug(
-    `Settings mount: ${resolvedSettingsDir} -> /etc/sandbox/settings`,
-  );
-
-  // External symlinks (pointing outside the settings dir) are included as
-  // symlinks in the base mount.  We intentionally do NOT overlay-mount their
-  // resolved targets because nested bind mounts (child of another bind mount)
-  // are not portable across container runtimes - Podman's crun creates all
-  // mount points against the image filesystem before applying any mounts,
-  // so the child target does not exist yet and the mount fails.
-
-  // Resolve patterns to individual file/directory mounts
-  const patternMounts = await resolveSettingsToMounts(
-    resolvedSettingsDir,
-    patterns,
-  );
-  mounts.push(...patternMounts);
-
-  if (patternMounts.length > 0) {
-    getLogger().debug(
-      `Settings pattern mounts: ${patternMounts.length} resolved from patterns`,
-    );
-    for (const mount of patternMounts) {
-      getLogger().debug(`  ${mount.hostPath} -> ${mount.containerPath}`);
-    }
-  }
-
   return mounts;
 }

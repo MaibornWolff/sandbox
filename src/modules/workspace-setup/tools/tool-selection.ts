@@ -1,7 +1,7 @@
 import { editCapabilities } from "./capability-editor.js";
 import type { ToolSectionId } from "./category-definition.js";
 import type { ToolDefinition } from "./tool-definition.js";
-import { TOOL_REGISTRY } from "./tool-registry.js";
+import { PROJECT_TOOL_REGISTRY, TOOL_REGISTRY } from "./tool-registry.js";
 
 /** @testonly Groups tools by fixed display section in registry order. */
 export function groupToolsByCategory(
@@ -57,7 +57,8 @@ export function filterPreSelectedIds(
 export async function selectTools(
   options: SelectToolsOptions = {},
 ): Promise<string[]> {
-  const fullRegistry = options.registry ?? TOOL_REGISTRY;
+  const fullRegistry =
+    options.registry ?? setupRegistry(Boolean(options.projectLevel));
   const excluded = new Set(options.excludeCategories ?? []);
   const registry = fullRegistry.filter(
     (tool) =>
@@ -82,4 +83,10 @@ export function getToolsById(
   return ids
     .map((id) => registry.find((tool) => tool.id === id))
     .filter((tool): tool is ToolDefinition => tool !== undefined);
+}
+
+export function setupRegistry(project: boolean) {
+  return project
+    ? PROJECT_TOOL_REGISTRY
+    : TOOL_REGISTRY.filter((tool) => !tool.projectOnly);
 }

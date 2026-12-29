@@ -9,25 +9,38 @@ import {
   promptSelectionConfirmation,
   writeStandardOutput,
 } from "#platform/terminal/index.js";
-import {
-  createFilesSilently,
-  processFileUpdates,
-} from "../files/file-updating.js";
+import { processFileUpdates } from "../files/file-updating.js";
 import { getProjectFileDefinitions } from "../files/generated-file-definition.js";
+import { reviewInit } from "../init-review.js";
 import { detectProjectCapabilities } from "../tools/detection.js";
 import type { ToolDefinition } from "../tools/tool-definition.js";
-import { TOOL_REGISTRY } from "../tools/tool-registry.js";
-import { getToolsById, selectTools } from "../tools/tool-selection.js";
+import {
+  PROJECT_TOOL_REGISTRY,
+  TOOL_REGISTRY,
+} from "../tools/tool-registry.js";
+import { selectTools } from "../tools/tool-selection.js";
 import {
   copyBuildContextFiles,
-  detectBuildContextFiles,
+  planProjectContext,
+  validateToolIds,
 } from "./build-context-detection.js";
 import { displayInitAssistHint } from "./initialization-display.js";
 
-function validateToolIds(toolIds: string[]): string[] {
-  const validIds = TOOL_REGISTRY.map((tool) => tool.id);
-  const invalidIds = toolIds.filter((id) => !validIds.includes(id));
+function validateProjectToolIds(toolIds: string[]): string[] {
+  const { unknown: invalidIds } = validateToolIds(
+    toolIds,
+    PROJECT_TOOL_REGISTRY,
+  );
+  const userOnly = invalidIds.filter((id) =>
+    TOOL_REGISTRY.some((tool) => tool.id === id),
+  );
+  if (userOnly.length > 0) {
+    throw new Error(
+      `Install ${userOnly.join(", ")} in the user image. Run sandbox init without --project.`,
+    );
+  }
   if (invalidIds.length > 0) {
+    const validIds = PROJECT_TOOL_REGISTRY.map((tool) => tool.id);
     writeStandardOutput(
       chalk.red(`Unknown tool IDs: ${invalidIds.join(", ")}`),
     );
@@ -55,19 +68,6 @@ async function selectProjectTools(
   });
 }
 
-async function copySelectedBuildContextFiles(
-  selectedToolIds: string[],
-  projectRoot: string,
-  currentDirectory: string,
-): Promise<void> {
-  const selectedTools = getToolsById(selectedToolIds);
-  const detectedFiles = await detectBuildContextFiles(
-    selectedTools,
-    projectRoot,
-  );
-  copyBuildContextFiles(detectedFiles, currentDirectory);
-}
-
 function displayProjectNextSteps(): void {
   const cwd = getHostEnvironment().currentWorkingDirectory;
   writeStandardOutput(chalk.bold("\nNext steps"));
@@ -82,7 +82,48 @@ function displayProjectNextSteps(): void {
   displayInitAssistHint();
 }
 
-export async function initializeProject(toolIds?: string[]): Promise<void> {
+class ReviewRequired extends Error {
+  readonly exitCode = 2;
+  readonly reported = true;
+}
+
+type Decisions = { overwrite?: string; addMissing?: string };
+
+function applyProjectSetup(
+  definitions: ReturnType<typeof getProjectFileDefinitions>,
+  selectedToolIds: string[],
+  decisions: Decisions,
+) {
+  const result = reviewInit(
+    definitions,
+    { toolIds: selectedToolIds },
+    true,
+    decisions,
+    true,
+  );
+  if ("type" in result) {
+    writeStandardOutput(
+      `Review changes to ${result.files.map((file) => file.id).join(", ")}. Use --json --review to preview, --add-missing to preserve settings, or --overwrite to regenerate files.`,
+    );
+    throw new ReviewRequired("Project configuration requires review");
+  }
+  for (const path of result.created)
+    writeStandardOutput(`Created ${chalk.dim(path)}`);
+  for (const path of result.updated)
+    writeStandardOutput(`Updated ${chalk.dim(path)}`);
+  for (const path of result.skipped)
+    writeStandardOutput(`Kept ${chalk.dim(path)}`);
+  return (
+    (!decisions.addMissing && !decisions.overwrite) ||
+    decisions.overwrite === "*" ||
+    decisions.overwrite?.split(",").includes("dockerfile")
+  );
+}
+
+export async function initializeProject(
+  toolIds?: string[],
+  decisions: Decisions = {},
+): Promise<void> {
   const definitions = getProjectFileDefinitions();
   const configDefinitions = definitions.filter(
     (definition) => definition.id === "config",
@@ -99,7 +140,7 @@ export async function initializeProject(toolIds?: string[]): Promise<void> {
     });
     if (!customizeImage) {
       writeStandardOutput();
-      await processFileUpdates(configDefinitions, [], "supplement");
+      await processFileUpdates(configDefinitions, { toolIds: [] }, "project");
       writeStandardOutput();
       displayProjectNextSteps();
       return;
@@ -108,20 +149,26 @@ export async function initializeProject(toolIds?: string[]): Promise<void> {
 
   const projectRoot = await getRepoRootPath(currentDirectory);
   const selectedToolIds = nonInteractive
-    ? validateToolIds(toolIds)
-    : await selectProjectTools(projectRoot, TOOL_REGISTRY);
+    ? validateProjectToolIds(toolIds)
+    : await selectProjectTools(projectRoot, PROJECT_TOOL_REGISTRY);
 
   writeStandardOutput();
-  if (nonInteractive) createFilesSilently(definitions, selectedToolIds);
-  else {
-    await processFileUpdates(definitions, selectedToolIds, "supplement");
+  if (nonInteractive) {
+    if (!applyProjectSetup(definitions, selectedToolIds, decisions)) return;
+  } else {
+    await processFileUpdates(
+      definitions,
+      { toolIds: selectedToolIds },
+      "project",
+    );
     writeStandardOutput();
   }
 
-  await copySelectedBuildContextFiles(
+  const copies = await planProjectContext(
     selectedToolIds,
     projectRoot,
     currentDirectory,
   );
+  copyBuildContextFiles(copies, "create-only");
   if (!nonInteractive) displayProjectNextSteps();
 }

@@ -49,7 +49,11 @@ function createVolumes(
     resolveMountSource: (mount) =>
       mount.type === "bind" ? mount.sourcePath : mount.volumeName,
   });
-  return createAppleVolumeOperations({ getRoot, containers });
+  return createAppleVolumeOperations({
+    getRoot,
+    containers,
+    exec: commands.executor,
+  });
 }
 
 function seedSpec(names: readonly string[]): ContainerSpec {

@@ -18,6 +18,11 @@ import {
   type NetworkObservationFixture,
 } from "#modules/network-diagnostics/__test__/index.js";
 import {
+  createSessionStatusFixture,
+  type SessionStatusFixture,
+  type SessionStatusFixtureSession,
+} from "#modules/sandbox-containers/__test__/index.js";
+import {
   createSelfUpdateFixture,
   type SelfUpdateFixture,
 } from "#modules/self-update/__test__/index.js";
@@ -35,6 +40,7 @@ import {
 import {
   createProductionRuntimeProvider,
   provideRuntimeProvider,
+  type RuntimeId,
 } from "#platform/container-runtime/index.js";
 import {
   type DependencyBinding,
@@ -83,7 +89,7 @@ interface SandboxAppTestOptions {
   readonly variables?: Readonly<Record<string, string>>;
   readonly interactive?: boolean;
   readonly platform?: NodeJS.Platform;
-  readonly runtime?: "apple-container" | "docker" | "podman";
+  readonly runtime?: RuntimeId;
   readonly runtimeBoundary?: "stateful" | "process";
   readonly workspaceAtHome?: boolean;
 }
@@ -96,7 +102,7 @@ export interface SandboxAppTest {
     readonly root: string;
     givenConfig(config: {
       readonly allowNetwork: readonly AllowedNetwork[];
-      readonly runtime?: "apple-container" | "docker" | "podman";
+      readonly runtime?: RuntimeId;
     }): Promise<void>;
     writeConfig(
       content: string,
@@ -109,14 +115,12 @@ export interface SandboxAppTest {
       readonly state: Exclude<ManagedContainerStatus, "removed">;
       readonly uptime?: string;
       readonly hash?: string;
-      readonly sessions?: readonly {
-        readonly pid: string;
-        readonly command: string;
-      }[];
+      readonly sessions?: readonly SessionStatusFixtureSession[];
     }): {
       readonly id: string;
       readonly container: ManagedContainer;
       readonly network: NetworkObservationFixture;
+      readonly sessionStatus: SessionStatusFixture;
     };
     readConfig(): Promise<Config>;
     configExists(): boolean;
@@ -237,6 +241,7 @@ function createProjectFixture(options: {
         image: `sandbox-${projectSlug}:latest`,
         labels: {
           "sandbox.project": projectSlug,
+          "sandbox.project-dir": projectRoot,
           ...(containerOptions.hash
             ? { "sandbox.hash": containerOptions.hash }
             : {}),
@@ -245,13 +250,15 @@ function createProjectFixture(options: {
         startedAt: startedAtFromUptime(containerOptions.uptime),
         ...(containerOptions.uptime ? { uptime: containerOptions.uptime } : {}),
       });
+      const sessionStatus = createSessionStatusFixture(container);
       if (containerOptions.sessions) {
-        container.givenSessions(containerOptions.sessions);
+        sessionStatus.givenSessions(containerOptions.sessions);
       }
       return {
         id: container.id,
         container,
         network: createNetworkObservationFixture(container),
+        sessionStatus,
       };
     },
     async readConfig() {
@@ -418,7 +425,10 @@ export async function setupSandboxAppTest(
   const { webSockets, bridge, clipboard, clipboardFactory, clipboardSession } =
     createClipboardServices(processes);
   const technicalBindings = (): readonly DependencyBinding[] => [
-    provideHostEnvironment(environment),
+    provideHostEnvironment({
+      ...environment,
+      runtimeDirectory: process.env.SANDBOX_TEST_RUNTIME,
+    }),
     provideTerminal(terminal.io),
     provideClock(clock.clock),
     provideProcessManager(processes.manager),

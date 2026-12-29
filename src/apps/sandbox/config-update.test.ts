@@ -1,19 +1,26 @@
 import { describe, expect, test } from "bun:test";
-import { setupSandboxAppTest } from "./__test__/sandbox-app-test.js";
+import {
+  type SandboxAppTest,
+  setupSandboxAppTest,
+} from "./__test__/sandbox-app-test.js";
 
-type App = Awaited<ReturnType<typeof setupSandboxAppTest>>;
-
-async function openDiffActions(app: App, fileName: string): Promise<void> {
+async function openDiffActions(
+  app: SandboxAppTest,
+  fileName: string,
+): Promise<void> {
   await app.tui.waitForText(`Do you want to update ${fileName}?`);
 }
 
-async function skipChangedFile(app: App, fileName: string): Promise<void> {
+async function skipChangedFile(
+  app: SandboxAppTest,
+  fileName: string,
+): Promise<void> {
   await openDiffActions(app, fileName);
   await app.tui.user.down();
   await app.tui.user.enter();
 }
 
-async function reviewCapabilities(app: App): Promise<void> {
+async function reviewCapabilities(app: SandboxAppTest): Promise<void> {
   await app.tui.waitForText("Configure capabilities");
   await app.tui.user.type("G");
   await app.tui.user.enter();
@@ -21,7 +28,7 @@ async function reviewCapabilities(app: App): Promise<void> {
   await app.tui.user.enter();
 }
 
-async function selectNode(app: App): Promise<void> {
+async function selectNode(app: SandboxAppTest): Promise<void> {
   await app.tui.waitForText("Configure capabilities");
   await app.tui.user.type("/nodejs");
   await app.tui.waitForText("Node.js + npm");
@@ -34,8 +41,13 @@ async function selectNode(app: App): Promise<void> {
   await app.tui.user.enter();
 }
 
-async function initializeUser(app: App, tools = "node"): Promise<void> {
+async function initializeUser(
+  app: SandboxAppTest,
+  tools = "node",
+): Promise<void> {
   const initialization = app.cli.run("init");
+  await app.tui.waitForText("Select the container runtime");
+  await app.tui.user.enter();
   await app.tui.waitForText("Select AI agents first");
   await app.tui.user.enter();
   await reviewCapabilities(app);
@@ -48,7 +60,10 @@ async function initializeUser(app: App, tools = "node"): Promise<void> {
   expect((await update).exitCode).toBe(0);
 }
 
-async function initializeProject(app: App, tools = "node"): Promise<void> {
+async function initializeProject(
+  app: SandboxAppTest,
+  tools = "node",
+): Promise<void> {
   expect(
     (await app.cli.run("init", "--project", "--tools", tools)).exitCode,
   ).toBe(0);
@@ -110,6 +125,23 @@ describe("sandbox config update", () => {
     );
     expect(dockerfile).toContain("# Tools:");
     expect(dockerfile).not.toContain("FROM custom-base");
+  });
+
+  test("keeps a configured runtime and reports current templates", async () => {
+    await using app = await setupSandboxAppTest();
+    const initialization = app.cli.run("init", "--runtime", "podman");
+    await app.tui.waitForText("Select AI agents first");
+    await app.tui.user.enter();
+    await reviewCapabilities(app);
+    expect((await initialization).exitCode).toBe(0);
+
+    const result = await app.cli.run("config", "update");
+
+    expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(result.stdout).not.toContain("Do you want to update");
+    expect(app.workspace.readConfigFile("config.toml")).toMatch(
+      /^runtime = "podman"$/m,
+    );
   });
 
   test("keeps current templates, persists hashes, and prints final guidance", async () => {

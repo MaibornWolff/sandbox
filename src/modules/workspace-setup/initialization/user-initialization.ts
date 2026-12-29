@@ -1,4 +1,5 @@
 import chalk from "chalk";
+import { runtimeCapabilities } from "#platform/container-runtime/index.js";
 import {
   selectCheckbox,
   writeStandardOutput,
@@ -6,6 +7,7 @@ import {
 import { detectExistingAgentConfigs } from "../agent-config-copying.js";
 import { processFileUpdates } from "../files/file-updating.js";
 import {
+  detectExistingRuntime,
   detectExistingTools,
   getUserFileDefinitions,
 } from "../files/generated-file-definition.js";
@@ -15,8 +17,8 @@ import {
 } from "../files/template-hashing.js";
 import { detectUserCapabilities } from "../tools/detection.js";
 import type { ToolDefinition } from "../tools/tool-definition.js";
-import { TOOL_REGISTRY } from "../tools/tool-registry.js";
-import { selectTools } from "../tools/tool-selection.js";
+
+import { selectTools, setupRegistry } from "../tools/tool-selection.js";
 import {
   displayNextSteps,
   handleAgentConfigs,
@@ -27,6 +29,7 @@ import {
   displaySeparator,
   displayWelcome,
 } from "./initialization-display.js";
+import { type RuntimeSelection, selectRuntime } from "./runtime-selection.js";
 
 function formatAgentChoice(tool: ToolDefinition): string {
   const documentation = tool.url ? ` (${tool.url})` : "";
@@ -79,8 +82,15 @@ function replaceAgentSelections(
   return [...initialIds.filter((id) => !agentIds.has(id)), ...selectedAgentIds];
 }
 
+interface UserInitializationOptions {
+  /** Runtime from the caller. Unset asks the user. */
+  runtime?: RuntimeSelection;
+}
+
 /** Interactive flow for user-level init. */
-export async function initializeUser(): Promise<void> {
+export async function initializeUser(
+  options: UserInitializationOptions = {},
+): Promise<void> {
   displayWelcome();
 
   // Show feature overview
@@ -88,12 +98,25 @@ export async function initializeUser(): Promise<void> {
   displaySeparator();
 
   const definitions = getUserFileDefinitions();
-  const { toolIds: restoredIds, hasToolComment } =
-    detectExistingTools(definitions);
-  const userRegistry = TOOL_REGISTRY.filter((tool) => !tool.projectOnly);
+  let runtimeSelection = options.runtime;
+  if (runtimeSelection === undefined) {
+    runtimeSelection = await selectRuntime(detectExistingRuntime(definitions));
+    displaySeparator();
+  }
+  const runtime = runtimeSelection === "auto" ? undefined : runtimeSelection;
+  const {
+    toolIds: restoredIds,
+    hasToolComment,
+    hasDockerfile,
+  } = detectExistingTools(definitions);
+  const userRegistry = setupRegistry(false);
   const initialIds = hasToolComment
     ? restoredIds
     : await getNewUserSelections(userRegistry);
+
+  if (runtime && runtimeCapabilities(runtime).kind === "vm" && !hasDockerfile) {
+    initialIds.push("docker");
+  }
 
   const selectedAgentIds = await selectInitialAgents(initialIds, userRegistry);
   displaySeparator();
@@ -114,10 +137,11 @@ export async function initializeUser(): Promise<void> {
     selectedToolIds,
   );
 
-  await processFileUpdates(definitions, selectedToolIds, "supplement");
+  const choices = { toolIds: selectedToolIds, runtime };
+  await processFileUpdates(definitions, choices, "user");
 
   // Save template hashes so future updates can detect changes
-  saveTemplateHashes(computeTemplateHashes(selectedToolIds));
+  saveTemplateHashes(computeTemplateHashes(choices));
 
   writeStandardOutput();
 

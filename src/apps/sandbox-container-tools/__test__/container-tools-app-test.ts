@@ -126,10 +126,7 @@ export interface ContainerToolsAppTest {
   readonly settings: {
     givenInitialApply(result: ProcessResult): void;
     givenInitialApplyFailure(error: Error): void;
-    givenFinalSync(result: ProcessResult): void;
-    givenFinalSyncFailure(error: Error): void;
     initialApplyRequests(): number;
-    finalSyncRequests(): number;
   };
   readonly cancellation: {
     cancelNetworkStartup(signal?: "SIGTERM" | "SIGINT"): void;
@@ -145,20 +142,18 @@ export interface ContainerToolsAppTest {
 }
 
 const INITIAL_TIME = Date.UTC(2026, 0, 1);
-const READY_FILE = "/tmp/.sandbox-ready";
+
+const READY_FILE = "/run/sandbox/ready";
+
 const SESSIONS_DIRECTORY = "/tmp/sandbox-sessions";
+
 const SETTINGS_COMMAND = "/usr/sbin/gosu";
+
 const SETTINGS_APPLY_ARGS = [
   "sandbox",
   "/usr/local/bin/sandbox-container-tools",
   "settings",
   "apply",
-] as const;
-const FINAL_SYNC_ARGS = [
-  "sandbox",
-  "/usr/local/bin/sandbox-container-tools",
-  "settings",
-  "sync",
 ] as const;
 
 function createContainerToolsChild(
@@ -225,11 +220,7 @@ export async function setupContainerToolsAppTest(
     stdout: "",
     stderr: "",
   };
-  let finalSyncOutcome: ProcessResult | Error = {
-    exitCode: 0,
-    stdout: "",
-    stderr: "",
-  };
+
   const network = createStatefulTcpService();
   const version = options.version ?? "0.0.0-test";
   const executions = new Set<Promise<CliResult>>();
@@ -242,19 +233,13 @@ export async function setupContainerToolsAppTest(
 
   function run(...args: string[]): Promise<CliResult> {
     if (disposed) throw new Error("The container-tools harness is disposed.");
-    if (args[0] === "entrypoint") {
+    if (args[0] === "entrypoint" || args[0] === "microsandbox-entrypoint") {
       const apply = processes.expectStart({
         match: { command: SETTINGS_COMMAND, args: SETTINGS_APPLY_ARGS },
       });
       if (initialApplyOutcome instanceof Error)
         apply.rejectResult(initialApplyOutcome);
       else apply.resolveResult(initialApplyOutcome);
-      const sync = processes.expectStart({
-        match: { command: SETTINGS_COMMAND, args: FINAL_SYNC_ARGS },
-      });
-      if (finalSyncOutcome instanceof Error)
-        sync.rejectResult(finalSyncOutcome);
-      else sync.resolveResult(finalSyncOutcome);
     }
     if (executions.size > 0) {
       throw new Error(
@@ -352,9 +337,6 @@ export async function setupContainerToolsAppTest(
     setInitialApplyOutcome: (outcome) => {
       initialApplyOutcome = outcome;
     },
-    setFinalSyncOutcome: (outcome) => {
-      finalSyncOutcome = outcome;
-    },
     cleanupEvents,
     isDisposed: () => disposed,
     dispose,
@@ -384,7 +366,6 @@ interface ContainerToolsAppFixtureContext {
   ) => ContainerToolsChild;
   readonly sessions: Map<number, TestProcess>;
   readonly setInitialApplyOutcome: (outcome: ProcessResult | Error) => void;
-  readonly setFinalSyncOutcome: (outcome: ProcessResult | Error) => void;
   readonly cleanupEvents: string[];
   readonly isDisposed: () => boolean;
   readonly dispose: () => Promise<void>;
@@ -409,7 +390,6 @@ function createContainerToolsAppFixture(
     waitForState,
     queueChild,
     sessions,
-    setFinalSyncOutcome,
     cleanupEvents,
     isDisposed,
     dispose,
@@ -495,21 +475,12 @@ function createContainerToolsAppFixture(
     settings: {
       givenInitialApply: context.setInitialApplyOutcome,
       givenInitialApplyFailure: context.setInitialApplyOutcome,
-      givenFinalSync: setFinalSyncOutcome,
-      givenFinalSyncFailure: setFinalSyncOutcome,
       initialApplyRequests: () =>
         processes.requests.filter(
           (request) =>
             request.command === SETTINGS_COMMAND &&
             JSON.stringify(request.args ?? []) ===
               JSON.stringify(SETTINGS_APPLY_ARGS),
-        ).length,
-      finalSyncRequests: () =>
-        processes.requests.filter(
-          (request) =>
-            request.command === SETTINGS_COMMAND &&
-            JSON.stringify(request.args ?? []) ===
-              JSON.stringify(FINAL_SYNC_ARGS),
         ).length,
     },
     cancellation: {

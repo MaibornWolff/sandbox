@@ -4,6 +4,7 @@ import { createLogger, provideLogger } from "#platform/logging/index.js";
 import { createProcessTestHarness } from "#platform/process/__test__/index.js";
 import {
   createProductionRuntimeProvider,
+  DEFAULT_CONTAINER_RUNTIME_OPTIONS,
   getRuntimeProvider,
   provideRuntimeProvider,
   type SandboxRuntimeProvider,
@@ -30,7 +31,10 @@ describe("production container runtime provider", () => {
       () =>
         provider.resolve({
           configuredRuntime: "podman",
-          options: { "apple-container": { dns: "host-ipv6" } },
+          options: {
+            ...DEFAULT_CONTAINER_RUNTIME_OPTIONS,
+            "apple-container": { dns: "host-ipv6" },
+          },
         }),
     );
 
@@ -42,6 +46,7 @@ describe("production container runtime provider", () => {
   test("resolves only the provider bound to the active scope", () => {
     const provider: SandboxRuntimeProvider = {
       resolve: () => Promise.reject(new Error("not used")),
+      probe: () => Promise.reject(new Error("not used")),
     };
 
     expect(

@@ -2,18 +2,239 @@
 
 ## [Unreleased]
 
+- Use [JSON commands](docs/JSON.md) to inspect Sandbox and supply decisions without a terminal.
+  Run `sandbox version --json` for capabilities and add `--json-schema` to a supported command for its response schema.
+  `status --json` keeps its v1 format.
+- Review project permissions with `sandbox trust --json` and approve only the reviewed hash.
+  Terminal prompts now show more than mounts.
+  If `.sandbox/config.toml` is a symbolic link, replace it with a reviewed regular file before loading the project.
+
+- Use `storage = "disk"` in [persist_paths](docs/PERSISTENCE.md#disk-storage) to keep directories on a native Linux filesystem across workspace replacements.
+  Disks are project-specific by default.
+  Add `global = true` to share a directory.
+  On Microsandbox and Apple `container`, you can override the size of a new disk with `size`.
+- `use_named_volume` is deprecated but still uses your existing storage.
+  `sandbox config` and `sandbox doctor` report deprecated settings without adding startup warnings.
+  Switching to `storage = "disk"` selects new storage.
+  Copy data you need before switching.
+
+## [0.77.0] - 2026-12-17
+
+### New Runtime: Microsandbox
+
+[Microsandbox](docs/MICROSANDBOX.md) runs your workspace in a local VM, so you can use Docker and Podman without exposing the host engine socket.
+The host enforces [outbound network rules](docs/NETWORK-FIREWALL.md#microsandbox-network-access) even for root processes and nested containers.
+
+**New setup:** On a host with hardware virtualization, run `sandbox init --runtime microsandbox` and select **Tools > Container tools**.
+Homebrew and standalone installations download and verify the VM provider on first use.
+
+**Existing setup:** Set `runtime` above the first table in your [user configuration](docs/CONFIGURATION.md#paths).
+Edit any existing `[runtimes.microsandbox]` table in place.
+See the [template](templates/config.toml) for all defaults.
+
+```toml
+runtime = "microsandbox"
+
+[runtimes.microsandbox]
+# cpus = 4
+# memory = "4G"
+# root_disk = "16G"
+# bind_mount_quota = "128G"  # growth per writable host mount
+# guest_root = false  # true grants passwordless sudo to all workspace processes
+```
+
+**Disk space:** The [16 GiB root disk](docs/MICROSANDBOX.md#set-resource-limits) grows as you write, so you don’t need 16 GiB free to start.
+Docker and Podman share a separate 24 GiB disk for images and volumes by default.
+The host can still run out of space before the VM reaches its limit.
+
+**Passwordless `sudo`:** Set `guest_root = true` to install system packages in a running VM or use rootful engines.
+
+**Docker and Podman:** For existing setups, [ask `sandbox assist`](docs/MICROSANDBOX.md#select-guest-engines) or update the `sandbox-install-engines` line after the final `USER root` in your [user Dockerfile](docs/LAYERED-IMAGES.md#install-guest-tools).
+Keep only the engines you need and preserve any version pins.
+
+- **Rootless (default):** Run both engines without `sudo`.
+
+  ```dockerfile
+  RUN sandbox-install-engines docker podman
+  ```
+
+- **Rootful:** Requires `guest_root = true`.
+
+  ```dockerfile
+  RUN sandbox-install-engines docker-rootful podman-rootful
+  ```
+
+After Dockerfile changes, run `sandbox build` on the host and open a new session.
+By default, stopping the VM discards engine images and volumes.
+Enable [engine persistence](docs/PERSISTENCE.md#microsandbox-engine-data) to keep them on the host.
+
+**Nested VMs:** Set `nested_virtualization = true` only if you need to run another VM inside Microsandbox.
+It gives [all workspace processes access to `/dev/kvm`](docs/SECURITY.md#microsandbox-privileges) without `sudo`.
+Docker and Podman don’t need it.
+For the `msb` CLI, append `microsandbox` to your `sandbox-install-engines` line before rebuilding.
+
+**What comes next:** Microsandbox is opt-in today.
+After extended testing, we plan to make it the only Sandbox runtime and remove support for Docker and Podman as host runtimes.
+You will still be able to run both engines inside Microsandbox.
+
+### Security
+
+#### Breaking change: Shared settings are read-only by default
+
+Sandbox now shares only selected settings and makes both mounts and copies read-only by default, even in existing configurations.
+
+**Migration:** If a tool needs write access, choose whether edits should affect other projects or stay local:
+
+```toml
+settings = [
+  # Replace a string with a table to keep edits on the host.
+  { path = "~/.claude/settings.json", readonly = false },
+  # Local edits reset at the next container or VM start.
+  { path = "~/.codex/config.toml", mode = "copy", readonly = false },
+]
+```
+
+New glob matches no longer sync at shutdown.
+To share new files immediately, replace `"~/.tool/*"` with `{ path = "~/.tool/", readonly = false }`.
+Create the directory under `{config}/settings/` first.
+This grants write access to the entire directory.
+Check [shared settings](docs/SETTINGS-SYNC.md) with `sandbox config show` and start a new container or VM.
+
+#### Breaking change: Git worktrees outside the project
+
+Agents no longer get automatic access to worktrees outside the project.
+Worktrees inside the project are unaffected.
+
+**Migration:** Add the external worktrees you use to the main project’s `.sandbox/config.toml`:
+
+```toml
+mounts = ["../worktrees/feature:rw", "../worktrees/fix:rw"]
+```
+
+Mounting `"../worktrees:rw"` instead covers future worktrees but grants write access to **everything in that folder**.
+Use `:ro` for [read-only access](docs/MOUNTS.md#expose-another-host-path).
+
+#### Breaking change: Separate system caches
+
+Each sandbox now has its own `/var/cache`, so one project can’t alter another’s cached packages.
+Fresh sandboxes may need to download packages again.
+
+The upgrade preserves existing cache volumes.
+The mount change can select a new [Microsandbox engine disk](docs/PERSISTENCE.md#microsandbox-engine-data), leaving previously saved images and volumes on the old disk.
+
+**Migration:** To restore the shared cache for trusted projects, add this [persistence entry](docs/PERSISTENCE.md#runtime-managed-storage):
+
+```toml
+persist_paths = [{ path = "/var/cache", use_named_volume = "cache" }]
+```
+
+#### Read-only project configuration
+
+`sandbox init --project` now mounts `.sandbox/` read-only to protect the configuration from agent edits.
+Edit these files on the host.
+Existing projects can [opt in](docs/PROJECTS.md#trust) by adding `"./.sandbox:ro"` to `mounts`.
+
 ### Added
 
+- Paste [HTML or RTF](docs/CLIPBOARD.md#rich-text) from the host into an attached session.
+  To keep formatting when copying back to the host, copy only HTML or only RTF.
+- Run [sandbox exec --session](docs/SESSIONS.md#run-a-command-in-an-existing-sandbox) to stream a command through an existing container or VM without starting a session.
+  To connect the [Herdr App](docs/guides/herdr-app-integration.md) sidebar to Microsandbox, update `sandbox-peers.js` on the host.
+- Install Sandbox with `brew install maibornwolff/tap/sandbox` on macOS and Linux with glibc, on x86-64 or ARM64.
+
+### Fixed
+
+- Sessions in Git worktrees under one project now reuse the running container or VM when the configuration matches.
+- Sandbox rejects malformed `allow_network` ports such as `443/udp` instead of silently using the leading number.
+- `sandbox clean --data` now explains which data it deletes and whether it stops running sessions.
+- The [Herdr App integration wrapper](docs/guides/herdr-app-integration.md#4-rebuild-your-user-image) keeps Sandbox proxy settings for subagents on `hc` 0.1.23 and later.
+  If you copied the wrapper before this fix, replace your copy, rebuild your user image, and start a new Sandbox session.
+
+## [0.76.0] - 2026-12-04
+
+### Added
+
+- Run Sandbox without installing Node.js or Bun on the host.
+  [Standalone archives](docs/INSTALL.md) are available for macOS, Linux, and Windows.
+  A Homebrew tap for Sandbox is coming soon.
+
+## [0.75.0] - 2026-12-03
+
+### Added
+
+- Run commands inside the container at container start and stop or session start and end.
+  For example, add this to `.sandbox/config.toml` to run a setup script before the session command:
+
+  ```toml
+  [[hooks]]
+  event = "session.start"
+  command = ["./scripts/setup-session.sh"]
+  wait = true
+  timeout = "10s"
+  ```
+
+  See [lifecycle hook configuration](docs/CONFIGURATION.md#lifecycle-hooks) for all events and options.
+
+- Suggest similar commands when a command name has a typo. For example, `sandbox udpate` now shows `(Did you mean update?)`.
+
+- Add `sandbox status --json` for tools. It prints a documented JSON format with a `schemaVersion`, so tools do not need to read Sandbox internals such as session marker files. See [machine-readable status](docs/SESSIONS.md#machine-readable-status).
+- Add `sandbox status --all` to show the containers of all projects.
+- Add `sandbox status --session <id>` to show one session by its `SANDBOX_SESSION_ID`. The first 6 or more characters of the ID are enough if no other session starts with them.
+- Show the session ID and the start command of each session in `sandbox status`, and mark containers that are still starting.
+
+### Changed
+
+- Sandbox reserves `/run/sandbox/`. If a [mount covers that directory](docs/MOUNTS.md#expose-another-host-path), use a narrower destination such as `/run/<your-app>`.
+- Reject unknown `sandbox config` subcommands. Before, a typo such as `sandbox config updte` showed the merged configuration. Now Sandbox reports the unknown command, suggests a similar one, and exits with code 1.
+
+- `sandbox status` now uses the runtime from your user configuration and no longer asks you to trust a project configuration. It now works in untrusted projects and in tools without a terminal.
+  If you set `runtime` only in a project configuration, also set it in your user configuration.
+
+### Fixed
+
+- `sandbox stop` now shows `sessions unknown` and warns that open sessions will end when it cannot read the sessions of a container. Previously, it showed `no sessions`.
+- Prevent Podman SSH connection failures in `sandbox status --all` and `sandbox status --session` when many projects are running.
+- Prevent `sandbox status` from failing if Podman removes a container while Sandbox inspects it.
+- Finish session cleanup even if closing the terminal sends more than one hangup signal. Other sessions in the same container stay active.
+- Start attached-session cleanup on hangup or termination without waiting for the container runtime to detach. Report exit code 129 for hangup and 143 for termination.
+- Retry once if stopping an attached session in the container times out. This can delay exit, but does not stop other sessions.
+- Stop warning that control input could not close when a session hook has already exited.
+- Stop reporting false clipboard transfer failures when a paste app checks for a format that is not available.
+
+### Security
+
+- Update `glob` to prevent filesystem scans from continuing after cancellation.
+- Update `cross-spawn` to fix a command injection vulnerability when starting batch files on Windows.
+
+## [0.74.0] - 2026-11-24
+
+### Added
+
+- Install the MySQL, PostgreSQL, Redis, APCu, AMQP, Xdebug, PCOV, SOAP, Imagick, and LDAP extensions with the PHP tool. Xdebug starts with `xdebug.mode=off`. Enable it per command, for example `XDEBUG_MODE=debug php script.php`.
+- Add support for session wrapper script, executed on each `sandbox` or `sandbox run` command. The wrapper is configured via a`[session]` `command_wrapper` config entry. The wrapper must be available inside the container. Use `--no-wrapper` to skip it for one session.
 - Give each sandbox session a unique ID. Allowed host commands now receive four sandbox-specific environment variables:
   - `SANDBOX_SESSION_ID`: the session specific UUID.
   - `SANDBOX_PROJECT_DIR`: the host project root.
   - `SANDBOX_CONTAINER_NAME`: the resolved container name. (Not its runtime ID)
   - `SANDBOX_RUNTIME`: the container runtime, such as `docker`, `podman`, or `apple-container`.
+- Select the container runtime as the first step of `sandbox init`. The prompt shows if each runtime is running, stopped, or not installed. It pre-selects your configured runtime, else the first running runtime, else "Auto-detect". If you select a runtime that is not running, Sandbox shows how to start it and continues.
+- Set the container runtime without the prompt with `sandbox init --runtime <id>`. Valid IDs are `docker`, `podman`, `apple-container`, and `auto`. Sandbox writes the runtime to your user `config.toml`. `auto` keeps automatic detection. When you run `sandbox init` again with a different runtime, Sandbox shows the change in the usual diff review. `sandbox init`, `sandbox config update`, and `sandbox update` keep a runtime that is already set.
 
 ### Changed
 
-- Keep an existing `config.toml` when you run `sandbox init` or `sandbox init --project` again. Sandbox keeps your settings and comments and adds only the `allow_network` and `persist_paths` entries that the selected tools need and the file lacks. Before, `sandbox init` proposed to replace the file with the template, and `sandbox init --project --tools` replaced it without a prompt. To compare your file with the current template, run `sandbox config update`.
 - Read all container network logs with one container command in `sandbox network logs` and `sandbox network allow` instead of one command per log. This lowers the CPU load that each call places on the host and the container, which matters most for tools that poll these commands.
+- Adjust default config template so settings under a table header are at the end of it. Uncommenting a table header at the previous position would have invalidated the config.
+
+### Fixed
+
+- Select a running container runtime when no runtime is configured. Previously, Sandbox selected the first installed runtime even when its daemon was stopped, for example Docker when only Podman was running. If no runtime is running, Sandbox still selects the first installed one.
+- Check the configured runtime in the environment check at the end of `sandbox init`. Previously, the check ignored the `runtime` setting in your user `config.toml` and could report Docker when you had set Podman.
+- Allow trusted projects to mount folders outside the project, such as a shared library in a sibling folder.
+  The project root is the default mount, not a limit on the host files you can choose to share.
+  Sandbox shows the resolved host paths, container destinations, and access modes for requested mounts before you approve the project configuration.
+  If a symbolic link changes where a mount points, Sandbox asks for approval again.
+  After updating, review and approve previously trusted projects once more.
+  See the [security model](docs/SECURITY.md#project-trust-and-external-mounts).
 
 ## [0.73.2] - 2026-11-03
 

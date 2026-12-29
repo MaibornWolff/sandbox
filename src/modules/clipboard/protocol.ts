@@ -9,17 +9,27 @@ import type {
 import { validatePng } from "./png.js";
 
 export const CLIPBOARD_READ = "clipboard-read";
+
 export const CLIPBOARD_WRITE = "clipboard-write";
+
 const CHUNK_BYTES = 64 * 1024;
+
 export const OPERATION_TIMEOUT = 10_000;
+
 const FAILURE_CODES: ReadonlySet<string> = new Set([
   ...NATIVE_CLIPBOARD_ERROR_CODES,
   "invalid-content",
   "timeout",
   "transfer-failed",
 ]);
-const TEXT_BYTES = 4 * 1024 * 1024;
-const IMAGE_BYTES = 32 * 1024 * 1024;
+
+const MAX_BYTES: Readonly<Record<NativeClipboardFormat, number>> = {
+  "text/plain": 4 * 1024 * 1024,
+  // Rich text can embed images.
+  "text/html": 32 * 1024 * 1024,
+  "text/rtf": 32 * 1024 * 1024,
+  "image/png": 32 * 1024 * 1024,
+};
 
 export function protocolError(): Error {
   return new Error("Clipboard transfer is invalid or incomplete.");
@@ -56,6 +66,12 @@ export function parseControl(
   return value as Record<string, unknown>;
 }
 
+export class ClipboardOperationError extends Error {
+  constructor(readonly code: string) {
+    super(`Clipboard operation failed: ${code}.`);
+  }
+}
+
 export async function readResponse(
   iterator: AsyncIterator<WebSocketMessage>,
 ): Promise<Record<string, unknown>> {
@@ -67,7 +83,7 @@ export async function readResponse(
       !hasExactKeys(response, ["type", "code"])
     )
       throw protocolError();
-    throw new Error(`Clipboard operation failed: ${response.code}.`);
+    throw new ClipboardOperationError(response.code);
   }
   return response;
 }
@@ -90,8 +106,8 @@ export function validateLength(
   format: NativeClipboardFormat,
   length: unknown,
 ): asserts length is number {
-  const max = format === "text/plain" ? TEXT_BYTES : IMAGE_BYTES;
-  if (!isUint(length, { min: 0, max })) throw protocolError();
+  if (!isUint(length, { min: 0, max: MAX_BYTES[format] }))
+    throw protocolError();
 }
 
 export function validateContent(
@@ -99,7 +115,9 @@ export function validateContent(
   data: Uint8Array,
 ): void {
   validateLength(format, data.byteLength);
-  if (format === "text/plain") {
+  // RTF can contain 8-bit code page text, so only its size is checked.
+  if (format === "text/rtf") return;
+  if (format !== "image/png") {
     new TextDecoder("utf-8", { fatal: true }).decode(data);
     return;
   }

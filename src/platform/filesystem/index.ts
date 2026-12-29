@@ -1,6 +1,9 @@
-export { hashDirectoryContents } from "./directory-snapshot.js";
-export type { FileResult } from "./file.js";
+export { fileIntegrity, hashDirectoryContents } from "./directory-snapshot.js";
+export type { FileResult, TextFileEntry } from "./file.js";
 export {
+  allocationInfo,
+  availableBytes,
+  canonicalFileName,
   copyDirectory,
   copyFile,
   copyPathFollowingLinks,
@@ -11,6 +14,7 @@ export {
   ensureDirectory,
   ensurePath,
   exists,
+  fileSizeBytes,
   getPathModifiedTime,
   getPathType,
   isDirectoryPath,
@@ -33,13 +37,19 @@ export {
   resolveRealPath,
   setPathMode,
   setPathModifiedTime,
+  tryCopyPath,
   tryCreateDirectory,
   tryCreateHardLink,
-  validateSymlinkWithin,
   writeTextFile,
 } from "./file.js";
 export { globPaths } from "./glob.js";
 export {
   getPackageRootPath,
+  isStandaloneInstallation,
   readPackageVersion,
 } from "./package-root.js";
+export {
+  claimSocketDirectory,
+  releaseSocketDirectory,
+  socketOwner,
+} from "./socket-directory.js";

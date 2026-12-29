@@ -1,57 +1,93 @@
 import { deduplicateCommandPatterns } from "#modules/host-command-escape/index.js";
+import { runtimeCapabilities } from "#platform/container-runtime/index.js";
 import { parseEnvList } from "#platform/environment/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import type { Config } from "./config.js";
-import { parseAllowedNetwork, parsePort } from "./config-value-parsing.js";
-import { resolveExistingMounts } from "./mount-path-resolution.js";
+import { parseAllowedNetworks, parsePort } from "./config-value-parsing.js";
+import { mergeMicrosandboxOptions } from "./microsandbox-options.js";
 import {
   normalizePersistPath,
   normalizeSettingsEntry,
   type TomlConfig,
 } from "./toml-config-schema.js";
 
-/**
- * Apply TOML configuration to a Config object according to merge rules.
- *
- * @param config - Config object to mutate
- * @param toml - TOML configuration to apply
- * @param source - Source of the configuration (global or project)
- * @param projectDir - Project directory for resolving relative paths
- */
-export async function applyTomlConfig(
+export function applyRuntimeConfig(
   config: Config,
   toml: TomlConfig,
   source: "global" | "project",
-  projectDir: string,
-  variables: Readonly<Record<string, string>>,
-): Promise<void> {
-  const isProjectConfig = source === "project";
+): void {
+  const runtime = toml.runtime ?? config.runtime;
+  if (source === "project") {
+    const capabilities = runtimeCapabilities(runtime);
+    if (capabilities.kind !== runtimeCapabilities(config.runtime).kind) {
+      throw new Error(
+        "Only the user config can switch to or from Microsandbox.",
+      );
+    }
+    if (
+      capabilities.networkEnforcement === "host" &&
+      toml.full_network &&
+      !config.fullNetwork
+    ) {
+      throw new Error(
+        "Project full_network cannot disable Microsandbox network enforcement.",
+      );
+    }
+  }
+  config.runtime = runtime;
+  const { runtimes } = config;
+  const dns = toml.runtimes?.["apple-container"]?.dns;
+  if (dns) {
+    runtimes["apple-container"] = { dns };
+  }
+  runtimes.microsandbox = mergeMicrosandboxOptions(
+    runtimes.microsandbox,
+    toml.runtimes?.microsandbox,
+    source,
+  );
+}
+
+function applySessionWrapperOverride(
+  config: Config,
+  toml: TomlConfig,
+  isProject: boolean,
+): void {
+  const wrapper = toml.session?.command_wrapper;
+  // ignore empty wrapper
+  if (!wrapper?.length) return;
+
+  // check if user and project wrappers differ
+  config.session.wrapperConflict =
+    isProject &&
+    config.session.commandWrapper.length > 0 &&
+    JSON.stringify(config.session.commandWrapper) !== JSON.stringify(wrapper);
+  config.session.commandWrapper = [...wrapper];
+}
+
+/** Project mounts must be resolved and approved before merging. */
+export function applyTomlConfig(options: {
+  readonly config: Config;
+  readonly toml: TomlConfig;
+  readonly source: "global" | "project";
+  readonly mounts: readonly string[];
+  readonly variables: Readonly<Record<string, string>>;
+}): void {
+  const { config, toml, source, mounts, variables } = options;
   getLogger().debug(
     `${source === "global" ? "Global" : "Project"} config contributions:`,
   );
 
-  // Runtime (override)
-  if (toml.runtime !== undefined) {
-    config.runtime = toml.runtime;
-    getLogger().debug(`  Runtime: ${toml.runtime}`);
-  }
-
-  // Runtime-specific options (override supplied values)
-  const appleContainerOptions = toml.runtimes?.["apple-container"];
-  if (appleContainerOptions?.dns !== undefined) {
-    config.runtimes["apple-container"] = { dns: appleContainerOptions.dns };
-    getLogger().debug(`  Apple container DNS: ${appleContainerOptions.dns}`);
-  }
+  applyRuntimeConfig(config, toml, source);
 
   // Mounts (accumulate)
-  if (toml.mounts !== undefined) {
-    const mounts = resolveExistingMounts(
-      toml.mounts,
-      projectDir,
-      isProjectConfig,
-    );
-    config.mounts.push(...mounts);
-    getLogger().debug(`  Mounts: ${mounts.length} added`);
+  config.mounts.push(...mounts);
+  getLogger().debug(`  Mounts: ${mounts.length} added`);
+
+  applySessionWrapperOverride(config, toml, source === "project");
+
+  if (toml.hooks?.length) {
+    config.hooks = [...config.hooks, ...toml.hooks];
+    getLogger().debug(`  Lifecycle hooks: ${toml.hooks.length} added`);
   }
 
   // Environment variables (accumulate)
@@ -97,7 +133,7 @@ export async function applyTomlConfig(
 
   // Allowed networks (accumulate)
   if (toml.allow_network !== undefined) {
-    const networks = toml.allow_network.map(parseAllowedNetwork);
+    const networks = parseAllowedNetworks(toml.allow_network, config.runtime);
     config.allowNetwork.push(...networks);
     getLogger().debug(`  Allowed networks: ${networks.length} added`);
   }

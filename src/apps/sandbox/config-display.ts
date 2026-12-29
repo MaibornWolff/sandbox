@@ -2,10 +2,12 @@ import chalk from "chalk";
 import type {
   Config,
   ConfigOverrides,
+  HookConfig,
   PersistPath,
   SettingsEntry,
 } from "#modules/configuration/index.js";
 import {
+  formatRuntimeOptions,
   getConfigurationService,
   getGlobalDockerfilePath,
   getProjectDockerfilePath,
@@ -13,7 +15,6 @@ import {
 import { mergeAllowedNetworks } from "#modules/network/index.js";
 import {
   BASE_IMAGE,
-  CACHE_VOLUME,
   getNamedVolumeName,
   getProjectImageName,
   USER_IMAGE,
@@ -35,11 +36,15 @@ import {
 
 // Color helpers for consistent formatting
 const formatPath = (p: string) => chalk.blue(p);
+
 const formatStatus = (exists: boolean) =>
   exists ? chalk.green("✓") : chalk.dim("○");
+
 const formatMode = (mode: string) =>
   mode === "rw" ? chalk.green(mode) : chalk.yellow(mode);
+
 const formatLabel = (label: string) => chalk.cyan(label);
+
 const writeLine = (message = "") => getTerminal().stdout.write(`${message}\n`);
 
 /**
@@ -76,7 +81,9 @@ function formatPersistPathEntry(p: PersistPath): string {
   const defaultInfo =
     p.default !== undefined ? chalk.dim(` [default: ${p.default}]`) : "";
   const onlyIfExistsInfo = p.onlyIfExists ? chalk.dim(" [only_if_exists]") : "";
-  return `    ${formatPath(p.path)}${defaultInfo}${onlyIfExistsInfo}`;
+  const size = p.sizeBytes ? `, ${p.sizeBytes / 1024 ** 2} MiB` : "";
+  const storage = p.storage === "disk" ? chalk.dim(` [disk${size}]`) : "";
+  return `    ${formatPath(p.path)}${storage}${defaultInfo}${onlyIfExistsInfo}`;
 }
 
 /**
@@ -165,8 +172,8 @@ function displayMounts(config: Config, projectRoot: string): void {
  * Display volumes configuration
  */
 function displayVolumes(config: Config): void {
+  if (!config.persistPaths.some((entry) => entry.useNamedVolume)) return;
   writeLine(`\n${chalk.bold("Volumes:")}`);
-  writeLine(`  ${chalk.cyan(CACHE_VOLUME)} ${chalk.dim("→")} /var/cache`);
   for (const p of config.persistPaths) {
     if (!p.useNamedVolume) continue;
     const volName = getNamedVolumeName(p.useNamedVolume);
@@ -193,6 +200,21 @@ function displayEnvironment(env: string[]): void {
   }
 }
 
+function displayHooks(hooks: readonly HookConfig[]): void {
+  if (hooks.length === 0) return;
+  writeLine(`\n${chalk.bold("Lifecycle Hooks:")}`);
+  for (const hook of hooks) {
+    const settings = [
+      `wait=${hook.wait}`,
+      `timeout=${hook.timeoutMs === undefined ? "none" : `${hook.timeoutMs}ms`}`,
+      ...(hook.onError === undefined ? [] : [`on_error=${hook.onError}`]),
+    ];
+    writeLine(
+      `  ${formatLabel(hook.event)} ${chalk.cyan(JSON.stringify(hook.command[0]))} ${chalk.dim(`(${settings.join(", ")})`)}`,
+    );
+  }
+}
+
 /**
  * Display options configuration
  */
@@ -203,6 +225,14 @@ function displayOptions(config: Config): void {
     writeLine(
       `  Apple container DNS: ${chalk.cyan(config.runtimes["apple-container"].dns)}`,
     );
+  }
+
+  for (const line of formatRuntimeOptions(
+    config.runtime,
+    config.runtimes,
+    config.fullNetwork,
+  )) {
+    writeLine(`  ${line}`);
   }
 
   // Network settings
@@ -244,7 +274,7 @@ async function displaySettings(
     );
     for (const setting of inspection.settings) {
       writeLine(
-        `    ${formatPath(setting.path)} ${chalk.dim("→")} ${formatPath(`/home/sandbox/${setting.path}`)} ${formatMode(setting.mode)}`,
+        `    ${formatPath(setting.path)} ${chalk.dim("→")} ${formatPath(`/home/sandbox/${setting.path}`)} ${setting.mode} ${formatMode(setting.readonly ? "ro" : "rw")}`,
       );
     }
   }
@@ -256,13 +286,55 @@ async function displaySettings(
 /**
  * Show merged configuration
  */
-export async function showConfig(options: ConfigOverrides): Promise<void> {
+async function loadDisplayConfig(
+  options: ConfigOverrides,
+  onWarning: (message: string) => void,
+) {
   const { config, projectRoot, runtimeResolution } =
-    await getConfigurationService().load(options);
-  config.runtime = (
-    await getRuntimeProvider().resolve(runtimeResolution)
-  ).runtime.runtime;
+    await getConfigurationService().load(options, onWarning);
+  config.runtime =
+    runtimeResolution.configuredRuntime ??
+    (await getRuntimeProvider().resolve(runtimeResolution)).runtime.runtime;
 
+  return { config, projectRoot };
+}
+
+export async function configReport(options: ConfigOverrides) {
+  const warnings: string[] = [];
+  const { config, projectRoot } = await loadDisplayConfig(options, (w) =>
+    warnings.push(w),
+  );
+  const {
+    hooks,
+    env,
+    session,
+    allowHostCommands,
+    allowNetwork,
+    persistPaths,
+    ...settings
+  } = config;
+  return {
+    projectRoot,
+    warnings,
+    config: {
+      ...settings,
+      env: env.map((item) => item.split("=", 1)[0] ?? ""),
+      session: {
+        wrapper: session.commandWrapper.length > 0,
+        wrapperConflict: session.wrapperConflict,
+      },
+      hooks: hooks.map(({ command, ...hook }) => hook),
+      allowHostCommands: allowHostCommands.map((pattern) => pattern[0]),
+      allowNetwork: mergeAllowedNetworks(allowNetwork),
+      persistPaths: persistPaths.map(({ default: _, ...entry }) => entry),
+    },
+  };
+}
+
+export async function showConfig(options: ConfigOverrides) {
+  const { config, projectRoot } = await loadDisplayConfig(options, (warning) =>
+    writeLine(chalk.yellow(`Warning: ${warning}`)),
+  );
   writeLine(chalk.bold("\nSandbox Configuration"));
   writeLine(chalk.bold("=====================\n"));
 
@@ -272,6 +344,7 @@ export async function showConfig(options: ConfigOverrides): Promise<void> {
   displayMounts(config, projectRoot);
   displayVolumes(config);
   displayEnvironment(config.env);
+  displayHooks(config.hooks);
   displayOptions(config);
 
   writeLine("");

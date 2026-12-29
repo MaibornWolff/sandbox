@@ -1,5 +1,7 @@
 const DIM = "\x1b[2m";
+
 const RED = "\x1b[31m";
+
 const RESET = "\x1b[0m";
 
 function timestamp(): string {

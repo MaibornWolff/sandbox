@@ -8,20 +8,33 @@ import {
 } from "#modules/configuration/index.js";
 import { getHostBridgeService } from "#modules/host-bridge/index.js";
 import { createHostCommandCapability } from "#modules/host-command-escape/index.js";
+import { compileHostNetworkPolicy } from "#modules/network/index.js";
 import type { BuildImagesResult } from "#modules/sandbox-images/index.js";
 import {
   cleanupSandboxRuntimeAfterSession,
   prepareSandboxRuntime,
 } from "#modules/sandbox-runtime/index.js";
+import { getClock, waitWithTimeout } from "#platform/clock/index.js";
 import type {
+  SandboxInstanceOperations,
   SandboxInstanceSpec,
   SandboxRuntime,
+  TerminalSessionOptions,
 } from "#platform/container-runtime/index.js";
 import { getRuntimeProvider } from "#platform/container-runtime/index.js";
+import {
+  buildSessionLaunchCommand,
+  buildSessionStopCommand,
+} from "#platform/container-system/index.js";
 import { getHostEnvironment } from "#platform/environment/index.js";
 import { readPackageVersion } from "#platform/filesystem/index.js";
 import { getLogger } from "#platform/logging/index.js";
+import {
+  getExitCodeForSignal,
+  getProcessManager,
+} from "#platform/process/index.js";
 import { confirmDestruction, getTerminal } from "#platform/terminal/index.js";
+import { getErrorMessage } from "#shared/errors/index.js";
 import {
   generateProjectSlug,
   normalizePath,
@@ -43,8 +56,12 @@ import {
   ContainerReadinessError,
   prepareContainerSession,
 } from "./container-session.js";
+import { resolveRunningSession } from "./container-status.js";
+import { readControlLines } from "./control-watchdog.js";
 import { resolveHostAgentTitle } from "./host-agent-title.js";
 import { prepareSandboxEnvironment } from "./sandbox-preparation.js";
+import { createHostEndpoints, startVmSession } from "./session-control.js";
+import { runSessionHooks } from "./session-hooks.js";
 import { captureStartupLogs } from "./startup-logs.js";
 
 interface ExecutorOptions {
@@ -54,12 +71,16 @@ interface ExecutorOptions {
   readonly timingLabel?: string;
   readonly beforeSpawn?: (config: Config) => void;
   readonly foreground?: boolean;
+  readonly wrapper?: boolean;
 }
 
 class SandboxExecutionExitError extends Error {
   readonly reported = true;
 
-  constructor(readonly exitCode: number) {
+  constructor(
+    readonly exitCode: number,
+    readonly signal?: NodeJS.Signals,
+  ) {
     super(`Sandbox child exited with code ${exitCode}`);
   }
 }
@@ -70,6 +91,19 @@ function writeOutput(message = ""): void {
 
 function throwForChildExit(exitCode: number): void {
   if (exitCode !== 0) throw new SandboxExecutionExitError(exitCode);
+}
+
+export async function execInSession(
+  session: string,
+  command: readonly string[],
+): Promise<void> {
+  const { runtime, container } = await resolveRunningSession(session);
+  const result = await runtime.instances.execAttached(
+    container.id,
+    { command, user: "sandbox" },
+    { attachStdin: true, allocateTerminal: false },
+  );
+  throwForChildExit(result.exitCode);
 }
 
 async function runForegroundContainer(
@@ -86,7 +120,7 @@ async function runForegroundContainer(
   const spec: SandboxInstanceSpec = {
     ...options.containerSpec,
     name: containerName,
-    removeOnExit: false,
+    removeOnExit: Boolean(options.containerSpec.vm),
   };
   getLogger().endTiming("Container setup");
   writeOutput(
@@ -96,7 +130,9 @@ async function runForegroundContainer(
   );
   writeOutput(
     chalk.dim(
-      "Container will NOT be auto-removed. Clean up with: sandbox clean",
+      spec.vm
+        ? "The VM will be removed when the supervisor exits."
+        : "Container will NOT be auto-removed. Clean up with: sandbox clean",
     ),
   );
   writeOutput();
@@ -105,7 +141,7 @@ async function runForegroundContainer(
     attachStdin: false,
     allocateTerminal: false,
   });
-  if (result.exitCode !== 0) {
+  if (!spec.vm && result.exitCode !== 0) {
     writeOutput();
     writeOutput(chalk.yellow("Container stopped. Inspect with:"));
     writeOutput(chalk.dim(`  sandbox logs ${containerName}`));
@@ -118,66 +154,96 @@ async function runForegroundContainer(
 async function prepareResolvedSession(
   service: SandboxRuntime,
   options: {
+    readonly containerId: string;
     readonly containerName: string;
     readonly created: boolean;
     readonly endpoint?: string;
+    readonly sessionId?: string;
+    readonly signal: AbortSignal;
   },
 ): Promise<{
+  readonly containerId: string;
   readonly containerName: string;
   readonly access: AsyncDisposable;
 }> {
   const logger = getLogger();
   if (options.created) logger.info("Creating sandbox container...");
   await using resources = new AsyncDisposableStack();
-  const logCapture = options.created
-    ? resources.use(captureStartupLogs(service, options.containerName))
-    : undefined;
-  const access = await prepareContainerSession({
-    containers: service.instances,
-    containerId: options.containerName,
-    endpoint: options.endpoint,
-    timeoutMs: options.created ? 30_000 : 5_000,
-  }).catch(async (error) => {
-    if (logCapture) {
-      await logCapture.stop();
-      logCapture.reportFailure();
+  let logCapture: ReturnType<typeof captureStartupLogs> | undefined;
+  try {
+    if (options.created) {
+      logCapture = resources.use(
+        captureStartupLogs(service, options.containerId),
+      );
+    }
+    resources.use(
+      await prepareContainerSession({
+        containers: service.instances,
+        containerId: options.containerId,
+        endpoint: options.endpoint,
+        sessionId: options.sessionId,
+        timeoutMs: options.created
+          ? service.capabilities.startupTimeoutMs
+          : 5_000,
+        signal: options.signal,
+      }),
+    );
+    await logCapture?.stop();
+    logger.debug(`Container ${chalk.cyan(options.containerId)} is ready`);
+    return {
+      containerId: options.containerId,
+      containerName: options.containerName,
+      access: resources.move(),
+    };
+  } catch (error) {
+    await logCapture?.stop();
+    if (!options.signal.aborted) {
+      logCapture?.reportFailure();
+    }
+    if (options.created && service.capabilities.kind === "vm") {
+      try {
+        await service.instances.stopAndRemove(options.containerId);
+      } catch (cleanup) {
+        throw new AggregateError(
+          [error, cleanup],
+          `${service.runtime} startup and cleanup failed for ${options.containerId}: ${getErrorMessage(error)}. ${getErrorMessage(cleanup)}`,
+        );
+      }
     }
     throw error;
-  });
-  resources.use(access);
-  await logCapture?.stop();
-  logger.debug(`Container ${chalk.cyan(options.containerName)} is ready`);
-  return { containerName: options.containerName, access: resources.move() };
+  }
 }
 
 async function resolveExecutionContainer(
   service: SandboxRuntime,
   options: {
     readonly containerSpec: SandboxInstanceSpec;
-    readonly imageIdentity: string;
     readonly projectSlug: string;
     readonly skipReuse: boolean;
     readonly endpoint?: string;
+    readonly sessionId?: string;
+    readonly signal: AbortSignal;
   },
 ): Promise<{
+  readonly containerId: string;
   readonly containerName: string;
   readonly access: AsyncDisposable;
 }> {
   const logger = getLogger();
   if (options.skipReuse) {
     return prepareResolvedSession(service, {
-      containerName: await createFreshContainer(
+      ...(await createFreshContainer(
         service,
         options.projectSlug,
         options.containerSpec,
-      ),
-      created: true,
+      )),
       endpoint: options.endpoint,
+      sessionId: options.sessionId,
+      signal: options.signal,
     });
   }
 
-  const imageIdentity =
-    options.imageIdentity || options.containerSpec.image.digest;
+  const imageIdentity = options.containerSpec.image.digest;
   if (!imageIdentity) {
     logger.error(
       `Failed to get immutable image identity. Run 'sandbox build' first.`,
@@ -206,11 +272,13 @@ async function resolveExecutionContainer(
     return await prepareResolvedSession(service, {
       ...result,
       endpoint: options.endpoint,
+      sessionId: options.sessionId,
+      signal: options.signal,
     });
   } catch (error) {
     if (result.created || !(error instanceof ContainerReadinessError))
       throw error;
-    const instance = await service.instances.inspect(result.containerName);
+    const instance = await service.instances.inspect(result.containerId);
     if (
       instance &&
       instance.state !== "stopping" &&
@@ -219,7 +287,7 @@ async function resolveExecutionContainer(
     )
       throw error;
     logger.debug(
-      `Reused container ${chalk.cyan(result.containerName)} stopped, creating new one`,
+      `Reused container ${chalk.cyan(result.containerId)} stopped, creating new one`,
     );
     result = await findOrCreateContainer(
       service,
@@ -230,176 +298,175 @@ async function resolveExecutionContainer(
     return prepareResolvedSession(service, {
       ...result,
       endpoint: options.endpoint,
+      sessionId: options.sessionId,
+      signal: options.signal,
     });
   }
 }
 
-async function execute(
+function warnForWrapperConflict(enabled: boolean, conflict: boolean): void {
+  if (enabled && conflict) {
+    getLogger().warn(
+      "The trusted project session wrapper overrides the user wrapper. To use the user wrapper, invoke it manually with sandbox run --no-wrapper -- <user-wrapper> <command>.",
+    );
+  }
+}
+
+async function stopGuestSession(
+  containers: SandboxInstanceOperations,
+  containerName: string,
+  runtimeDirectory: string,
+  sessionId: string,
+): Promise<void> {
+  const logger = getLogger();
+  logger.debug(`Stopping guest session ${chalk.cyan(sessionId)}.`);
+  try {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt > 0) {
+        logger.debug(
+          `Retrying guest stop for ${chalk.cyan(sessionId)} after timeout.`,
+        );
+      }
+      await using cleanup = await containers.openExec(
+        containerName,
+        {
+          user: "root",
+          command: buildSessionStopCommand(runtimeDirectory, sessionId),
+        },
+        { finalization: true },
+      );
+      let diagnostic = "";
+      const result = await waitWithTimeout(
+        Promise.all([
+          cleanup.completion,
+          readControlLines(cleanup.stdout, () => undefined),
+          readControlLines(cleanup.stderr, (line) => {
+            diagnostic ||= line;
+          }),
+        ]),
+        { clock: getClock(), milliseconds: 3_000 },
+      );
+      if (!result.completed) continue;
+      const [{ exitCode }] = result.value;
+      if (exitCode !== 0) {
+        throw new Error(
+          diagnostic || `Cleanup exec exited with code ${exitCode}.`,
+        );
+      }
+      return;
+    }
+    throw new Error("Cleanup exec timed out.");
+  } catch (error) {
+    logger.warn(
+      `Could not stop guest session ${sessionId}: ${getErrorMessage(error)}`,
+    );
+  }
+}
+
+async function runAttachedSession(
+  hookSession: Omit<Parameters<typeof runSessionHooks>[0], "event" | "signal">,
+  options: {
+    readonly session: TerminalSessionOptions;
+    readonly signal: AbortSignal;
+    readonly runtimeDirectory: string;
+    readonly sessionId: string;
+  },
+) {
+  const { containers, containerId, spec } = hookSession;
+  const { session, signal, runtimeDirectory, sessionId } = options;
+  await runSessionHooks({ ...hookSession, event: "session.start", signal });
+  signal.throwIfAborted();
+  let guestStop: Promise<void> | undefined;
+  const stopGuest = () =>
+    (guestStop ??= stopGuestSession(
+      containers,
+      containerId,
+      runtimeDirectory,
+      sessionId,
+    ));
+  const getTermination = () => {
+    const reason: unknown = signal.reason;
+    return reason instanceof SandboxExecutionExitError &&
+      (reason.signal === "SIGHUP" || reason.signal === "SIGTERM")
+      ? reason
+      : undefined;
+  };
+  const onTermination = () => {
+    if (getTermination()) void stopGuest();
+  };
+  signal.addEventListener("abort", onTermination, { once: true });
+  let attachmentLost = true;
+  try {
+    const result = await containers.execAttached(containerId, spec, session);
+    attachmentLost = result.signal !== undefined;
+    const termination = getTermination();
+    if (termination) throw termination;
+    return result;
+  } finally {
+    signal.removeEventListener("abort", onTermination);
+    if (attachmentLost || signal.aborted) await stopGuest();
+    await runSessionHooks({ ...hookSession, event: "session.end" }).catch(
+      (error: unknown) =>
+        getLogger().warn(`Session end hook failed: ${getErrorMessage(error)}`),
+    );
+  }
+}
+
+async function openWorkspace(
   service: SandboxRuntime,
   ctx: SandboxContext,
-  executorOptions: ExecutorOptions,
-  verbose: boolean,
-  skipReuse: boolean,
-  buildResult: BuildImagesResult,
-): Promise<void> {
-  const logger = getLogger();
-  const environment = getHostEnvironment();
-  const { command, stdin, tty, foreground } = executorOptions;
-  const sessionId = foreground ? undefined : randomUUID();
-  const { config, projectRoot, repositoryRoots } = ctx;
-  const currentDir = environment.currentWorkingDirectory;
+  options: {
+    readonly containerSpec: SandboxInstanceSpec;
+    readonly sessionId: string;
+    readonly skipReuse: boolean;
+    readonly signal: AbortSignal;
+    readonly sessionResources: AsyncDisposableStack;
+    readonly endpoint?: string;
+  },
+) {
+  const { config, projectRoot } = ctx;
   const projectSlug = generateProjectSlug(projectRoot);
-  const hostInfo = await service.ensureHostReady();
-
-  logger.startTiming("Container setup");
-  await using runtimePackage = await prepareSandboxRuntime();
-  await using _runtimeCleanup = cleanupSandboxRuntimeAfterSession(
-    service,
-    runtimePackage.id,
-  );
-  const plannedSpec = await buildSandboxInstanceSpec(
-    {
-      runtime: service.runtime,
-      hostAccessName: hostInfo.hostAccessName,
-      storage: service.storage,
-    },
-    {
-      runtimePackage,
-      config,
-      projectRoot,
-      currentDir,
-      projectSlug,
-      repositoryRoots,
-    },
-  );
-
-  const containerSpec: SandboxInstanceSpec = {
-    ...plannedSpec,
-    image: buildResult.image,
-  };
-
-  if (foreground) {
-    if (executorOptions.timingLabel && verbose) {
-      logger.endTiming(executorOptions.timingLabel);
+  const { containerSpec, sessionId, skipReuse, sessionResources, signal } =
+    options;
+  return service.withInstanceStartup(async () => {
+    if (containerSpec.vm) {
+      getConfigurationService().verifyProjectTrust(
+        projectRoot,
+        ctx.projectTrustHash,
+      );
     }
-    await runForegroundContainer(service, { containerSpec, projectSlug });
-    return;
-  }
-
-  if (!sessionId) throw new Error("Session ID is missing.");
-  await using commandCapability = await createHostCommandCapability({
-    sessionId,
-    runtime: service.runtime,
-    commandRules: config.allowHostCommands,
-    hostProjectRoot: projectRoot,
-    containerProjectRoot: windowsPathToDocker(projectRoot),
-  });
-  await using clipboardCapabilities =
-    config.clipboard === "enabled"
-      ? getClipboardCapabilityFactory().create()
-      : undefined;
-  await using bridgeSession = await getHostBridgeService().startSession({
-    containerHostName: hostInfo.hostAccessName,
-    capabilities: [
-      commandCapability,
-      ...(clipboardCapabilities?.capabilities ?? []),
-    ],
-  });
-  await using sessionResources = new AsyncDisposableStack();
-  const containerName = await service.withInstanceStartup(async () => {
+    signal.throwIfAborted();
+    await service.instances.reconcileOrphans?.();
     const resolved = await resolveExecutionContainer(service, {
-      containerSpec,
-      imageIdentity: buildResult.image.digest,
+      containerSpec: containerSpec.vm
+        ? {
+            ...containerSpec,
+            vm: { ...containerSpec.vm, hostEndpoints: createHostEndpoints() },
+          }
+        : containerSpec,
+      sessionId: containerSpec.vm ? sessionId : undefined,
       projectSlug,
       skipReuse,
-      endpoint: config.noProxy ? undefined : bridgeSession.endpoint,
+      endpoint:
+        ctx.hostNetwork || config.noProxy ? undefined : options.endpoint,
+      signal,
     });
     sessionResources.use(resolved.access);
-    return resolved.containerName;
-  });
-  commandCapability.setContainerName(containerName);
-  const sessionEnvironment = {
-    ...bridgeSession.clientEnvironment,
-    SANDBOX_SESSION_ID: sessionId,
-  };
-  if (clipboardCapabilities) {
-    const clipboard = sessionResources.use(
-      await prepareClipboardSession({
-        containers: service.instances,
-        containerId: containerName,
-        bridgeEnvironment: bridgeSession.clientEnvironment,
-      }),
-    );
-    Object.assign(sessionEnvironment, clipboard.environment);
-  } else {
-    logger.debug("Clipboard access is disabled by configuration.");
-  }
-  logger.endTiming("Container setup");
-  if (executorOptions.timingLabel && verbose) {
-    logger.endTiming(executorOptions.timingLabel);
-  }
-  const execution = buildSandboxExecSpec({
-    currentDir,
-    command,
-    stdin,
-    tty,
-    environment: config.env,
-    proxyEnabled: !config.noProxy,
-    sessionEnvironment,
-    verbose,
-  });
-
-  const title = resolveHostAgentTitle(command);
-  if (title) logger.debug(`Host agent title: ${chalk.cyan(title)}`);
-  const result = await service.instances.execAttached(
-    containerName,
-    execution.spec,
-    {
-      ...execution.session,
-      ...(title ? { title } : {}),
-      forwardSignal: (signal) => commandCapability.forwardSignal(signal),
-    },
-  );
-  throwForChildExit(result.exitCode);
+    return {
+      containerId: resolved.containerId,
+      containerName: resolved.containerName,
+    };
+  }, projectSlug);
 }
 
-export async function executeInSandbox(
-  cliOptions: SandboxOptions,
-  executorOptions: ExecutorOptions,
-): Promise<void> {
-  const logger = getLogger();
-  const environment = getHostEnvironment();
-  const { timingLabel, beforeSpawn } = executorOptions;
-  const useVerboseTiming = cliOptions.verbose === true;
-  const silent = cliOptions.silent === true;
-
-  if (timingLabel && useVerboseTiming) logger.startTiming(timingLabel);
-  if (useVerboseTiming) logger.startTiming("Load config");
-  const { config, projectRoot, repositoryRoots, runtimeResolution } =
-    await getConfigurationService().load(cliOptions);
-  validateConfiguredEnvironment(config.env);
-  if (executorOptions.foreground && config.env.length > 0) {
-    logger.warn(
-      `${chalk.cyan("sandbox container start")} does not start a session and does not apply env`,
-    );
-  }
-  const runtimeSelection =
-    await getRuntimeProvider().resolve(runtimeResolution);
-  const { runtime } = runtimeSelection;
-  config.runtime = runtime.runtime;
-  if (useVerboseTiming) logger.endTiming("Load config");
-  const ctx: SandboxContext = { config, projectRoot, repositoryRoots };
-  const buildResult = await prepareSandboxEnvironment(
-    runtimeSelection,
-    ctx,
-    cliOptions,
-    useVerboseTiming,
-    silent,
-  );
-
+async function confirmProjectRoot(
+  projectRoot: string,
+  homeDirectory: string,
+  silent: boolean,
+) {
   if (
     normalizePath(normalize(projectRoot)) ===
-    normalizePath(normalize(environment.homeDirectory))
+    normalizePath(normalize(homeDirectory))
   ) {
     if (!silent) {
       const terminal = getTerminal();
@@ -421,6 +488,255 @@ export async function executeInSandbox(
       throw new SandboxExecutionExitError(1);
     }
   }
+}
+
+async function execute(
+  service: SandboxRuntime,
+  ctx: SandboxContext,
+  executorOptions: ExecutorOptions,
+  verbose: boolean,
+  skipReuse: boolean,
+  buildResult: BuildImagesResult,
+): Promise<void> {
+  const logger = getLogger();
+  const { foreground } = executorOptions;
+  const { config, projectRoot } = ctx;
+  const projectSlug = generateProjectSlug(projectRoot);
+  const hostInfo = await service.ensureHostReady();
+
+  logger.startTiming("Container setup");
+  await using runtimePackage = await prepareSandboxRuntime();
+  await using _runtimeCleanup = cleanupSandboxRuntimeAfterSession(
+    service,
+    runtimePackage.id,
+  );
+  const plannedSpec = await buildSandboxInstanceSpec(
+    {
+      runtime: service.runtime,
+      hostAccessName: hostInfo.hostAccessName,
+      hostNetwork: ctx.hostNetwork,
+      storage: service.storage,
+    },
+    {
+      runtimePackage,
+      config,
+      projectRoot,
+      projectSlug,
+    },
+  );
+
+  const containerSpec: SandboxInstanceSpec = {
+    ...plannedSpec,
+    image: buildResult.image,
+  };
+
+  if (foreground) {
+    if (executorOptions.timingLabel && verbose) {
+      logger.endTiming(executorOptions.timingLabel);
+    }
+    if (containerSpec.vm) {
+      getConfigurationService().verifyProjectTrust(
+        projectRoot,
+        ctx.projectTrustHash,
+      );
+    }
+    await runForegroundContainer(service, { containerSpec, projectSlug });
+    return;
+  }
+
+  await attachWorkspace(service, ctx, executorOptions, {
+    verbose,
+    skipReuse,
+    containerSpec,
+    hostAccessName: hostInfo.hostAccessName,
+    runtimeDirectory: runtimePackage.mount.containerPath,
+  });
+}
+
+async function attachWorkspace(
+  service: SandboxRuntime,
+  ctx: SandboxContext,
+  executorOptions: ExecutorOptions,
+  options: {
+    readonly verbose: boolean;
+    readonly skipReuse: boolean;
+    readonly containerSpec: SandboxInstanceSpec;
+    readonly hostAccessName: string;
+    readonly runtimeDirectory: string;
+  },
+) {
+  const {
+    verbose,
+    skipReuse,
+    containerSpec,
+    hostAccessName,
+    runtimeDirectory,
+  } = options;
+  const { config, projectRoot } = ctx;
+  const { command, stdin, tty } = executorOptions;
+  const currentDir = getHostEnvironment().currentWorkingDirectory;
+  const logger = getLogger();
+  const sessionId = randomUUID();
+  await using commandCapability = await createHostCommandCapability({
+    sessionId,
+    runtime: service.runtime,
+    commandRules: config.allowHostCommands,
+    hostProjectRoot: projectRoot,
+    containerProjectRoot: windowsPathToDocker(projectRoot),
+  });
+  await using clipboardCapabilities =
+    config.clipboard === "enabled"
+      ? getClipboardCapabilityFactory().create()
+      : undefined;
+  const capabilities = [
+    commandCapability,
+    ...(clipboardCapabilities?.capabilities ?? []),
+  ];
+  await using bridgeSession =
+    service.capabilities.hostServices === "tcp"
+      ? await getHostBridgeService().startSession({
+          containerHostName: hostAccessName,
+          capabilities,
+        })
+      : undefined;
+  await using sessionResources = new AsyncDisposableStack();
+  const beforeCommand = new AbortController();
+  void getProcessManager().termination.then((signal) =>
+    beforeCommand.abort(
+      new SandboxExecutionExitError(getExitCodeForSignal(signal), signal),
+    ),
+  );
+  const { containerId, containerName } = await openWorkspace(service, ctx, {
+    containerSpec,
+    sessionId,
+    skipReuse,
+    signal: beforeCommand.signal,
+    sessionResources,
+    endpoint: bridgeSession?.endpoint,
+  });
+  commandCapability.setContainerName(containerName);
+  const attachedBridge =
+    bridgeSession ??
+    sessionResources.use(
+      await startVmSession({
+        containers: service.instances,
+        containerId,
+        capabilities,
+      }),
+    );
+  const sessionEnvironment = {
+    ...attachedBridge.clientEnvironment,
+    SANDBOX_SESSION_ID: sessionId,
+  };
+  if (clipboardCapabilities) {
+    const clipboard = sessionResources.use(
+      await prepareClipboardSession({
+        containers: service.instances,
+        containerId,
+        bridgeEnvironment: attachedBridge.clientEnvironment,
+      }),
+    );
+    Object.assign(sessionEnvironment, clipboard.environment);
+  } else {
+    logger.debug("Clipboard access is disabled by configuration.");
+  }
+  logger.endTiming("Container setup");
+  if (executorOptions.timingLabel && verbose) {
+    logger.endTiming(executorOptions.timingLabel);
+  }
+  warnForWrapperConflict(
+    executorOptions.wrapper !== false,
+    config.session.wrapperConflict,
+  );
+  const execution = buildSandboxExecSpec({
+    currentDir,
+    command: buildSessionLaunchCommand(runtimeDirectory, sessionId, [
+      ...(executorOptions.wrapper === false
+        ? []
+        : config.session.commandWrapper),
+      ...command,
+    ]),
+    stdin,
+    tty,
+    environment: config.env,
+    vmBootEnvironment: containerSpec.vm ? containerSpec.environment : undefined,
+    networkEnforcement: service.capabilities.networkEnforcement,
+    noProxy: config.noProxy,
+    sessionEnvironment,
+    verbose,
+  });
+
+  const hookSession = {
+    containers: service.instances,
+    containerId,
+    spec: execution.spec,
+    hooks: config.hooks,
+  };
+  const title = resolveHostAgentTitle(command);
+  if (title) logger.debug(`Host agent title: ${chalk.cyan(title)}`);
+  try {
+    const result = await runAttachedSession(hookSession, {
+      session: {
+        ...execution.session,
+        ...(title ? { title } : {}),
+        forwardSignal: (signal) => commandCapability.forwardSignal(signal),
+      },
+      signal: beforeCommand.signal,
+      runtimeDirectory,
+      sessionId,
+    });
+    throwForChildExit(result.exitCode);
+  } finally {
+    await sessionResources
+      .disposeAsync()
+      .catch((error: unknown) =>
+        logger.warn(`Session cleanup failed: ${getErrorMessage(error)}`),
+      );
+  }
+}
+
+export async function executeInSandbox(
+  cliOptions: SandboxOptions,
+  executorOptions: ExecutorOptions,
+): Promise<void> {
+  const logger = getLogger();
+  const environment = getHostEnvironment();
+  const { timingLabel, beforeSpawn } = executorOptions;
+  const useVerboseTiming = cliOptions.verbose === true;
+  const silent = cliOptions.silent === true;
+
+  if (timingLabel && useVerboseTiming) logger.startTiming(timingLabel);
+  if (useVerboseTiming) logger.startTiming("Load config");
+  const { config, projectRoot, runtimeResolution, projectTrustHash } =
+    await getConfigurationService().load(cliOptions);
+  validateConfiguredEnvironment(config.env);
+  if (executorOptions.foreground && config.env.length > 0) {
+    logger.warn(
+      `${chalk.cyan("sandbox container start")} does not start a session and does not apply env`,
+    );
+  }
+  const runtimeSelection =
+    await getRuntimeProvider().resolve(runtimeResolution);
+  const { runtime } = runtimeSelection;
+  config.runtime = runtime.runtime;
+  if (useVerboseTiming) logger.endTiming("Load config");
+  const ctx: SandboxContext = {
+    config,
+    projectRoot,
+    projectTrustHash,
+    hostNetwork:
+      runtime.capabilities.networkEnforcement === "host"
+        ? compileHostNetworkPolicy(config)
+        : undefined,
+  };
+  await confirmProjectRoot(projectRoot, environment.homeDirectory, silent);
+  const buildResult = await prepareSandboxEnvironment(
+    runtimeSelection,
+    ctx,
+    cliOptions,
+    useVerboseTiming,
+    silent,
+  );
 
   beforeSpawn?.(config);
   await execute(

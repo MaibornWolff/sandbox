@@ -7,9 +7,12 @@ import {
 } from "./dns-log-parsing.js";
 
 const referenceTime = Date.UTC(2026, 0, 1);
+
 const parseDnsLog = (raw: string) => parseDnsLogAt(raw, referenceTime);
+
 const parseDnsBlockedDomains = (raw: string) =>
   parseDnsBlockedDomainsAt(raw, referenceTime);
+
 const parseDnsAllowedDomains = (raw: string) =>
   parseDnsAllowedDomainsAt(raw, referenceTime);
 

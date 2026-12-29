@@ -2,7 +2,10 @@ import * as crypto from "node:crypto";
 import chalk from "chalk";
 import type { SandboxInstanceOperations } from "#platform/container-runtime/index.js";
 import { getLogger } from "#platform/logging/index.js";
-import { openSessionControl } from "./session-control.js";
+import {
+  CONTAINER_START_FAILED,
+  openSessionControl,
+} from "./session-control.js";
 
 const IPTABLES = "/usr/sbin/iptables";
 
@@ -178,7 +181,9 @@ export async function prepareContainerSession(options: {
   readonly containers: SandboxInstanceOperations;
   readonly containerId: string;
   readonly endpoint?: string;
+  readonly sessionId?: string;
   readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
 }): Promise<AsyncDisposable> {
   const { containers, containerId, endpoint, timeoutMs = 30_000 } = options;
   const plan = endpoint
@@ -204,11 +209,27 @@ export async function prepareContainerSession(options: {
     containers,
     containerId,
     attempts,
+    sessionId: options.sessionId,
     timeoutMs,
     command: plan?.add ?? [],
-  }).catch((error: unknown) => failSession({ error }));
+    signal: options.signal,
+  }).catch(async (error: unknown) => {
+    if (options.signal?.aborted) {
+      await cleanFailedSession(containers, containerId, plan);
+      options.signal.throwIfAborted();
+    }
+    return failSession({ error });
+  });
   resources.use(prepared.control);
   const { result } = prepared;
+  if (
+    result.exitCode === CONTAINER_START_FAILED &&
+    !result.stdout.split("\n").includes(ready)
+  ) {
+    throw new Error(
+      `Container ${containerId} failed during ${options.sessionId ? "guest startup" : "startup hooks"}.`,
+    );
+  }
   if (result.exitCode !== 0) {
     if (result.stdout.split("\n").includes(ready)) {
       await cleanFailedSession(containers, containerId, plan);

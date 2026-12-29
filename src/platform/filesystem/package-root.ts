@@ -10,10 +10,17 @@ interface PackageRootOptions {
   executablePath?: string;
 }
 
-function toLocalPath(location: string, executablePath: string): string {
-  if (location.includes("$bunfs")) {
-    return path.dirname(executablePath);
+function isStandaloneLocation(location: string): boolean {
+  let local = location.replaceAll("\\", "/");
+  if (local.startsWith("file:")) {
+    const url = new URL(local);
+    if (url.hostname) return false;
+    local = decodeURIComponent(url.pathname);
   }
+  return local.startsWith("/$bunfs/") || /^\/?B:\/~BUN\//i.test(local);
+}
+
+function toLocalPath(location: string): string {
   if (location.startsWith("file:")) {
     return fileURLToPath(location);
   }
@@ -50,15 +57,20 @@ export function findPackageRootPath(
   options: PackageRootOptions = {},
 ): string {
   const packageName = options.packageName ?? PACKAGE_NAME;
-  const executablePath =
-    options.executablePath ??
-    (location.includes("$bunfs")
-      ? (getHostEnvironment().executablePath ??
-        getHostEnvironment().currentWorkingDirectory)
-      : "");
-  let current = path.resolve(
-    startingDirectory(toLocalPath(location, executablePath)),
-  );
+  if (isStandaloneLocation(location)) {
+    const executablePath =
+      options.executablePath ?? getHostEnvironment().executablePath;
+    if (!executablePath)
+      throw new Error("Sandbox executable path is unavailable");
+    const root = path.dirname(path.dirname(fs.realpathSync(executablePath)));
+    if (hasExpectedPackageName(path.join(root, "package.json"), packageName)) {
+      return root;
+    }
+    throw new Error(
+      `Could not find package root for ${packageName} beside ${executablePath}`,
+    );
+  }
+  let current = path.resolve(startingDirectory(toLocalPath(location)));
 
   while (true) {
     const packageJsonPath = path.join(current, "package.json");
@@ -74,6 +86,10 @@ export function findPackageRootPath(
   throw new Error(
     `Could not find package root for ${packageName} from ${location}`,
   );
+}
+
+export function isStandaloneInstallation(): boolean {
+  return isStandaloneLocation(import.meta.url);
 }
 
 export function getPackageRootPath(): string {

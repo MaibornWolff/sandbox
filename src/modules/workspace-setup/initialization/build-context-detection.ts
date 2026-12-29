@@ -10,12 +10,14 @@ import {
   isDirectoryPath,
   pathExists,
   readTextFile,
+  tryCopyPath,
 } from "#platform/filesystem/index.js";
 import { getGitRootPath } from "#platform/git/index.js";
 import { writeStandardOutput } from "#platform/terminal/index.js";
 import { getErrorMessage } from "#shared/errors/index.js";
 import type { ToolDefinition } from "../tools/tool-definition.js";
 import { TOOL_REGISTRY } from "../tools/tool-registry.js";
+import { getToolsById } from "../tools/tool-selection.js";
 
 interface DetectedBuildContextFile {
   toolId: string;
@@ -26,6 +28,7 @@ interface DetectedBuildContextFile {
 type BuildContextFileEntry = NonNullable<
   ToolDefinition["buildContextFiles"]
 >[number];
+
 type BuildContextTool = Pick<ToolDefinition, "id" | "buildContextFiles">;
 
 /** @testonly */
@@ -142,20 +145,52 @@ export async function detectBuildContextFiles(
   return detected;
 }
 
+export async function planProjectContext(
+  toolIds: string[],
+  projectRoot: string,
+  cwd = projectRoot,
+) {
+  const files = await detectBuildContextFiles(
+    getToolsById(toolIds),
+    projectRoot,
+  );
+  return planContextCopies(files, cwd);
+}
+
 /** @testonly */
-export function copyBuildContextFiles(
-  detectedFiles: DetectedBuildContextFile[],
-  cwd = getHostEnvironment().currentWorkingDirectory,
-): void {
-  for (const { sourcePath, destination } of detectedFiles) {
-    const destPath = path.join(
-      path.dirname(getProjectDockerfilePath(cwd)),
+export function planContextCopies(
+  files: DetectedBuildContextFile[],
+  cwd: string,
+) {
+  const directory = path.dirname(getProjectDockerfilePath(cwd));
+  return files.map(({ sourcePath, destination }) => {
+    const target = path.join(directory, destination);
+    return {
       destination,
-    );
+      path: target,
+      apply(mode: "overwrite" | "create-only") {
+        ensureDirectory(path.dirname(target));
+        if (mode === "create-only") return tryCopyPath(sourcePath, target);
+        if (isDirectoryPath(sourcePath)) copyDirectory(sourcePath, target);
+        else copyFile(sourcePath, target);
+        return true;
+      },
+    };
+  });
+}
+
+export function copyBuildContextFiles(
+  copies: ReturnType<typeof planContextCopies>,
+  mode: "overwrite" | "create-only" = "overwrite",
+): void {
+  for (const { destination, apply } of copies) {
     try {
-      ensureDirectory(path.dirname(destPath));
-      if (isDirectoryPath(sourcePath)) copyDirectory(sourcePath, destPath);
-      else copyFile(sourcePath, destPath);
+      if (!apply(mode)) {
+        writeStandardOutput(
+          chalk.dim(`Kept existing ${destination} in build context`),
+        );
+        continue;
+      }
       writeStandardOutput(
         `${chalk.green("✓")} Copied ${destination} to build context`,
       );

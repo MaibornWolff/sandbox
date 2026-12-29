@@ -1,7 +1,11 @@
+import { createHash } from "node:crypto";
 import type { Config } from "#modules/configuration/index.js";
+import {
+  HOOK_BOOT_ENV,
+  serializeBootHooks,
+} from "#modules/sandbox-hooks/index.js";
 import { getFinalImage } from "#modules/sandbox-images/index.js";
 import {
-  CACHE_VOLUME,
   ensureRuntimeStorage,
   getNamedVolumeName,
 } from "#modules/sandbox-resources/index.js";
@@ -10,27 +14,31 @@ import {
   SANDBOX_RUNTIME_LABEL,
 } from "#modules/sandbox-runtime/index.js";
 import { getSandboxSettings } from "#modules/sandbox-settings/index.js";
-import { getPersistentMounts } from "#modules/storage/index.js";
+import {
+  getPersistentMounts,
+  projectDiskKey,
+  type VolumeTarget,
+} from "#modules/storage/index.js";
 import type {
   PublishedPort,
+  RuntimeId,
   SandboxInstanceSpec,
   SandboxMount,
+  SandboxNetworkPolicy,
   SandboxStorageOperations,
+  SandboxStorageSpec,
+  SandboxVmSpec,
 } from "#platform/container-runtime/index.js";
-import {
-  getExternalWorktreePath,
-  type RepositoryRoots,
-} from "#platform/git/index.js";
+import { runtimeCapabilities } from "#platform/container-runtime/index.js";
 import { getLogger } from "#platform/logging/index.js";
+import { splitColonString, windowsPathToDocker } from "#shared/text/index.js";
 import {
-  resolveContainerPath,
-  splitColonString,
-  windowsPathToDocker,
-} from "#shared/text/index.js";
-import { SANDBOX_PROJECT_LABEL } from "../container-labels.js";
+  SANDBOX_PROJECT_DIR_LABEL,
+  SANDBOX_PROJECT_LABEL,
+} from "../container-labels.js";
 import {
+  validateContainerMountDestinations,
   validateMountPath,
-  validateProtectedMountPaths,
 } from "../mount-validation.js";
 import {
   addIdeBridgePortEnvironment,
@@ -39,8 +47,9 @@ import {
 import { logCustomMounts, logMounts } from "./mount-arguments.js";
 
 interface SandboxInstanceSpecRuntime {
-  readonly runtime: "apple-container" | "docker" | "podman";
+  readonly runtime: RuntimeId;
   readonly hostAccessName: string;
+  readonly hostNetwork: SandboxNetworkPolicy | undefined;
   readonly storage: SandboxStorageOperations;
 }
 
@@ -48,9 +57,56 @@ interface BuildSandboxInstanceSpecOptions {
   readonly runtimePackage: CachedSandboxPackage;
   readonly config: Config;
   readonly projectRoot: string;
-  readonly currentDir: string;
   readonly projectSlug: string;
-  readonly repositoryRoots: RepositoryRoots;
+}
+
+function vmMount(mount: SandboxMount): SandboxMount {
+  return { ...mount, targetPath: mount.targetPath.replace(/\/+$/u, "") };
+}
+
+function vmSpec(
+  config: Config,
+  network: SandboxNetworkPolicy,
+  projectRoot: string,
+  mounts: readonly SandboxMount[],
+  snapshotSources: ReadonlyMap<string, string>,
+): SandboxVmSpec {
+  const options = config.runtimes.microsandbox;
+  const kinds = [...options.containerEngines].sort();
+  const persistent = kinds.length > 0 && options.containerEnginePersist;
+  const storageKey = createHash("sha256")
+    .update(
+      JSON.stringify({
+        projectRoot,
+        // Editing a copied setting changes the VM snapshot, not the engine disk's access scope.
+        mounts: mounts.map((mount) => {
+          const sourcePath = snapshotSources.get(mount.targetPath);
+          return sourcePath ? { ...mount, sourcePath } : mount;
+        }),
+        network,
+        ports: config.ports,
+        settings: config.settings,
+        clipboard: config.clipboard,
+        commands: config.allowHostCommands,
+      }),
+    )
+    .digest("hex");
+  return {
+    network,
+    cpus: options.cpus,
+    memoryBytes: options.memoryBytes,
+    rootDiskBytes: options.rootDiskBytes,
+    bindMountQuotaBytes: options.bindMountQuotaBytes,
+    guestRoot: options.guestRoot,
+    nestedVirtualization: options.nestedVirtualization,
+    engines: {
+      kinds,
+      diskBytes: options.containerEngineDiskBytes,
+      persistent,
+      storageKey,
+    },
+    hostEndpoints: [],
+  };
 }
 
 function parseMount(value: string): SandboxMount {
@@ -104,15 +160,81 @@ function parsePublishedPorts(value: string): PublishedPort[] {
   }));
 }
 
+function bootEnvironment(runtime: SandboxInstanceSpecRuntime, config: Config) {
+  const environment: Record<string, string> = {
+    SANDBOX: "1",
+    SANDBOX_RUNTIME: runtime.runtime,
+  };
+  if (runtime.hostNetwork) {
+    const engines = config.runtimes.microsandbox.containerEngines;
+    environment.XDG_RUNTIME_DIR = "/run/sandbox-engine/user";
+    if (engines.includes("docker") || engines.includes("docker-rootful")) {
+      environment.DOCKER_HOST = engines.includes("docker-rootful")
+        ? "unix:///run/sandbox-engine/docker.sock"
+        : "unix:///run/sandbox-engine/user/docker.sock";
+      environment.DOCKER_BUILDKIT = "1";
+    }
+  } else {
+    environment.SANDBOX_HOST_ACCESS_NAME = runtime.hostAccessName;
+    const idePort = addIdeBridgePortEnvironment([]);
+    if (idePort) {
+      environment.CLAUDE_CODE_SSE_PORT = idePort;
+    }
+    environment.SANDBOX_FIREWALL = JSON.stringify({
+      enabled: true,
+      fullNetwork: config.fullNetwork,
+      noProxy: config.noProxy,
+      allowNetwork: config.allowNetwork,
+    });
+    if (config.noProxy) {
+      environment.SANDBOX_NO_PROXY = "1";
+    }
+  }
+
+  return environment;
+}
+
+function diskTargets(runtime: RuntimeId, volumes: readonly VolumeTarget[]) {
+  if (runtime === "docker" || runtime === "podman") {
+    const sized = volumes.find((volume) => volume.sizeBytes !== undefined);
+    if (sized)
+      throw new Error(
+        `${runtime} cannot enforce a disk size for ${sized.containerPath}. Remove size from persist_paths.`,
+      );
+  }
+  return volumes
+    .filter((volume) => !volume.useNamedVolume)
+    .map((volume) => volume.containerPath);
+}
+
+function diskSpec(
+  projectRoot: string,
+  { containerPath: target, global, sizeBytes }: VolumeTarget,
+): SandboxStorageSpec {
+  const project = global ? undefined : projectDiskKey(projectRoot);
+  return {
+    key: createHash("sha256")
+      .update(JSON.stringify([project, target]))
+      .digest("hex"),
+    scope: global ? "global" : "project",
+    disk: { project, bytes: sizeBytes },
+  };
+}
+
 export async function buildSandboxInstanceSpec(
   runtime: SandboxInstanceSpecRuntime,
   options: BuildSandboxInstanceSpecOptions,
 ): Promise<SandboxInstanceSpec> {
-  const { config, projectRoot, currentDir, projectSlug, repositoryRoots } =
-    options;
+  const { config, projectRoot, projectSlug } = options;
   const logger = getLogger();
   logger.startTiming("Build container specification");
 
+  if (
+    (runtimeCapabilities(runtime.runtime).networkEnforcement === "host") !==
+    Boolean(runtime.hostNetwork)
+  ) {
+    throw new Error("The network policy does not match the selected runtime.");
+  }
   validateMountPath(projectRoot);
   if (!projectRoot.startsWith("/") && !/^[A-Za-z]:/u.test(projectRoot)) {
     throw new Error(
@@ -131,53 +253,22 @@ export async function buildSandboxInstanceSpec(
       readOnly: workspaceReadOnly,
     },
   ];
-  const externalWorktree = await getExternalWorktreePath(
-    currentDir,
-    repositoryRoots,
-  );
-  if (externalWorktree) {
-    mounts.push({
-      type: "workspace",
-      sourcePath: externalWorktree,
-      targetPath: windowsPathToDocker(externalWorktree),
-      readOnly: workspaceReadOnly,
-    });
-  }
-
-  const environment: Record<string, string> = {
-    SANDBOX: "1",
-    SANDBOX_RUNTIME: runtime.runtime,
-    SANDBOX_HOST_ACCESS_NAME: runtime.hostAccessName,
-  };
-  const idePort = addIdeBridgePortEnvironment([]);
-  if (idePort) environment.CLAUDE_CODE_SSE_PORT = idePort;
-
-  const networkPolicy = {
-    enabled: true,
-    fullNetwork: config.fullNetwork,
-    noProxy: config.noProxy,
-    allowNetwork: config.allowNetwork,
-  };
-  environment.SANDBOX_FIREWALL = JSON.stringify(networkPolicy);
-  if (config.noProxy) environment.SANDBOX_NO_PROXY = "1";
-
+  const environment = bootEnvironment(runtime, config);
   logger.startTiming("Fetch mounts");
   const persistentResult = await getPersistentMounts(
     projectRoot,
     config.persistPaths,
   );
-  const namedVolumeMounts = config.persistPaths
-    .filter((entry) => entry.useNamedVolume !== undefined)
-    .map((entry) => ({
-      containerPath: resolveContainerPath(entry.path, "/home/sandbox"),
-      mode: "rw" as const,
-    }));
+  const { volumes } = persistentResult;
+  const disks = diskTargets(runtime.runtime, volumes);
+  if (disks.length) environment.SANDBOX_DISK_MOUNTS = JSON.stringify(disks);
   const customMounts = config.mounts.map(parseMount);
   const preparedSettings = await getSandboxSettings().createContainerSetup({
+    projectRoot,
     entries: config.settings,
     persistentMounts: persistentResult.mounts,
     directMounts: [
-      ...namedVolumeMounts,
+      ...volumes,
       ...customMounts.map((mount) => ({
         containerPath: mount.targetPath,
         mode: mount.readOnly ? ("ro" as const) : ("rw" as const),
@@ -190,85 +281,88 @@ export async function buildSandboxInstanceSpec(
   });
   logger.endTiming("Fetch mounts");
 
-  validateProtectedMountPaths(options.runtimePackage.mount.containerPath, [
-    targetProjectRoot,
-    ...(externalWorktree ? [windowsPathToDocker(externalWorktree)] : []),
-    ...persistentResult.mounts.map((mount) => mount.containerPath),
-    ...preparedSettings.mounts.map((mount) => mount.containerPath),
-    ...namedVolumeMounts.map((mount) => mount.containerPath),
-    ...customMounts.map((mount) => mount.targetPath),
-  ]);
+  validateContainerMountDestinations(
+    options.runtimePackage.mount.containerPath,
+    [
+      targetProjectRoot,
+      ...persistentResult.mounts.map((mount) => mount.containerPath),
+      ...preparedSettings.mounts.map((mount) => mount.containerPath),
+      ...volumes.map((mount) => mount.containerPath),
+      ...customMounts.map((mount) => mount.targetPath),
+    ],
+  );
   Object.assign(environment, preparedSettings.environment);
 
   logMounts(persistentResult.mounts, "Persistent mounts");
-  mounts.push(
-    ...persistentResult.mounts.map((mount) => ({
-      type: "workspace" as const,
-      sourcePath: mount.hostPath,
-      targetPath: mount.containerPath,
-      readOnly: mount.mode === "ro",
-    })),
-  );
   logMounts([...preparedSettings.mounts], "Settings mounts");
-  const cacheStorage = await ensureRuntimeStorage(runtime, {
-    key: CACHE_VOLUME,
-    scope: "global",
-  });
-  mounts.push(
-    ...preparedSettings.mounts.map((mount) => ({
-      type: "workspace" as const,
+  for (const mount of [
+    ...persistentResult.mounts,
+    ...preparedSettings.mounts,
+  ]) {
+    mounts.push({
+      type: "workspace",
       sourcePath: mount.hostPath,
       targetPath: mount.containerPath,
       readOnly: mount.mode === "ro",
-    })),
-    {
-      type: "storage",
-      storage: cacheStorage,
-      targetPath: "/var/cache",
-      readOnly: false,
-    },
-  );
-  for (const persistPath of config.persistPaths) {
-    if (!persistPath.useNamedVolume) continue;
-    const storage = await ensureRuntimeStorage(runtime, {
-      key: getNamedVolumeName(persistPath.useNamedVolume),
-      scope: "global",
-    });
-    mounts.push({
-      type: "storage",
-      storage,
-      targetPath: resolveContainerPath(persistPath.path, "/home/sandbox"),
-      readOnly: false,
     });
   }
+  for (const volume of volumes) {
+    const { containerPath: targetPath, useNamedVolume } = volume;
+    const storage = useNamedVolume
+      ? await ensureRuntimeStorage(runtime, {
+          key: getNamedVolumeName(useNamedVolume),
+          scope: "global",
+        })
+      : await runtime.storage.ensure(diskSpec(projectRoot, volume));
+    mounts.push({ type: "storage", storage, targetPath, readOnly: false });
+  }
   logCustomMounts(config.mounts, "Custom mounts");
-  mounts.push(...customMounts, {
-    type: "workspace",
-    sourcePath: options.runtimePackage.mount.hostPath,
-    targetPath: options.runtimePackage.mount.containerPath,
+  mounts.push(...customMounts);
+  const instanceMounts = runtime.hostNetwork ? mounts.map(vmMount) : mounts;
+  const vm = runtime.hostNetwork
+    ? vmSpec(
+        config,
+        runtime.hostNetwork,
+        projectRoot,
+        instanceMounts,
+        preparedSettings.snapshotSources,
+      )
+    : undefined;
+  const packageMount = options.runtimePackage.mount;
+  const runtimeMount = {
+    type: "workspace" as const,
+    sourcePath: packageMount.hostPath,
+    targetPath: packageMount.containerPath,
     readOnly: true,
-  });
+  };
 
   logEnvironmentVariables(
     "Startup",
     Object.entries(environment).map(([name, value]) => `${name}=${value}`),
   );
+  const hookBootPlan = serializeBootHooks(config.hooks, targetProjectRoot);
+  if (hookBootPlan !== undefined) environment[HOOK_BOOT_ENV] = hookBootPlan;
   const spec: SandboxInstanceSpec = {
+    vm,
     name: "",
     image: { reference: getFinalImage(projectRoot), digest: "" },
     labels: {
       [SANDBOX_PROJECT_LABEL]: projectSlug,
+      [SANDBOX_PROJECT_DIR_LABEL]: projectRoot,
       [SANDBOX_RUNTIME_LABEL]: options.runtimePackage.id,
     },
     environment,
-    mounts,
+    mounts: [...instanceMounts, runtimeMount],
     ports: config.ports.flatMap(parsePublishedPorts),
     init: true,
     removeOnExit: true,
     resources: {
       ...(config.shmSize ? { sharedMemorySize: config.shmSize } : {}),
     },
-    security: { capabilities: ["NET_ADMIN"], nestedContainerRuntime: false },
+    security: {
+      capabilities: runtime.hostNetwork ? [] : ["NET_ADMIN"],
+      nestedContainerRuntime: false,
+    },
   };
   logger.endTiming("Build container specification");
   return spec;

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ExecError } from "#platform/process/index.js";
 import { createStatefulRuntimeCommandExecutor } from "../__test__/index.js";
-import { PodmanService } from "./service.js";
+import { createPodmanService } from "./service.js";
 
 describe("PodmanService", () => {
   test("returns Podman-owned normalized host readiness", async () => {
@@ -14,7 +14,7 @@ describe("PodmanService", () => {
       { command: "podman", args: ["info"] },
       "host: fixture\n",
     );
-    const service = new PodmanService(commands.executor);
+    const service = createPodmanService(commands.executor);
 
     await expect(service.ensureHostReady()).resolves.toEqual({
       version: "podman version 5.0.0",
@@ -33,7 +33,7 @@ describe("PodmanService", () => {
       { command: "podman", args: ["info"] },
       new Error("machine stopped"),
     );
-    const service = new PodmanService(commands.executor);
+    const service = createPodmanService(commands.executor);
 
     await expect(service.ensureHostReady()).rejects.toThrow(
       /Podman is not running[\s\S]*podman machine start/,
@@ -59,9 +59,32 @@ describe("PodmanService", () => {
         "",
       );
     }
-    const service = new PodmanService(commands.executor);
+    const service = createPodmanService(commands.executor);
     await service.instances.list({ all: true, states: ["exited"] });
     expect(commands.events()).toHaveLength(2);
+  });
+
+  test("lists all containers when Podman limits concurrent connections", async () => {
+    const ids = Array.from({ length: 14 }, (_, index) => `container-${index}`);
+    let connections = 0;
+    const service = createPodmanService(async (_command, args) => {
+      if (args?.[0] === "ps") return ids.join("\n");
+      const [command, id] = args ?? [];
+      if (command !== "inspect" || !id) throw new Error("Expected inspect");
+      const accepted = ++connections <= 10;
+      try {
+        await Promise.resolve();
+        if (!accepted) throw new Error("SSH handshake failed");
+        return JSON.stringify([
+          { Id: id, Image: "sha256:image", Config: { Image: "sandbox" } },
+        ]);
+      } finally {
+        connections--;
+      }
+    });
+
+    const containers = await service.instances.list({ states: ["running"] });
+    expect(containers.map(({ id }) => id)).toEqual(ids);
   });
 
   test("uses Podman volume commands through the grouped adapter", async () => {
@@ -74,7 +97,7 @@ describe("PodmanService", () => {
       { command: "podman", args: ["volume", "create", "cache"] },
       "cache\n",
     );
-    const service = new PodmanService(commands.executor);
+    const service = createPodmanService(commands.executor);
     await service.storage.ensure({ key: "cache", scope: "global" });
     expect(commands.events()).toEqual([
       { command: "podman", args: ["volume", "inspect", "cache"] },

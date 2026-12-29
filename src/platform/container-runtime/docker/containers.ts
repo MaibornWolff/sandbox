@@ -40,7 +40,7 @@ interface DockerInspection {
 function isMissingContainer(error: unknown): boolean {
   return (
     error instanceof ExecError &&
-    /no such container|no container with name or id|container not found/iu.test(
+    /no such container|no such object:|no container with name or id|container not found/iu.test(
       `${error.stderr}\n${error.stdout}\n${error.message}`,
     )
   );
@@ -133,11 +133,10 @@ function queryArguments(query: ContainerQuery): string[] {
 
 export function createDockerContainerOperations(options: {
   readonly binaryName: "docker" | "podman";
-  readonly runtime: "docker" | "podman";
   readonly exec: RuntimeExecutor;
   readonly listIdentifiers?: (query: ContainerQuery) => Promise<string[]>;
 }): ContainerOperations {
-  const { binaryName, runtime, exec } = options;
+  const { binaryName, exec } = options;
   const listIdentifiers =
     options.listIdentifiers ??
     (async (query: ContainerQuery): Promise<string[]> => {
@@ -162,7 +161,7 @@ export function createDockerContainerOperations(options: {
     runInteractiveContainerRuntimeProcess(
       { binaryName, signalContainer: signal },
       {
-        args: buildContainerRunArgs(spec, "attached", runtime),
+        args: buildContainerRunArgs(spec, "attached", binaryName),
         signalContainer: spec.name,
         ...(session.title ? { title: session.title } : {}),
         ...(session.forwardSignal
@@ -184,7 +183,7 @@ export function createDockerContainerOperations(options: {
     async startDetached(spec) {
       const output = await exec(
         binaryName,
-        buildContainerRunArgs(spec, "detached", runtime),
+        buildContainerRunArgs(spec, "detached", binaryName),
       ).catch((error: unknown) => {
         if (
           error instanceof ExecError &&
@@ -224,13 +223,14 @@ export function createDockerContainerOperations(options: {
         buildContainerExecArgs(id, spec),
       );
     },
-    async openExec(id, spec) {
+    async openExec(id, spec, options) {
       return openContainerExec(
         binaryName,
         buildContainerExecArgs(id, spec, {
           attachStdin: true,
           allocateTerminal: false,
         }),
+        options,
       );
     },
     execAttached(id, spec, session) {

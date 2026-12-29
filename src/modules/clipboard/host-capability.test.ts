@@ -99,6 +99,66 @@ describe("clipboard capabilities over the authenticated bridge", () => {
       await expect(client.read("image/png", signal)).rejects.toThrow();
     }));
 
+  test("serves rich text with its plain-text fallback from one host copy", () =>
+    withClipboard(async ({ native, client, signal }) => {
+      const text = Buffer.from("Title\n\nGrüße 🦊");
+      const html = Buffer.from(
+        `<h1>Title</h1><ul><li><a href="https://example.com"><b>Grüße</b></a></li></ul>${"<p>🦊</p>".repeat(20_000)}`,
+      );
+      const rtf = Buffer.from([
+        ...Buffer.from("{\\rtf1\\ansi\\ansicpg1252 {\\b Caf"),
+        0xe9,
+        ...Buffer.from("}\\par}"),
+      ]);
+      expect(html.length).toBeGreaterThan(64 * 1024);
+      native.replace(
+        { format: "text/plain", data: text },
+        { format: "text/html", data: html },
+        { format: "text/rtf", data: rtf },
+      );
+      expect(await client.discover(signal)).toEqual([
+        "text/plain",
+        "text/html",
+        "text/rtf",
+      ]);
+      expect(Buffer.from(await client.read("text/html", signal))).toEqual(html);
+      expect(Buffer.from(await client.read("text/rtf", signal))).toEqual(rtf);
+      expect(Buffer.from(await client.read("text/plain", signal))).toEqual(
+        text,
+      );
+    }));
+
+  test("publishes rich text and rejects unsupported formats", () =>
+    withClipboard(async ({ native, client, connect, signal }) => {
+      const html = Buffer.from("<h1>Title</h1><p><b>Grüße</b></p>");
+      // 0xE9 is "é" in a Windows code page and is not valid UTF-8.
+      const rtf = Buffer.from([...Buffer.from("{\\rtf1 Caf"), 0xe9, 0x7d]);
+      await client.publish(
+        { format: "text/html", data: html, generation: 1 },
+        signal,
+      );
+      await client.publish(
+        { format: "text/rtf", data: rtf, generation: 2 },
+        signal,
+      );
+      expect(native.publications).toEqual([
+        { format: "text/html", data: html },
+        { format: "text/rtf", data: rtf },
+      ]);
+      await using connection = await connect();
+      await connection.sendText(
+        JSON.stringify({
+          type: "publish",
+          id: 1,
+          format: "text/uri-list",
+          bytes: 4,
+          generation: 3,
+        }),
+      );
+      await connection.closed;
+      expect(native.publications).toHaveLength(2);
+    }));
+
   test("publishes complete binary snapshots exactly once and rejects replayed generations", () =>
     withClipboard(async ({ native, client, signal }) => {
       const text = Buffer.from("Unicode 🦊".repeat(10_000));

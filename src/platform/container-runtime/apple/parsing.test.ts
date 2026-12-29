@@ -59,6 +59,35 @@ describe("Apple container 1.4.1 parsing", () => {
     });
   });
 
+  test("reports a native volume name instead of its backing image path", () => {
+    const volumeName = `sandbox.disk.project.${"a".repeat(64)}`;
+    const details = parseAppleContainer(
+      {
+        configuration: {
+          id: "consumer",
+          image: { reference: "image", descriptor: { digest: "sha256:image" } },
+          mounts: [
+            {
+              source: `/Users/test/volumes/${volumeName}/volume.img`,
+              type: { volume: { name: volumeName } },
+              destination: "/work/node_modules",
+              options: ["rw"],
+            },
+          ],
+        },
+      },
+      () => "/unused",
+    );
+    expect(details.mounts).toEqual([
+      {
+        type: "volume",
+        volumeName,
+        targetPath: "/work/node_modules",
+        readOnly: false,
+      },
+    ]);
+  });
+
   test("rejects malformed, incomplete, and invalid-date output", () => {
     expect(() =>
       parseAppleContainerArray("not-json", "container list"),

@@ -60,6 +60,7 @@ interface ArchitectureCheckDependencies {
 }
 
 const GROUPS = ["apps", "modules", "platform", "shared"] as const;
+
 const PERMITTED_TOP_LEVEL_SOURCE_FILES = new Set(["global.d.ts"]);
 
 async function isDirectory(directory: string): Promise<boolean> {

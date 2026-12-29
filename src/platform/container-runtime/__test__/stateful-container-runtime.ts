@@ -13,7 +13,12 @@ import type {
   ImageOperations,
 } from "../image-contract.js";
 import type { SandboxRuntimeProvider } from "../index.js";
-import type { Runtime } from "../runtime-types.js";
+import {
+  AUTOMATIC_RUNTIMES,
+  type RuntimeId,
+  type RuntimeProbe,
+  runtimeCapabilities,
+} from "../runtime-types.js";
 import {
   createSandboxImageBuilder,
   createSandboxInstanceOperations,
@@ -52,6 +57,7 @@ interface ContainerExecOptions {
 
 import {
   createManagedContainer,
+  isReadinessCommand,
   type ManagedContainer,
   type ManagedContainerSnapshot,
   type ManagedContainerState,
@@ -115,6 +121,10 @@ export type ContainerRuntimeEvent =
       readonly type: "container.logs";
       readonly containerId: string;
       readonly tail: number;
+    }
+  | {
+      readonly type: "container.inspect";
+      readonly containerId: string;
     }
   | {
       readonly type: "container.uptime";
@@ -187,6 +197,8 @@ export interface StatefulContainerRuntimeHarness {
   };
   readonly system: {
     givenVersion(version: string): void;
+    /** Replaces the default probe: this runtime running, others not installed. */
+    givenProbes(probes: readonly RuntimeProbe[]): void;
     givenMemoryBytes(memory: number | null): void;
     givenCompatibilityIdentity(identity: string): void;
     fail(point: RuntimeFailurePoint, error: Error): void;
@@ -196,7 +208,7 @@ export interface StatefulContainerRuntimeHarness {
 }
 
 interface StatefulContainerRuntimeOptions {
-  readonly runtime?: Runtime;
+  readonly runtime?: RuntimeId;
 }
 
 interface LegacyContainerOperations {
@@ -299,7 +311,7 @@ function cloneRuntimeEvent(
 }
 
 class StatefulRuntimeWorld {
-  private readonly runtimeName: Runtime;
+  private readonly runtimeName: RuntimeId;
   private readonly recordedEvents: ContainerRuntimeEvent[] = [];
   private readonly configurations: Array<string | undefined> = [];
   private readonly containers = new Map<string, ManagedContainerState>();
@@ -309,6 +321,7 @@ class StatefulRuntimeWorld {
   private readonly buildResults: ManagedBuildResult[] = [];
   private readonly buildRecords: ManagedBuildRecord[] = [];
   private version: string;
+  private probes: readonly RuntimeProbe[] | undefined;
   private compatibilityIdentity: string;
   private memoryBytes: number | null = 8 * 1024 * 1024 * 1024;
   private nextContainerId = 1;
@@ -322,6 +335,7 @@ class StatefulRuntimeWorld {
         docker: "Docker",
         podman: "Podman",
         "apple-container": "Apple container",
+        microsandbox: "Microsandbox",
       }[this.runtimeName]
     } version 24.0.0, build fixture`;
   }
@@ -621,7 +635,13 @@ class StatefulRuntimeWorld {
             ),
           );
       },
-      inspect,
+      inspect: async (identifier) => {
+        this.recordedEvents.push({
+          type: "container.inspect",
+          containerId: identifier,
+        });
+        return inspect(identifier);
+      },
       startDetached: create,
       async runAttached(spec) {
         await create(spec);
@@ -655,9 +675,9 @@ class StatefulRuntimeWorld {
           throw error;
         }
       },
-      openExec: async (id, spec) => {
+      openExec: async (id, spec, options) => {
         const container = this.findContainer(id);
-        if (spec.command.some((part) => part.includes("/tmp/.sandbox-ready"))) {
+        if (isReadinessCommand(spec.command)) {
           const stdout = await legacy.execInContainer(id, [...spec.command], {
             user: spec.user,
           });
@@ -683,12 +703,11 @@ class StatefulRuntimeWorld {
           containerId: container.id,
           spec,
         });
-        return openContainerExec("stateful-container-runtime", [
-          "exec",
-          "-i",
-          id,
-          ...spec.command,
-        ]);
+        return openContainerExec(
+          "stateful-container-runtime",
+          ["exec", "-i", id, ...spec.command],
+          options,
+        );
       },
       execAttached: async (id, spec, session) => {
         const container = this.findContainer(id);
@@ -838,11 +857,15 @@ class StatefulRuntimeWorld {
         this.recordedEvents.push({ type: "volume.exists", name });
         return this.volumes.has(name);
       },
-      create: async (name) => {
+      create: async (name, disk) => {
         this.takeFailure("volume.create");
         this.recordedEvents.push({ type: "volume.create", name });
-        this.addVolume({ name });
+        this.addVolume({ name, project: disk?.project });
       },
+      listProjectDisks: async (project) =>
+        [...this.volumes.values()]
+          .filter((volume) => volume.project === project)
+          .map((volume) => volume.name),
       remove: async (request) => {
         this.takeFailure("volume.remove");
         const volume = this.volumes.get(request.name);
@@ -868,6 +891,18 @@ class StatefulRuntimeWorld {
     };
   }
 
+  private hostMemory() {
+    if (this.memoryBytes === null)
+      return { bytes: null, scope: "unknown" } as const;
+    return {
+      bytes: this.memoryBytes,
+      scope:
+        this.runtimeName === "apple-container"
+          ? "per-instance-default"
+          : "shared-runtime-vm",
+    } as const;
+  }
+
   private createRuntime(): SandboxRuntimeSelection {
     const legacyContainers = this.containerOperations();
     const containers = this.groupedContainerOperations(legacyContainers);
@@ -875,6 +910,7 @@ class StatefulRuntimeWorld {
     const volumes = this.volumeOperations();
     const runtime: SandboxRuntime = {
       runtime: this.runtimeName,
+      capabilities: runtimeCapabilities(this.runtimeName),
       instances: createSandboxInstanceOperations(
         containers,
         resolveContentAddressedImage,
@@ -891,17 +927,9 @@ class StatefulRuntimeWorld {
             docker: "host.docker.internal",
             podman: "host.containers.internal",
             "apple-container": "host.container.internal",
+            microsandbox: "host.internal",
           }[this.runtimeName],
-          memory:
-            this.memoryBytes === null
-              ? { bytes: null, scope: "unknown" }
-              : {
-                  bytes: this.memoryBytes,
-                  scope:
-                    this.runtimeName === "apple-container"
-                      ? "per-instance-default"
-                      : "shared-runtime-vm",
-                },
+          memory: this.hostMemory(),
         } as const;
       },
       withInstanceStartup: (operation) => operation(),
@@ -940,6 +968,17 @@ class StatefulRuntimeWorld {
           }
           return runtime;
         },
+        probe: async () =>
+          this.probes ??
+          AUTOMATIC_RUNTIMES.map((candidate) =>
+            candidate === this.runtimeName
+              ? {
+                  runtime: candidate,
+                  status: "running" as const,
+                  version: this.version,
+                }
+              : { runtime: candidate, status: "not-installed" as const },
+          ),
       },
       instances: {
         create: (values) => this.addContainer(values),
@@ -977,6 +1016,9 @@ class StatefulRuntimeWorld {
       system: {
         givenVersion: (value) => {
           this.version = value;
+        },
+        givenProbes: (probes) => {
+          this.probes = probes;
         },
         givenMemoryBytes: (value) => {
           this.memoryBytes = value;

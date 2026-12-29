@@ -26,14 +26,24 @@ Project configuration can expose host files, allow network access, permit host c
 Read the complete `.sandbox/` directory before trusting an unfamiliar repository.
 
 Sandbox asks you to trust the directory before using it.
-It asks again when a file changes.
-An agent can edit these files because the project is writable.
+It asks again when the configuration or the resolved access requested by project mounts changes.
+New project configurations include `"./.sandbox:ro"` in `mounts` so agents can read the configuration while editing the rest of the project.
+Remove this entry if you want agents to edit `.sandbox/` too.
+For existing projects, add the entry to opt in.
+See [file mounts](MOUNTS.md#expose-another-host-path) for what Sandbox shows at approval.
+
+For a native approval dialog, [inspect and approve a specific project hash](JSON.md#review-a-project-before-starting-a-guest).
+Use a regular `.sandbox/config.toml` file so the reviewed settings are part of the directory snapshot.
+If you used a symbolic link for that file, replace it with a reviewed local copy.
 
 For trusted automation, pass `--trust` or set `SANDBOX_TRUST_ALL=1`.
 Both bypass the interactive trust check.
+In JSON mode, only an explicit `--trust` bypasses review for project operations.
+`sandbox trust --json` always inspects without approving.
 Do not use them for unreviewed repositories.
 
-Trust records are stored in `{config}/trusted-projects.json`.
+Trust records include the approval hash, timestamp, a permission summary and file fingerprints.
+They are stored in `{config}/trusted-projects.json`.
 See [configuration paths](CONFIGURATION.md#paths) for `{config}`.
 
 Run `sandbox config` to verify the merged result before starting the agent.

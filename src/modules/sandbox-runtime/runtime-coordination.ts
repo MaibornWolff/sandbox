@@ -17,7 +17,9 @@ import {
 } from "./runtime-paths.js";
 
 const STALE_COORDINATION_MILLISECONDS = 24 * 60 * 60 * 1_000;
+
 const LEASE_REFRESH_MILLISECONDS = 60 * 60 * 1_000;
+
 const COORDINATION_RETRY_MILLISECONDS = 10;
 
 function removeStalePath(candidate: string, now: number): boolean {

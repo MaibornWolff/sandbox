@@ -7,6 +7,7 @@ import {
 import type { ReleasePlan } from "./release-plan.js";
 
 const REGISTRY_OPTION = "--registry=https://registry.npmjs.org/";
+
 const npmErrorSchema = z.object({ error: z.object({ code: z.string() }) });
 
 function npmErrorCode(output: string): string | undefined {

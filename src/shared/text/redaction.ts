@@ -6,6 +6,7 @@
 import { shellQuote } from "./shell-quote.js";
 
 const REDACTED = "<redacted>";
+
 const MIN_KNOWN_SECRET_LENGTH = 3;
 
 /**
@@ -23,10 +24,13 @@ const SECRET_PATTERNS = [
   /credential/i,
   /session/i,
   /cookie/i,
+  /^SANDBOX_HOOK_BOOT$/u,
 ];
 
 const SENSITIVE_ASSIGNMENT_OPTIONS = ["-e", "--env", "--build-arg"];
+
 const SENSITIVE_VALUE_OPTIONS = ["--dns"];
+
 const SENSITIVE_INLINE_PREFIXES = ["--env=", "--build-arg="];
 
 interface RedactionContextOptions {

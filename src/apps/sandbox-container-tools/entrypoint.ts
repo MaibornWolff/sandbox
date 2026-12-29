@@ -205,8 +205,8 @@ async function finishContainer({
   signal: NodeJS.Signals | undefined;
 }) {
   await using shutdown = new AsyncDisposableStack();
-  if (guest && guest.variant !== "none") {
-    shutdown.defer(syncGuestStorage);
+  if (guest) {
+    shutdown.defer(() => syncGuestStorage(guest.variant !== "none"));
   }
 
   const services = new AsyncDisposableStack();

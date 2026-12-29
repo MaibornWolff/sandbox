@@ -13,6 +13,7 @@ import {
 } from "./container-paths.js";
 
 const CONTAINER_MOUNTS_FILE = "/proc/mounts";
+
 const SESSION_CONTROL_DIRECTORY_NAME = ".controls";
 
 export function getSessionControlMarkerDirectory(): string {
@@ -26,11 +27,19 @@ function containerPath(absolutePath: string): string {
   );
 }
 
-export async function syncGuestStorage(): Promise<void> {
-  await executeContainerCommand("/usr/bin/sync", [
-    "-f",
-    "/var/lib/sandbox-engine",
-  ]);
+function persistentDiskMounts(): string[] {
+  return JSON.parse(
+    getSandboxEnvironment().variables.SANDBOX_DISK_MOUNTS ?? "[]",
+  );
+}
+
+export async function syncGuestStorage(
+  includeEngineDisk: boolean,
+): Promise<void> {
+  const disks = persistentDiskMounts();
+  if (includeEngineDisk) disks.push("/var/lib/sandbox-engine");
+  if (disks.length)
+    await executeContainerCommand("/usr/bin/sync", ["-f", ...disks]);
 }
 
 export function reportSupervisorStatus(code: number): void {
@@ -114,13 +123,10 @@ export function getMountOwnershipTargets(
 export function repairMountOwnership(): readonly string[] {
   const environment = getSandboxEnvironment();
   const owner = fs.statSync(environment.homeDirectory);
-  const disks: string[] = JSON.parse(
-    environment.variables.SANDBOX_DISK_MOUNTS ?? "[]",
-  );
   const targets = getMountOwnershipTargets(
     fs.readFileSync(containerPath(CONTAINER_MOUNTS_FILE), "utf8"),
     [environment.homeDirectory],
-    disks,
+    persistentDiskMounts(),
   );
   for (const target of targets) {
     try {

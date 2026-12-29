@@ -8,19 +8,23 @@ import {
 } from "./__test__/index.js";
 
 const DNS_ENDPOINT = { host: "127.0.0.1", port: 53 } as const;
+
 const PROXY_ENDPOINT = { host: "127.0.0.1", port: 8888 } as const;
+
 const DISABLED_NETWORK = JSON.stringify({
   enabled: false,
   allowNetwork: [],
   fullNetwork: false,
   noProxy: false,
 });
+
 const MANAGED_NETWORK = JSON.stringify({
   enabled: true,
   allowNetwork: [{ host: "example.com", ports: [443], wildcard: false }],
   fullNetwork: false,
   noProxy: false,
 });
+
 const NO_PROXY_NETWORK = JSON.stringify({
   enabled: true,
   allowNetwork: [],
@@ -195,6 +199,25 @@ describe("container lifecycle hooks", () => {
     expect(app.files.exists("/etc/squid/squid.conf")).toBe(false);
     expect(app.files.exists("/etc/dnsmasq.d/sandbox.conf")).toBe(false);
     expect((await stopReadyEntrypoint(app, execution)).exitCode).toBe(143);
+  });
+
+  test("flushes persistent disks on VM shutdown without guest engines", async () => {
+    const disks = ["/workspace/.cache", "/home/sandbox/my data"];
+    await using app = await setupContainerToolsAppTest({
+      variables: { SANDBOX_DISK_MOUNTS: JSON.stringify(disks) },
+    });
+    app.processes
+      .expectStart({ match: { name: "guest-engine-prepare" } })
+      .exit();
+    const sync = app.processes.expectStart({
+      match: { command: "/usr/bin/sync" },
+    });
+    sync.exit();
+    const execution = app.cli.run("microsandbox-entrypoint", "none");
+    await app.entrypoint.waitForReady();
+    expect((await stopReadyEntrypoint(app, execution)).exitCode).toBe(143);
+    expect(sync.pid).toBeDefined();
+    expect((await sync.waitForStart()).args).toEqual(["-f", ...disks]);
   });
 
   test("keeps both guest engines ready throughout the hook lifecycle", async () => {

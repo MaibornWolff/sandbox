@@ -117,8 +117,13 @@ export async function processFileUpdate(
   choices: TemplateChoices,
   requestedAction?: UpdateAction,
 ): Promise<FileUpdateResult> {
-  const existingPath = def.getPath();
-  const newContent = def.getTemplate(choices);
+  const {
+    path: existingPath,
+    current: existingContent,
+    replacement: newContent,
+  } = planFile(def, choices, (file) =>
+    pathExists(file) ? readTextFile(file) : null,
+  );
   const result: FileUpdateResult = {
     name: def.name,
     path: existingPath,
@@ -126,7 +131,7 @@ export async function processFileUpdate(
   };
 
   // Case 1: File doesn't exist — create silently
-  if (!pathExists(existingPath)) {
+  if (existingContent === null) {
     assertFileWritten(
       createFileUtil(existingPath, newContent, { force: true }),
     );
@@ -135,7 +140,7 @@ export async function processFileUpdate(
   }
 
   // Case 2: File identical
-  const existingContent = readTextFile(existingPath);
+
   if (existingContent === newContent) {
     writeStandardOutput(`  ${chalk.green("✓")} Already up to date.`);
     writeStandardOutput();
@@ -220,11 +225,39 @@ export function createFilesSilently(
 ): FileUpdateResult[] {
   const results: FileUpdateResult[] = [];
   for (const def of definitions) {
-    const filePath = def.getPath();
-    const content = def.getTemplate(choices);
-    assertFileWritten(createFileUtil(filePath, content, { force: true }));
+    const { path: filePath, apply } = planFileCreation(def, choices);
+    apply("overwrite");
     writeStandardOutput(`${chalk.green("✓")} Created ${filePath}`);
     results.push({ name: def.name, path: filePath, action: "created" });
   }
   return results;
+}
+
+export function planFileCreation(
+  def: FileDefinition,
+  choices: TemplateChoices,
+) {
+  const path = def.getPath();
+  const content = def.getTemplate(choices);
+  return {
+    path,
+    apply(mode: "overwrite" | "create-only") {
+      const force = mode === "overwrite";
+      const result = createFileUtil(path, content, { force });
+      if (force) assertFileWritten(result);
+      else if (result.error) throw new Error(result.error);
+      return !result.skipped;
+    },
+  };
+}
+
+export function planFile(
+  def: FileDefinition,
+  choices: TemplateChoices,
+  read: (file: string) => string | null,
+) {
+  const path = def.getPath();
+  const current = read(path);
+  const replacement = def.getTemplate(choices);
+  return { id: def.id, path, current, replacement };
 }

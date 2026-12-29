@@ -28,9 +28,13 @@ function defineTestTool(
 }
 
 const base = defineTestTool("base");
+
 const shared = defineTestTool("shared", [base]);
+
 const first = defineTestTool("first", [shared]);
+
 const second = defineTestTool("second", [shared]);
+
 const testRegistry = [base, shared, first, second];
 
 describe("resolveTools", () => {

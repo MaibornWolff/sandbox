@@ -4,6 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 
 export const releaseMetadataFiles = ["package.json", "CHANGELOG.md"] as const;
+
 const planSchema = z.object({
   packageName: z.literal("@maibornwolff/sandbox"),
   previousVersion: z.string().regex(/^0\.\d+\.\d+$/),
@@ -13,6 +14,7 @@ const planSchema = z.object({
   metadataDigest: z.string(),
   integrity: z.string().optional(),
 });
+
 export type ReleasePlan = z.infer<typeof planSchema>;
 
 export interface ReleaseMetadata {

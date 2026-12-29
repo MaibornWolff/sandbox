@@ -1,7 +1,10 @@
 import type { ContainerOperations } from "../container-contract.js";
 import type { RuntimeExecutor } from "../executor.js";
-import type { ImageOperations } from "../image-contract.js";
-import type { RuntimeDefinition } from "../runtime-definition.js";
+import {
+  type RuntimeDefinition,
+  selectSharedImageStore,
+} from "../runtime-definition.js";
+import { runtimeCapabilities } from "../runtime-types.js";
 import {
   createSandboxImageBuilder,
   createSandboxInstanceOperations,
@@ -10,79 +13,53 @@ import {
 } from "../sandbox-adapter.js";
 import type {
   SandboxImageBuilder,
-  SandboxInstanceOperations,
   SandboxRuntime,
-  SandboxRuntimeInfo,
-  SandboxStorageOperations,
 } from "../sandbox-contract.js";
-import type { VolumeOperations } from "../volume-contract.js";
 import { createDockerContainerOperations } from "./containers.js";
 import { createDockerHostOperations } from "./host.js";
 import { createDockerImageOperations } from "./images.js";
 import { createDockerVolumeOperations } from "./volumes.js";
 
-export class DockerService implements SandboxRuntime, SandboxImageBuilder {
-  readonly runtime = "docker" as const;
-  readonly instances: SandboxInstanceOperations;
-  readonly storage: SandboxStorageOperations;
-  private readonly containers: ContainerOperations;
-  private readonly images: ImageOperations;
-  private readonly volumes: VolumeOperations;
-  private readonly imageBuilder: SandboxImageBuilder;
-  private readonly host: ReturnType<typeof createDockerHostOperations>;
-
-  constructor(exec: RuntimeExecutor) {
-    this.containers = createDockerContainerOperations({
-      binaryName: "docker",
-      runtime: "docker",
-      exec,
-    });
-    this.images = createDockerImageOperations("docker", exec, {
-      loadResult: true,
-      environment: { DOCKER_BUILDKIT: "1" },
-    });
-    this.volumes = createDockerVolumeOperations("docker", exec);
-    this.instances = createSandboxInstanceOperations(
-      this.containers,
+export function createDockerCompatibleRuntime(
+  runtime: "docker" | "podman",
+  exec: RuntimeExecutor,
+  host: ReturnType<typeof createDockerHostOperations>,
+  containers: ContainerOperations,
+): SandboxRuntime & { readonly imageBuilder: SandboxImageBuilder } {
+  const images = createDockerImageOperations(runtime, exec);
+  return {
+    runtime,
+    capabilities: runtimeCapabilities(runtime),
+    instances: createSandboxInstanceOperations(
+      containers,
       resolveContentAddressedImage,
-    );
-    this.imageBuilder = createSandboxImageBuilder(
-      this.images,
+    ),
+    imageBuilder: createSandboxImageBuilder(
+      images,
       resolveContentAddressedImage,
-    );
-    this.storage = createSandboxStorageOperations(this.volumes);
-    this.host = createDockerHostOperations(exec);
-  }
+    ),
+    storage: createSandboxStorageOperations(
+      createDockerVolumeOperations(runtime, exec),
+    ),
+    ensureHostReady: host.ensureReady,
+    getDiskSpaceAdvice: host.diskSpaceAdvice,
+    getCompatibilityIdentity: async () => runtime,
+    withInstanceStartup: (operation) => operation(),
+  };
+}
 
-  isAvailable: SandboxImageBuilder["isAvailable"] = (image) =>
-    this.imageBuilder.isAvailable(image);
-
-  build: SandboxImageBuilder["build"] = (request) =>
-    this.imageBuilder.build(request);
-
-  removeUnused: SandboxImageBuilder["removeUnused"] = (request) =>
-    this.imageBuilder.removeUnused(request);
-
-  ensureHostReady(): Promise<SandboxRuntimeInfo> {
-    return this.host.ensureReady();
-  }
-
-  withInstanceStartup<T>(operation: () => Promise<T>): Promise<T> {
-    return operation();
-  }
-
-  async getCompatibilityIdentity(): Promise<string> {
-    return "docker";
-  }
-
-  getDiskSpaceAdvice(): string {
-    return this.host.diskSpaceAdvice();
-  }
+export function createDockerService(exec: RuntimeExecutor) {
+  return createDockerCompatibleRuntime(
+    "docker",
+    exec,
+    createDockerHostOperations(exec),
+    createDockerContainerOperations({ binaryName: "docker", exec }),
+  );
 }
 
 export const DOCKER_RUNTIME_DEFINITION: RuntimeDefinition = {
   runtime: "docker",
   binaryName: "docker",
   isSupportedOnHost: () => true,
-  create: (exec) => new DockerService(exec),
+  create: (exec) => selectSharedImageStore(createDockerService(exec)),
 };

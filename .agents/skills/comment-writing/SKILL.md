@@ -9,7 +9,6 @@ Explain **why**, not **what**. If the code is clear, do not comment it.
 
 ## Guidance
 
-- Use ASD-STE100 Simplified Technical English.
 - Prefer clearer names or a small function over an explanatory comment.
 - Comment non-obvious constraints, ordering, compatibility, or failure handling.
 - Use documentation comments for contracts the signature does not show, such as side effects, exceptions, or invariants.

@@ -16,7 +16,7 @@ function createFixture(copyPaths: readonly string[]) {
     filesystemRoot: root,
     homeDirectory,
     variables: {
-      SANDBOX_SETTINGS: JSON.stringify({ mountPaths: [], copyPaths }),
+      SANDBOX_SETTINGS: JSON.stringify({ copyPaths }),
     },
     platform: "linux",
   });

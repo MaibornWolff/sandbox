@@ -12,10 +12,13 @@ interface Finding {
 
 const UNSAFE_REDACT_ARGS_JOIN_PATTERN =
   /redactCommandArgs\([^)]*\)\.join\(\s*["'] ["']\s*\)/;
+
 const UNSAFE_REDACT_DOCKER_JOIN_PATTERN =
   /redactDockerCommand\([\s\S]{0,160}\.join\(\s*["'] ["']\s*\)[\s\S]{0,160}\)/;
+
 const COMMAND_DEBUG_TERMS =
   /(Executing:|command:|build command|Foreground run|Exec command)/i;
+
 const LOGGER_DEBUG_JOIN_PATTERN =
   /logger\.debug\([\s\S]*\.join\(\s*["'] ["']\s*\)[\s\S]*\)/;
 

@@ -19,7 +19,9 @@ export interface ArchitectureDefinition {
 }
 
 type ComponentMap = Readonly<Record<string, ComponentDefinition>>;
+
 type ComponentName<T extends ComponentMap> = Extract<keyof T, string>;
+
 type Dependencies<T extends ComponentMap, Names extends string> = {
   readonly [Name in keyof T]: Omit<
     T[Name],
@@ -89,6 +91,7 @@ export function defineArchitecture<
 }
 
 type GroupName = "apps" | "modules" | "platform" | "shared";
+
 type GroupedComponent = ArchitectureComponent & { readonly group: GroupName };
 
 function collectInternalNames(

@@ -20,16 +20,21 @@ const NETWORK = JSON.stringify([
     },
   },
 ]);
+
 const IFCONFIG = `bridge100: flags=8a63<UP,RUNNING> mtu 1500
 \tinet 192.168.64.1 netmask 0xffffff00
 \tinet6 fe80::1234%bridge100 prefixlen 64
 `;
+
 const GUEST_NETWORK = `1: lo inet 127.0.0.1/8 scope host lo
 2: ens4 inet 192.168.64.8/24 scope global ens4
 192.168.64.0/24 dev ens4 scope link src 192.168.64.8
 `;
+
 const RESOLVER = "fe80::1234%ens4";
+
 const HOST_RESOLVER = "192.0.2.100";
+
 const HOST_DNS = `DNS configuration
 
 resolver #1
@@ -52,6 +57,13 @@ interface CommandEvent {
   readonly command: string;
   readonly args: readonly string[];
 }
+
+const BUILDER_RESOLVERS = {
+  host: HOST_RESOLVER,
+  mismatched: "192.0.2.53",
+  matching: RESOLVER,
+  stopped: RESOLVER,
+};
 
 function createExecutor(
   options: {
@@ -144,12 +156,7 @@ function createExecutor(
           id: "buildkit",
           configuration: {
             dns: {
-              nameservers:
-                state === "host"
-                  ? [HOST_RESOLVER]
-                  : state === "mismatched"
-                    ? ["192.0.2.53"]
-                    : [RESOLVER],
+              nameservers: [BUILDER_RESOLVERS[state]],
             },
             networks: [{ network: "default" }],
           },
@@ -278,6 +285,7 @@ describe("Apple private networking owner", () => {
     expect(count(harness.events, ["run"])).toBe(1);
     expect(count(harness.events, ["delete"])).toBe(1);
   });
+
   test("releases a helper when compatibility finds an existing instance", async () => {
     const harness = createExecutor({ networks: ["[]", "[]", NETWORK] });
     const networking = new AppleNetworking(harness.exec, { dns: "default" });

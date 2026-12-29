@@ -7,6 +7,7 @@ import type {
 } from "../../src/platform/websocket/websocket-service.js";
 
 const protocol = "sandbox-test.v1";
+
 const maxMessageBytes = 32 * 1024 * 1024;
 
 async function nextValue<T>(values: AsyncIterable<T>): Promise<T> {

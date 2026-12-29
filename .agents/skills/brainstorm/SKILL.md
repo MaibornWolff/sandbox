@@ -20,8 +20,7 @@ The goal is to reach a common understanding and alignment.
 - Give each question a number (e.g. `Question 1: <question>`)
 - List options in a bullet point list with A, B, C, etc. labels
 - Recommend one option
-- Present relevant context and the different alternatives
-- Present each question and the relevant context, in a visual and concise format for fast understanding. Use ASD-STE100 Simplified Technical English and visualizations (use the be-visual skill if available).
+- Give enough context to compare the alternatives. Use the `be-visual` skill when a visual would help.
 
 ## Q&A Behavior
 

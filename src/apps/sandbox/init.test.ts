@@ -1,52 +1,40 @@
 import { describe, expect, test } from "bun:test";
-import { setupSandboxAppTest } from "./__test__/sandbox-app-test.js";
+import {
+  type SandboxAppTest,
+  setupSandboxAppTest,
+} from "./__test__/sandbox-app-test.js";
+import {
+  confirmInitialAgents,
+  confirmNetworkPreset,
+  openDiffActions,
+  reviewCapabilities,
+} from "./__test__/setup-wizard.js";
 
-type App = Awaited<ReturnType<typeof setupSandboxAppTest>>;
-
-async function confirmRuntime(app: App): Promise<void> {
+async function confirmRuntime(app: SandboxAppTest): Promise<void> {
   await app.tui.waitForText("Select the container runtime");
   await app.tui.user.enter();
 }
 
-async function confirmInitialAgents(app: App): Promise<void> {
-  await app.tui.waitForText("Select AI agents first");
-  await app.tui.user.enter();
-}
-
-async function chooseNetwork(app: App): Promise<void> {
-  await app.tui.waitForText("Choose a network default:");
-  await app.tui.user.enter();
-}
-
-async function reviewCapabilities(app: App): Promise<void> {
-  await app.tui.waitForText("Configure capabilities");
-  await app.tui.user.type("G");
-  await app.tui.user.enter();
-  await app.tui.waitForText("Review capabilities");
-  await app.tui.user.enter();
-  await chooseNetwork(app);
-}
-
-async function openDiffActions(app: App, fileName: string): Promise<void> {
-  await app.tui.waitForText(`Do you want to update ${fileName}?`);
-}
-
-async function reviewUserCapabilities(app: App): Promise<void> {
+async function reviewUserCapabilities(app: SandboxAppTest): Promise<void> {
   await confirmInitialAgents(app);
   await reviewCapabilities(app);
+  await confirmNetworkPreset(app);
 }
 
-async function customizeProjectImage(app: App): Promise<void> {
+async function customizeProjectImage(app: SandboxAppTest): Promise<void> {
   await app.tui.waitForText("Customize the project image?");
   await app.tui.user.type("y");
 }
 
-async function reviewProjectCapabilities(app: App): Promise<void> {
+async function reviewProjectCapabilities(app: SandboxAppTest): Promise<void> {
   await customizeProjectImage(app);
   await reviewCapabilities(app);
 }
 
-async function selectCapability(app: App, query: string): Promise<void> {
+async function selectCapability(
+  app: SandboxAppTest,
+  query: string,
+): Promise<void> {
   await app.tui.waitForText("Configure capabilities");
   await app.tui.user.type(`/${query}`);
   await app.tui.waitForText(query);
@@ -57,10 +45,10 @@ async function selectCapability(app: App, query: string): Promise<void> {
   await app.tui.user.enter();
   await app.tui.waitForText("Review capabilities");
   await app.tui.user.enter();
-  await chooseNetwork(app);
+  await confirmNetworkPreset(app);
 }
 
-function resetNonGitProject(app: App): void {
+function resetNonGitProject(app: SandboxAppTest): void {
   app.workspace.git.givenNoRepository(app.project.root);
 }
 
@@ -74,6 +62,7 @@ describe("sandbox init", () => {
     expect(app.tui.screen()).not.toContain("Configure capabilities");
     await app.tui.user.enter();
     await reviewCapabilities(app);
+    await confirmNetworkPreset(app);
     const result = await execution;
 
     expect(result).toMatchObject({ exitCode: 0, stderr: "" });
@@ -87,6 +76,7 @@ describe("sandbox init", () => {
     expect(dockerfile).toContain("FROM sandbox-base:latest");
     expect(dockerfile).toContain("# Tools: node,bun,pnpm,python,uv");
     expect(dockerfile).toContain("python@3.13");
+    expect(dockerfile).not.toContain("sandbox-install-engines");
   });
 
   test("copies detected agent settings and enables the selected bypass", async () => {
@@ -102,6 +92,7 @@ describe("sandbox init", () => {
     await app.tui.user.space();
     await app.tui.user.enter();
     await reviewCapabilities(app);
+    await confirmNetworkPreset(app);
     await app.tui.waitForText("Select configurations to copy or create");
     await app.tui.user.enter();
     await app.tui.waitForText("Skip agent permission prompts");
@@ -143,8 +134,7 @@ describe("sandbox init", () => {
 
     const execution = app.cli.run("init");
     await confirmRuntime(app);
-    await confirmInitialAgents(app);
-    await reviewCapabilities(app);
+    await reviewUserCapabilities(app);
     await openDiffActions(app, "docker/Dockerfile");
     await app.tui.user.enter();
     expect(await execution).toMatchObject({ exitCode: 0, stderr: "" });
@@ -290,6 +280,110 @@ describe("sandbox init", () => {
     expect(config).not.toMatch(/^runtime =/m);
   });
 
+  test("offers Microsandbox without automatically selecting it", async () => {
+    await using app = await setupSandboxAppTest();
+    app.runtime.system.givenProbes([]);
+    const execution = app.cli.run("init");
+    await app.tui.waitForText("Select the container runtime");
+    expect(app.tui.screen()).toMatch(/┃ Auto-detect/);
+    await app.tui.user.down();
+    await app.tui.user.enter();
+    await reviewUserCapabilities(app);
+    expect((await execution).exitCode).toBe(0);
+    expect(app.workspace.readConfigFile("config.toml")).toMatch(
+      /^runtime = "microsandbox"$/m,
+    );
+    expect(app.workspace.readConfigFile("docker/Dockerfile")).toEndWith(
+      "RUN sandbox-install-engines docker\n",
+    );
+    expect(app.runtime.resolvedConfigurations()).toEqual(["microsandbox"]);
+    expect(app.runtime.images.builds()).toHaveLength(0);
+  });
+
+  test.each(["docker", "podman", "microsandbox"])(
+    "installs only the chosen %s tool independently of the runtime",
+    async (tool) => {
+      await using app = await setupSandboxAppTest();
+      const execution = app.cli.run("init", "--runtime", "podman");
+      await confirmInitialAgents(app);
+      await selectCapability(app, tool);
+      expect((await execution).exitCode).toBe(0);
+      expect(app.workspace.readConfigFile("docker/Dockerfile")).toEndWith(
+        `RUN sandbox-install-engines ${tool}\n`,
+      );
+      expect(app.workspace.readConfigFile("config.toml")).toMatch(
+        /^runtime = "podman"$/m,
+      );
+    },
+  );
+
+  test("configures both selected engines as rootless without a second selection", async () => {
+    await using app = await setupSandboxAppTest();
+    const execution = app.cli.run("init", "--runtime", "microsandbox");
+    await confirmInitialAgents(app);
+    await selectCapability(app, "podman");
+    expect((await execution).exitCode).toBe(0);
+    expect(app.workspace.readConfigFile("config.toml")).not.toContain(
+      "container_engines =",
+    );
+    const result = await app.cli.run("config");
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stdout).toContain(
+      "Container engines: rootless docker, rootless podman",
+    );
+  });
+
+  test("deselecting Docker leaves no guest engine or engine disk", async () => {
+    await using app = await setupSandboxAppTest();
+    const execution = app.cli.run("init", "--runtime", "microsandbox");
+    await confirmInitialAgents(app);
+    await selectCapability(app, "docker");
+    const result = await execution;
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).not.toContain("container_engines = []");
+    const config = await app.cli.run("config");
+    expect(config.exitCode, config.stderr).toBe(0);
+    expect(config.stdout).toContain("Container engines: none");
+    expect(config.stdout).not.toContain("Engine disk:");
+    expect(app.workspace.readConfigFile("docker/Dockerfile")).not.toContain(
+      "sandbox-install-engines",
+    );
+    expect(app.workspace.readConfigFile("config.toml")).not.toMatch(
+      /^(container_engines|guest_root|nested_virtualization)\s*=/m,
+    );
+  });
+
+  test("restores selected tools without overwriting manual pins or adding Docker", async () => {
+    await using app = await setupSandboxAppTest();
+    const existing =
+      "# Tools: podman,microsandbox\nFROM sandbox-base:latest\nUSER root\nRUN sandbox-install-engines podman@5.4.2 microsandbox\n";
+    app.global.writeDockerfile(existing);
+    const execution = app.cli.run("init", "--runtime", "microsandbox");
+    await reviewUserCapabilities(app);
+    await openDiffActions(app, "docker/Dockerfile");
+    expect(app.tui.screen()).toContain(
+      "+RUN sandbox-install-engines podman microsandbox",
+    );
+    await app.tui.user.down();
+    await app.tui.user.enter();
+    expect((await execution).exitCode).toBe(0);
+    expect(app.workspace.readConfigFile("docker/Dockerfile")).toBe(existing);
+  });
+
+  test.each(["docker", "podman", "microsandbox"])(
+    "rejects user tool %s in project init",
+    async (tool) => {
+      await using app = await setupSandboxAppTest();
+      resetNonGitProject(app);
+      const result = await app.cli.run("init", "--project", "--tools", tool);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain(`Install ${tool} in the user image`);
+      expect(
+        app.workspace.projectFileExists(".sandbox/docker/Dockerfile"),
+      ).toBe(false);
+    },
+  );
+
   test("writes the runtime from --runtime to the user config", async () => {
     await using app = await setupSandboxAppTest();
 
@@ -367,7 +461,9 @@ describe("sandbox init", () => {
 
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain("Unknown runtime: foo");
-    expect(result.stdout).toContain("docker, podman, apple-container, auto");
+    expect(result.stdout).toContain(
+      "docker, podman, apple-container, microsandbox, auto",
+    );
     expect(app.workspace.configFileExists("config.toml")).toBe(false);
   });
 
@@ -444,42 +540,68 @@ describe("sandbox init", () => {
     expect(app.workspace.configFileExists("docker/Dockerfile")).toBe(false);
   });
 
-  test("preselects the stored user network policy", async () => {
+  test("defaults to Balanced and offers Restricted", async () => {
     await using app = await setupSandboxAppTest();
-    app.global.writeConfig(
-      '# Base network policy: restricted\nallow_network = ["private.example"]\n',
-    );
-    app.global.writeDockerfile("# Tools: node\nFROM old\n");
-    const execution = app.cli.run("init");
-    await confirmRuntime(app);
+    const execution = app.cli.run("init", "--runtime", "auto");
     await confirmInitialAgents(app);
-    await app.tui.waitForText("Configure capabilities");
-    await app.tui.user.type("G");
-    await app.tui.user.enter();
-    await app.tui.waitForText("Review capabilities");
-    await app.tui.user.enter();
-    await app.tui.waitForText("┃ Restricted:");
-    await app.tui.user.chord("c", { ctrl: true });
-    expect((await execution).stdout).toContain("Cancelled.");
-  });
-
-  test("offers Restricted and defaults to Balanced", async () => {
-    await using app = await setupSandboxAppTest();
-    const execution = app.cli.run("init");
-    await confirmRuntime(app);
-    await confirmInitialAgents(app);
-    await app.tui.waitForText("Configure capabilities");
-    await app.tui.user.type("G");
-    await app.tui.user.enter();
-    await app.tui.waitForText("Review capabilities");
-    await app.tui.user.enter();
-    await app.tui.waitForText("┃ Balanced:");
-    expect(app.tui.screen()).toContain("Restricted:");
+    await reviewCapabilities(app);
+    await app.tui.waitForText("┃ Balanced");
+    expect(app.tui.screen()).toContain("Restricted");
     await app.tui.user.enter();
     expect((await execution).exitCode).toBe(0);
     expect(app.workspace.readConfigFile("config.toml")).toContain(
-      "# Base network policy: balanced\nallow_network = [",
+      "# Base network policy: balanced",
     );
+    expect((await app.global.readConfig()).allowNetwork).toContainEqual(
+      expect.objectContaining({ host: "github.com" }),
+    );
+  });
+
+  test("applies --network-preset without prompting and restores it on rerun", async () => {
+    await using app = await setupSandboxAppTest();
+    const first = app.cli.run(
+      "init",
+      "--runtime",
+      "auto",
+      "--network-preset",
+      "restricted",
+    );
+    await confirmInitialAgents(app);
+    await reviewCapabilities(app);
+    expect((await first).exitCode).toBe(0);
+    expect((await app.global.readConfig()).allowNetwork).not.toContainEqual(
+      expect.objectContaining({ host: "github.com" }),
+    );
+
+    const second = app.cli.run("init", "--runtime", "auto");
+    await confirmInitialAgents(app);
+    await reviewCapabilities(app);
+    await app.tui.waitForText("┃ Restricted");
+    await app.tui.user.enter();
+    expect((await second).exitCode).toBe(0);
+  });
+
+  test("rejects unknown network presets before setup", async () => {
+    await using app = await setupSandboxAppTest();
+    const result = await app.cli.run("init", "--network-preset", "unknown");
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("Unknown network preset: unknown");
+    expect(app.workspace.configFileExists("config.toml")).toBe(false);
+  });
+
+  test("rejects --network-preset with --project", async () => {
+    await using app = await setupSandboxAppTest();
+    const result = await app.cli.run(
+      "init",
+      "--project",
+      "--network-preset",
+      "restricted",
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain(
+      "--network-preset cannot be used with --project",
+    );
+    expect(app.project.configExists()).toBe(false);
   });
 
   test("creates project files with explicit tools in a non-Git workspace", async () => {
@@ -509,9 +631,10 @@ describe("sandbox init", () => {
     );
     const config = app.workspace.readProjectFile(".sandbox/config.toml");
     expect(config).toContain("Project-specific sandbox config");
-    expect(config).toContain(
-      "# Base network policy: restricted\nallow_network = [",
-    );
+    expect(config).not.toContain("# Base network policy:");
+    expect(
+      (await app.project.readConfig()).allowNetwork.map((rule) => rule.host),
+    ).toEqual(["registry.npmjs.org"]);
     expect(app.workspace.git.operations()).not.toHaveLength(0);
   });
 
@@ -521,37 +644,11 @@ describe("sandbox init", () => {
     const execution = app.cli.run("init", "--project");
     await app.tui.waitForText("Customize the project image?");
     await app.tui.user.enter();
-    await chooseNetwork(app);
 
     const result = await execution;
     expect(result).toMatchObject({ exitCode: 0, stderr: "" });
     expect(result.stdout).not.toContain("Select the container runtime");
     expect(app.workspace.projectFileExists(".sandbox/config.toml")).toBe(true);
-    expect(app.workspace.projectFileExists(".sandbox/docker/Dockerfile")).toBe(
-      false,
-    );
-  });
-
-  test("preselects the stored project policy without a Dockerfile", async () => {
-    await using app = await setupSandboxAppTest();
-    app.project.writeConfig(
-      '# Base network policy: restricted\nallow_network = ["private.example"]\n',
-    );
-
-    const execution = app.cli.run("init", "--project");
-    await app.tui.waitForText("Customize the project image?");
-    await app.tui.user.enter();
-    await app.tui.waitForText("┃ Restricted:");
-    await app.tui.user.enter();
-    await openDiffActions(app, "config.toml");
-    await app.tui.user.enter();
-
-    expect(await execution).toMatchObject({ exitCode: 0, stderr: "" });
-    const config = app.workspace.readProjectFile(".sandbox/config.toml");
-    expect(config).toContain(
-      "# Base network policy: restricted\nallow_network = [",
-    );
-    expect(config).not.toContain('"*.amazonaws.com"');
     expect(app.workspace.projectFileExists(".sandbox/docker/Dockerfile")).toBe(
       false,
     );
@@ -564,7 +661,6 @@ describe("sandbox init", () => {
     const execution = app.cli.run("init", "--project");
     await app.tui.waitForText("Customize the project image?");
     await app.tui.user.enter();
-    await chooseNetwork(app);
 
     expect(await execution).toMatchObject({ exitCode: 0, stderr: "" });
     expect(app.workspace.readProjectFile(".sandbox/docker/Dockerfile")).toBe(
@@ -579,11 +675,10 @@ describe("sandbox init", () => {
     const execution = app.cli.run("init", "--project");
     await app.tui.waitForText("Customize the project image?");
     await app.tui.user.enter();
-    await chooseNetwork(app);
 
     expect(await execution).toMatchObject({ exitCode: 0, stderr: "" });
-    expect(app.workspace.readProjectFile(".sandbox/config.toml")).toContain(
-      '"index.crates.io"',
+    expect((await app.project.readConfig()).allowNetwork).toContainEqual(
+      expect.objectContaining({ host: "index.crates.io" }),
     );
   });
 
@@ -618,7 +713,6 @@ describe("sandbox init", () => {
     await app.tui.user.enter();
     await app.tui.waitForText("Review capabilities");
     await app.tui.user.enter();
-    await chooseNetwork(app);
 
     expect(await execution).toMatchObject({ exitCode: 0, stderr: "" });
     expect(
@@ -694,7 +788,6 @@ describe("sandbox init", () => {
     const acceptExecution = accepted.cli.run("init", "--project");
     await accepted.tui.waitForText("Customize the project image?");
     await accepted.tui.user.enter();
-    await chooseNetwork(accepted);
     await openDiffActions(accepted, "config.toml");
     await accepted.tui.user.enter();
     expect((await acceptExecution).exitCode).toBe(0);
@@ -711,7 +804,6 @@ describe("sandbox init", () => {
     const rejectExecution = rejected.cli.run("init", "--project");
     await rejected.tui.waitForText("Customize the project image?");
     await rejected.tui.user.enter();
-    await chooseNetwork(rejected);
     await openDiffActions(rejected, "config.toml");
     await rejected.tui.user.down();
     await rejected.tui.user.enter();
@@ -732,7 +824,6 @@ describe("sandbox init", () => {
     const execution = app.cli.run("init", "--project");
     await app.tui.waitForText("Customize the project image?");
     await app.tui.user.enter();
-    await chooseNetwork(app);
     await openDiffActions(app, "config.toml");
     await app.tui.user.chord("c", { ctrl: true });
     const result = await execution;
@@ -756,7 +847,6 @@ describe("sandbox init", () => {
     const execution = app.cli.run("init", "--project");
     await app.tui.waitForText("Customize the project image?");
     await app.tui.user.enter();
-    await chooseNetwork(app);
     await openDiffActions(app, "config.toml");
     await app.tui.waitForText("Open diff in VS Code");
     app.processes.expectStart({ match: { command: "code" } }).resolveResult({
@@ -798,6 +888,31 @@ describe("sandbox init", () => {
     );
     expect(app.workspace.projectFileExists(".sandbox/docker/Dockerfile")).toBe(
       false,
+    );
+  });
+
+  test("keeps customized build inputs on non-interactive project setup", async () => {
+    await using app = await setupSandboxAppTest();
+    const existing = "[tools]\nnode = '22'\n";
+    app.workspace.writeRootFile(
+      "project/.mise.toml",
+      "[tools]\nnode = 'lts'\n",
+    );
+    app.workspace.writeRootFile("project/.sandbox/docker/.mise.toml", existing);
+
+    const result = await app.cli.run(
+      "init",
+      "--project",
+      "--tools",
+      "mise-env",
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain(
+      "Kept existing .mise.toml in build context",
+    );
+    expect(app.workspace.readProjectFile(".sandbox/docker/.mise.toml")).toBe(
+      existing,
     );
   });
 

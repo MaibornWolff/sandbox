@@ -32,6 +32,7 @@ export interface GitFixture {
 }
 
 const success = (stdout: string) => ({ exitCode: 0, stdout, stderr: "" });
+
 const failure = (exitCode = 128, stderr = "fatal: not a git repository") => ({
   exitCode,
   stdout: "",

@@ -33,6 +33,7 @@ export const aiAgentsPreset = definePreset(aiAgents, [
       "claude.ai",
       "claude.com",
       "platform.claude.com",
+      "sso.claude.com",
       "downloads.claude.ai",
     ],
     agentConfigId: "Claude Code",
@@ -54,6 +55,7 @@ export const aiAgentsPreset = definePreset(aiAgents, [
     allowNetwork: [
       "github.com",
       "api.github.com",
+      "api.githubcopilot.com",
       "api.individual.githubcopilot.com",
       "api.business.githubcopilot.com",
       "api.enterprise.githubcopilot.com",
@@ -110,6 +112,7 @@ export const aiAgentsPreset = definePreset(aiAgents, [
       ],
     },
     requires: [nodeTool],
+    allowNetwork: ["pi.dev:443"],
     agentConfigId: "Pi",
     url: "https://github.com/badlogic/pi-mono",
   },

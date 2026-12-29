@@ -55,9 +55,13 @@ export interface ContainerNetworkSystem {
 }
 
 const IPTABLES = "/usr/sbin/iptables-restore";
+
 const IP6TABLES = "/usr/sbin/ip6tables-restore";
+
 const DNSMASQ = "/usr/sbin/dnsmasq";
+
 const SQUID = "/usr/sbin/squid";
+
 const TCPDUMP = "/usr/bin/tcpdump";
 
 function containerPath(environment: SandboxEnvironment, absolutePath: string) {
@@ -110,7 +114,9 @@ function managedProcessFailure(
 }
 
 const INITIAL_PORT_POLL_INTERVAL_MILLISECONDS = 5;
+
 const MAX_PORT_POLL_INTERVAL_MILLISECONDS = 50;
+
 const PORT_CONNECTION_TIMEOUT_MILLISECONDS = 250;
 
 async function waitForPort(

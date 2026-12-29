@@ -6,6 +6,7 @@ import {
 } from "#platform/dependency-injection/index.js";
 
 export interface HostEnvironment {
+  readonly runtimeDirectory?: string;
   readonly currentWorkingDirectory: string;
   readonly executablePath?: string;
   readonly homeDirectory: string;

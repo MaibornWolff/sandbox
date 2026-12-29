@@ -55,9 +55,10 @@ async function runGroup(options: {
       options.acknowledge?.("spawn");
       resolve("spawn");
     });
-    child.once("exit", (code, signal) =>
-      resolve(signal ? `signal:${signal}` : code === 0 ? "ok" : `exit:${code}`),
-    );
+    child.once("exit", (code, signal) => {
+      if (signal) return resolve(`signal:${signal}`);
+      resolve(code === 0 ? "ok" : `exit:${code}`);
+    });
   });
   let stop: Promise<void> | undefined;
   let reason: string | undefined;

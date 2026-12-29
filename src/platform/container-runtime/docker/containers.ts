@@ -133,11 +133,10 @@ function queryArguments(query: ContainerQuery): string[] {
 
 export function createDockerContainerOperations(options: {
   readonly binaryName: "docker" | "podman";
-  readonly runtime: "docker" | "podman";
   readonly exec: RuntimeExecutor;
   readonly listIdentifiers?: (query: ContainerQuery) => Promise<string[]>;
 }): ContainerOperations {
-  const { binaryName, runtime, exec } = options;
+  const { binaryName, exec } = options;
   const listIdentifiers =
     options.listIdentifiers ??
     (async (query: ContainerQuery): Promise<string[]> => {
@@ -162,7 +161,7 @@ export function createDockerContainerOperations(options: {
     runInteractiveContainerRuntimeProcess(
       { binaryName, signalContainer: signal },
       {
-        args: buildContainerRunArgs(spec, "attached", runtime),
+        args: buildContainerRunArgs(spec, "attached", binaryName),
         signalContainer: spec.name,
         ...(session.title ? { title: session.title } : {}),
         ...(session.forwardSignal
@@ -184,7 +183,7 @@ export function createDockerContainerOperations(options: {
     async startDetached(spec) {
       const output = await exec(
         binaryName,
-        buildContainerRunArgs(spec, "detached", runtime),
+        buildContainerRunArgs(spec, "detached", binaryName),
       ).catch((error: unknown) => {
         if (
           error instanceof ExecError &&

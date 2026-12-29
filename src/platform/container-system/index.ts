@@ -10,9 +10,10 @@ export {
   parseIdeBridgePort,
   prepareContainerState,
   repairMountOwnership,
+  reportSupervisorStatus,
   runSettingsApplyAsSandbox,
-  runSettingsSyncAsSandbox,
   startIdeBridge,
+  syncGuestStorage,
   terminateContainerSessions,
   writeSshProxyConfiguration,
 } from "./container-lifecycle.js";
@@ -49,6 +50,7 @@ export {
   buildSessionLaunchCommand,
   buildSessionStatusCommand,
   buildSessionStopCommand,
+  buildVsockRelayCommand,
 } from "./session-scripts.js";
 /** @lintignore Public container-system session status contract. */
 export {

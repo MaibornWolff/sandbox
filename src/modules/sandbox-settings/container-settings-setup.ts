@@ -1,24 +1,15 @@
 import path from "node:path";
 import type { SettingsEntry } from "#modules/configuration/index.js";
 import type { Mount } from "#modules/storage/index.js";
-import {
-  exists,
-  getPathType,
-  listDirectory,
-  readSymbolicLink,
-  resolveRealPath,
-} from "#platform/filesystem/index.js";
-import { isPathInside } from "#shared/text/index.js";
-import {
-  createSettingsManifest,
-  serializeSettingsManifest,
-} from "./settings-manifest.js";
+import { exists, resolveRealPath } from "#platform/filesystem/index.js";
 import { getSettingsMounts } from "./settings-mount-resolution.js";
 import { getSettingsDir } from "./settings-paths.js";
+import { snapshotSetting } from "./settings-snapshot.js";
 import { cleanStaleSettingsSymlinks } from "./stale-settings-symlink-cleanup.js";
 
 export interface PreparedSettings {
   readonly mounts: readonly Mount[];
+  readonly snapshotSources: ReadonlyMap<string, string>;
   readonly environment: Readonly<Record<string, string>>;
 }
 
@@ -28,6 +19,7 @@ interface DirectMount {
 }
 
 export interface CreateSettingsContainerSetupOptions {
+  readonly projectRoot: string;
   readonly entries: readonly SettingsEntry[];
   readonly persistentMounts: readonly Mount[];
   readonly directMounts?: readonly DirectMount[];
@@ -49,7 +41,7 @@ function assertNoDirectMountConflicts(
     const destination = destinationPath(copyPath);
     for (const mount of mounts) {
       const mountPath = mount.containerPath.replace(/\/$/, "");
-      if (destination === mountPath) {
+      if (isPathAtOrBelow(mountPath, destination)) {
         throw new Error(
           `Cannot copy setting ~/${copyPath.replace(/\/$/, "")}: destination ${destination} is a direct mount point`,
         );
@@ -71,7 +63,7 @@ function assertNoSettingsMountConflicts(
     const destination = destinationPath(copyPath);
     const conflict = mounts.find(
       (mount) =>
-        mount.containerPath !== "/etc/sandbox/settings" &&
+        isPathAtOrBelow(mount.containerPath, destination) ||
         isPathAtOrBelow(destination, mount.containerPath.replace(/\/$/, "")),
     );
     if (conflict) {
@@ -82,81 +74,61 @@ function assertNoSettingsMountConflicts(
   }
 }
 
-async function assertSupportedLinks(
-  currentPath: string,
-  settingsDirectory: string,
-  visited: Set<string>,
-): Promise<void> {
-  const type = getPathType(currentPath);
-  if (type === "symbolic-link") {
-    const target = await readSymbolicLink(currentPath);
-    const resolvedTarget = await resolveRealPath(currentPath);
-    if (
-      path.isAbsolute(target) ||
-      !isPathInside(resolvedTarget, settingsDirectory)
-    ) {
-      throw new Error(
-        `Cannot copy setting source ${currentPath}: symbolic link target must be relative and stay inside ${settingsDirectory}`,
-      );
-    }
-    if (!visited.has(resolvedTarget)) {
-      visited.add(resolvedTarget);
-      await assertSupportedLinks(resolvedTarget, settingsDirectory, visited);
-    }
-    return;
-  }
-  if (type !== "directory") return;
-  for (const entry of listDirectory(currentPath)) {
-    await assertSupportedLinks(
-      path.join(currentPath, entry),
-      settingsDirectory,
-      visited,
-    );
-  }
-}
-
-async function validateCopySourceLinks(
-  copyPaths: readonly string[],
-): Promise<void> {
-  const settingsDirectory = getSettingsDir();
-  for (const copyPath of copyPaths) {
-    const sourcePath = path.join(
-      settingsDirectory,
-      copyPath.replace(/\/$/, ""),
-    );
-    if (await exists(sourcePath)) {
-      await assertSupportedLinks(
-        sourcePath,
-        settingsDirectory,
-        new Set([sourcePath]),
-      );
-    }
-  }
-}
-
 export async function createContainerSettingsSetup(
   options: CreateSettingsContainerSetupOptions,
 ): Promise<PreparedSettings> {
-  const mountPaths = options.entries
-    .filter((entry) => entry.mode === "mount")
-    .map((entry) => entry.path);
-  const copyPaths = options.entries
-    .filter((entry) => entry.mode === "copy")
-    .map((entry) => entry.path);
-  assertNoDirectMountConflicts(copyPaths, [
+  const entries = options.entries.filter((entry) => entry.mode === "mount");
+  const copies = options.entries.filter((entry) => entry.mode === "copy");
+  const destinations = copies.map((entry) => entry.path.replace(/\/$/, ""));
+  assertNoDirectMountConflicts(destinations, [
     ...options.persistentMounts,
     ...(options.directMounts ?? []),
   ]);
-  await validateCopySourceLinks(copyPaths);
-
-  const mounts = await getSettingsMounts(mountPaths);
-  assertNoSettingsMountConflicts(copyPaths, mounts);
-  await cleanStaleSettingsSymlinks([...options.persistentMounts], mountPaths);
-  const manifest = createSettingsManifest({ mountPaths, copyPaths });
+  const mounts = await getSettingsMounts(entries);
+  assertNoSettingsMountConflicts(destinations, mounts);
+  const copyPaths: string[] = [];
+  const snapshotSources = new Map<string, string>();
+  const directory = getSettingsDir();
+  for (const [index, entry] of copies.entries()) {
+    const relative = entry.path.replace(/\/$/, "");
+    if (
+      destinations
+        .slice(0, index)
+        .some(
+          (other) =>
+            isPathAtOrBelow(relative, other) ||
+            isPathAtOrBelow(other, relative),
+        )
+    ) {
+      throw new Error(
+        `Overlapping copy settings at ~/${relative}. Select each path once.`,
+      );
+    }
+    const source = path.join(directory, relative);
+    if (!(await exists(source))) continue;
+    const hostPath = await snapshotSetting(
+      options.projectRoot,
+      await resolveRealPath(directory),
+      source,
+    );
+    const containerPath = entry.readonly
+      ? destinationPath(relative)
+      : `/etc/sandbox/settings/${relative}`;
+    snapshotSources.set(containerPath, await resolveRealPath(source));
+    mounts.push({
+      hostPath,
+      containerPath,
+      mode: "ro",
+    });
+    if (!entry.readonly) copyPaths.push(relative);
+  }
+  await cleanStaleSettingsSymlinks(
+    [...options.persistentMounts],
+    options.entries.map((entry) => entry.path),
+  );
   return {
     mounts,
-    environment: {
-      SANDBOX_SETTINGS: serializeSettingsManifest(manifest),
-    },
+    snapshotSources,
+    environment: { SANDBOX_SETTINGS: JSON.stringify({ copyPaths }) },
   };
 }

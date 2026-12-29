@@ -41,6 +41,7 @@ function createBaseConfig(): Config {
 }
 
 const projectDir = "/test/project";
+
 const tmpDir = os.tmpdir();
 
 describe("applyTomlConfig - override strategy", () => {
@@ -187,7 +188,9 @@ describe("applyTomlConfig - accumulate strategy", () => {
   });
 
   test("settings accumulate", async () => {
-    baseConfig.settings = [{ path: ".claude/*.json", mode: "mount" }];
+    baseConfig.settings = [
+      { path: ".claude/*.json", mode: "mount", readonly: true },
+    ];
 
     const toml: TomlConfig = {
       settings: ["~/.custom/*.json", "!~/.custom/cache"],
@@ -196,14 +199,16 @@ describe("applyTomlConfig - accumulate strategy", () => {
     await applyTomlConfig(baseConfig, toml, "global", projectDir, {});
 
     expect(baseConfig.settings).toEqual([
-      { path: ".claude/*.json", mode: "mount" },
-      { path: ".custom/*.json", mode: "mount" },
-      { path: "!.custom/cache", mode: "mount" },
+      { path: ".claude/*.json", mode: "mount", readonly: true },
+      { path: ".custom/*.json", mode: "mount", readonly: true },
+      { path: "!.custom/cache", mode: "mount", readonly: true },
     ]);
   });
 
   test("settings accumulate from project config", async () => {
-    baseConfig.settings = [{ path: ".claude/*.json", mode: "mount" }];
+    baseConfig.settings = [
+      { path: ".claude/*.json", mode: "mount", readonly: true },
+    ];
 
     const toml: TomlConfig = {
       settings: [{ path: "~/.project/config.json", mode: "copy" }],
@@ -212,8 +217,8 @@ describe("applyTomlConfig - accumulate strategy", () => {
     await applyTomlConfig(baseConfig, toml, "project", projectDir, {});
 
     expect(baseConfig.settings).toEqual([
-      { path: ".claude/*.json", mode: "mount" },
-      { path: ".project/config.json", mode: "copy" },
+      { path: ".claude/*.json", mode: "mount", readonly: true },
+      { path: ".project/config.json", mode: "copy", readonly: true },
     ]);
   });
 
@@ -427,7 +432,7 @@ describe("applyTomlConfig - full merge scenarios", () => {
       createPersistPath(".local"),
     ]);
     expect(baseConfig.settings).toEqual([
-      { path: ".claude/*.json", mode: "mount" },
+      { path: ".claude/*.json", mode: "mount", readonly: true },
     ]);
     expect(baseConfig.allowHostCommands).toEqual([["open", { regex: ".+" }]]);
   });
@@ -454,7 +459,7 @@ describe("applyTomlConfig - full merge scenarios", () => {
       expect(baseConfig.readonly).toBe(false);
       expect(baseConfig.persistPaths).toEqual([createPersistPath(".gradle")]); // Added from project
       expect(baseConfig.settings).toEqual([
-        { path: ".project/*.json", mode: "mount" },
+        { path: ".project/*.json", mode: "mount", readonly: true },
       ]);
     } finally {
       cleanupTestDir(testDir);
@@ -510,8 +515,8 @@ describe("applyTomlConfig - full merge scenarios", () => {
         "PROJECT_VAR=project",
       ]);
       expect(baseConfig.settings).toEqual([
-        { path: ".claude/*.json", mode: "mount" },
-        { path: ".project/*.json", mode: "mount" },
+        { path: ".claude/*.json", mode: "mount", readonly: true },
+        { path: ".project/*.json", mode: "mount", readonly: true },
       ]);
       expect(baseConfig.persistPaths).toEqual([
         createPersistPath(".cache"),

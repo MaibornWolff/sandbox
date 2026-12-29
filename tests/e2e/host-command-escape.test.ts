@@ -9,10 +9,15 @@ import {
 import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
 
 let projectDir: string;
+
 let fixturePath: string;
+
 let effectPath: string;
+
 let cleanupPath: string;
+
 let disposalPath: string;
+
 let sb: SandboxInstance;
 
 function tomlString(value: string): string {
@@ -155,7 +160,9 @@ describe("host command escape", () => {
     expect(context.projectDir).toBe(projectDir);
     expect(context.container).toBeTruthy();
     expect(context.container).not.toBe("inherited-container");
-    expect(["docker", "podman", "apple-container"]).toContain(context.runtime);
+    expect(["docker", "podman", "apple-container", "microsandbox"]).toContain(
+      context.runtime,
+    );
     const status = await sb.exec(["status"]);
     expect(status.exitCode).toBe(0);
     const resolvedRuntime = status.stdout.match(/^\s*Runtime\s+(\S+)/m)?.[1];

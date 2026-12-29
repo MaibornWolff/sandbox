@@ -4,36 +4,51 @@ import {
   getProjectDockerfilePath,
 } from "#modules/configuration/index.js";
 import { getHostEnvironment } from "#platform/environment/index.js";
-import { pathExists, readTextFile } from "#platform/filesystem/index.js";
+import { getPathType, readTextFile } from "#platform/filesystem/index.js";
 import { getRepoRootPath } from "#platform/git/index.js";
 import {
   promptSelectionConfirmation,
   writeStandardOutput,
 } from "#platform/terminal/index.js";
 import {
-  createFilesSilently,
+  planFileCreation,
   processFileUpdates,
 } from "../files/file-updating.js";
 import {
   detectExistingTools,
-  detectNetworkPolicy,
+  type FileDefinition,
   getProjectFileDefinitions,
+  type TemplateChoices,
 } from "../files/generated-file-definition.js";
-import { selectNetworkPolicy } from "../files/network-policy.js";
 import { detectProjectCapabilities } from "../tools/detection.js";
 import type { ToolDefinition } from "../tools/tool-definition.js";
-import { TOOL_REGISTRY } from "../tools/tool-registry.js";
-import { getToolsById, selectTools } from "../tools/tool-selection.js";
+import {
+  PROJECT_TOOL_REGISTRY,
+  TOOL_REGISTRY,
+} from "../tools/tool-registry.js";
+import { selectTools } from "../tools/tool-selection.js";
 import {
   copyBuildContextFiles,
-  detectBuildContextFiles,
+  planProjectContext,
+  validateToolIds,
 } from "./build-context-detection.js";
 import { displayInitAssistHint } from "./initialization-display.js";
 
-function validateToolIds(toolIds: string[]): string[] {
-  const validIds = TOOL_REGISTRY.map((tool) => tool.id);
-  const invalidIds = toolIds.filter((id) => !validIds.includes(id));
+function validateProjectToolIds(toolIds: string[]): string[] {
+  const { unknown: invalidIds } = validateToolIds(
+    toolIds,
+    PROJECT_TOOL_REGISTRY,
+  );
+  const userOnly = invalidIds.filter((id) =>
+    TOOL_REGISTRY.some((tool) => tool.id === id),
+  );
+  if (userOnly.length > 0) {
+    throw new Error(
+      `Install ${userOnly.join(", ")} in the user image. Run sandbox init without --project.`,
+    );
+  }
   if (invalidIds.length > 0) {
+    const validIds = PROJECT_TOOL_REGISTRY.map((tool) => tool.id);
     writeStandardOutput(
       chalk.red(`Unknown tool IDs: ${invalidIds.join(", ")}`),
     );
@@ -61,19 +76,6 @@ async function selectProjectTools(
   });
 }
 
-async function copySelectedBuildContextFiles(
-  selectedToolIds: string[],
-  projectRoot: string,
-  currentDirectory: string,
-): Promise<void> {
-  const selectedTools = getToolsById(selectedToolIds);
-  const detectedFiles = await detectBuildContextFiles(
-    selectedTools,
-    projectRoot,
-  );
-  copyBuildContextFiles(detectedFiles, currentDirectory);
-}
-
 function displayProjectNextSteps(): void {
   const cwd = getHostEnvironment().currentWorkingDirectory;
   writeStandardOutput(chalk.bold("\nNext steps"));
@@ -86,6 +88,31 @@ function displayProjectNextSteps(): void {
   );
   writeStandardOutput(`     Then run: ${chalk.dim("sandbox build")}\n`);
   displayInitAssistHint();
+}
+
+function createMissingProjectFiles(
+  definitions: FileDefinition[],
+  choices: TemplateChoices,
+) {
+  const missing = definitions.filter((definition) => {
+    const path = definition.getPath();
+    const type = getPathType(path);
+    if (type === null) return true;
+    if (type !== "file")
+      throw new Error(`Failed to read ${path}: not a regular file`);
+    if (readTextFile(path) !== definition.getTemplate(choices)) {
+      throw new Error(
+        "Project configuration already exists. Run sandbox config update --project to review changes.",
+      );
+    }
+    return false;
+  });
+  for (const definition of missing) {
+    const file = planFileCreation(definition, choices);
+    if (!file.apply("create-only"))
+      throw new Error(`File appeared during setup: ${file.path}`);
+    writeStandardOutput(`${chalk.green("✓")} Created ${chalk.dim(file.path)}`);
+  }
 }
 
 export async function initializeProject(toolIds?: string[]): Promise<void> {
@@ -101,10 +128,7 @@ export async function initializeProject(toolIds?: string[]): Promise<void> {
       default: false,
     });
     if (!customizeImage) {
-      const policy = await selectNetworkPolicy(
-        detectNetworkPolicy(definitions) ?? undefined,
-      );
-      const configDefinitions = getProjectFileDefinitions(policy).filter(
+      const configDefinitions = definitions.filter(
         (definition) => definition.id === "config",
       );
       writeStandardOutput();
@@ -118,42 +142,23 @@ export async function initializeProject(toolIds?: string[]): Promise<void> {
 
   const projectRoot = await getRepoRootPath(currentDirectory);
   const selectedToolIds = nonInteractive
-    ? validateToolIds(toolIds)
-    : await selectProjectTools(projectRoot, TOOL_REGISTRY);
+    ? validateProjectToolIds(toolIds)
+    : await selectProjectTools(projectRoot, PROJECT_TOOL_REGISTRY);
 
-  const policy = nonInteractive
-    ? "restricted"
-    : await selectNetworkPolicy(detectNetworkPolicy(definitions) ?? undefined);
-  const selectedDefinitions = getProjectFileDefinitions(policy);
   const choices = { toolIds: selectedToolIds };
   writeStandardOutput();
   if (nonInteractive) {
-    const missing = selectedDefinitions.filter((definition) => {
-      const filePath = definition.getPath();
-      if (!pathExists(filePath)) return true;
-      let existing: string;
-      try {
-        existing = readTextFile(filePath);
-      } catch {
-        throw new Error(`Failed to read ${filePath}`);
-      }
-      if (existing !== definition.getTemplate(choices)) {
-        throw new Error(
-          "Project configuration already exists. Run sandbox config update --project to review changes.",
-        );
-      }
-      return false;
-    });
-    createFilesSilently(missing, choices);
+    createMissingProjectFiles(definitions, choices);
   } else {
-    await processFileUpdates(selectedDefinitions, choices);
+    await processFileUpdates(definitions, choices);
     writeStandardOutput();
   }
 
-  await copySelectedBuildContextFiles(
+  const copies = await planProjectContext(
     selectedToolIds,
     projectRoot,
     currentDirectory,
   );
+  copyBuildContextFiles(copies, nonInteractive ? "create-only" : "overwrite");
   if (!nonInteractive) displayProjectNextSteps();
 }

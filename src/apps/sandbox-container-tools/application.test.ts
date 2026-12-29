@@ -154,7 +154,7 @@ describe("container-tools network scenarios", () => {
 describe("container-tools settings scenarios", () => {
   test("accepts empty settings", async () => {
     await using app = await setupContainerToolsAppTest();
-    expect(await app.cli.run("settings", "sync")).toEqual({
+    expect(await app.cli.run("settings", "apply")).toEqual({
       exitCode: 0,
       stdout: "",
       stderr: "",
@@ -164,8 +164,7 @@ describe("container-tools settings scenarios", () => {
   test("applies a copied setting from the mounted host source", async () => {
     await using app = await setupContainerToolsAppTest({
       variables: {
-        SANDBOX_SETTINGS:
-          '{"mountPaths":[],"copyPaths":[".codex/config.toml"]}',
+        SANDBOX_SETTINGS: '{"copyPaths":[".codex/config.toml"]}',
       },
     });
     writeContainerFile(
@@ -188,76 +187,15 @@ describe("container-tools settings scenarios", () => {
     ).toBe("host");
   });
 
-  test("syncs valid JSON settings exactly", async () => {
-    await using app = await setupContainerToolsAppTest({
-      variables: {
-        SANDBOX_SETTINGS: '{"mountPaths":["config.json"],"copyPaths":[]}',
-      },
-    });
-    writeContainerFile(app.roots.home, "config.json", "source");
-    fs.mkdirSync(path.join(app.roots.container, "etc", "sandbox", "settings"), {
-      recursive: true,
-    });
-    expect(await app.cli.run("settings", "sync")).toEqual({
-      exitCode: 0,
-      stdout: "→ Synced ~/config.json to host\n",
-      stderr: "",
-    });
-    expect(
-      fs.readFileSync(
-        path.join(
-          app.roots.container,
-          "etc",
-          "sandbox",
-          "settings",
-          "config.json",
-        ),
-        "utf8",
-      ),
-    ).toBe("source");
-  });
-
   test("rejects invalid JSON settings", async () => {
     await using app = await setupContainerToolsAppTest({
       variables: { SANDBOX_SETTINGS: "{" },
     });
-    expect(await app.cli.run("settings", "sync")).toEqual({
+    expect(await app.cli.run("settings", "apply")).toEqual({
       exitCode: 1,
       stdout: "",
       stderr: "Invalid SANDBOX_SETTINGS: expected valid JSON\n",
     });
-  });
-
-  test("reports sync failures through debug and command output", async () => {
-    await using app = await setupContainerToolsAppTest({
-      variables: {
-        SANDBOX_SETTINGS: '{"mountPaths":["blocked/new.json"],"copyPaths":[]}',
-        SANDBOX_DEBUG: "1",
-      },
-    });
-    writeContainerFile(app.roots.home, "blocked/new.json", "source");
-    const settingsRoot = path.join(
-      app.roots.container,
-      "etc",
-      "sandbox",
-      "settings",
-    );
-    writeContainerFile(settingsRoot, "blocked", "not a directory");
-    const source = path.join(app.roots.home, "blocked", "new.json");
-    const destination = path.join(settingsRoot, "blocked", "new.json");
-    const detail = `ENOTDIR: not a directory, copyfile '${source}' -> '${destination}'`;
-    const result = await app.cli.run("settings", "sync");
-    expect(result.exitCode).toBe(1);
-    expect(result.stdout).toBe("");
-    expect(result.stderr).toContain(
-      `[settings] failed to sync blocked/new.json: ${detail}\n`,
-    );
-    expect(result.stderr).toContain(
-      `[container-tools] Error: Failed to sync settings:\n- blocked/new.json: ${detail}`,
-    );
-    expect(result.stderr).toEndWith(
-      `Failed to sync settings:\n- blocked/new.json: ${detail}\n`,
-    );
   });
 });
 
@@ -296,39 +234,46 @@ describe("container-tools X11 scenarios", () => {
 test("isolates complete settings workflows in parallel", async () => {
   await using first = await setupContainerToolsAppTest({
     variables: {
-      SANDBOX_SETTINGS: '{"mountPaths":["first.json"],"copyPaths":[]}',
+      SANDBOX_SETTINGS: '{"copyPaths":["first.json"]}',
     },
   });
   await using second = await setupContainerToolsAppTest({
     variables: {
-      SANDBOX_SETTINGS: '{"mountPaths":["second.json"],"copyPaths":[]}',
+      SANDBOX_SETTINGS: '{"copyPaths":["second.json"]}',
     },
   });
   for (const [app, file] of [
     [first, "first.json"],
     [second, "second.json"],
   ] as const) {
-    writeContainerFile(app.roots.home, file, file);
-    fs.mkdirSync(path.join(app.roots.container, "etc", "sandbox", "settings"), {
-      recursive: true,
-    });
+    writeContainerFile(
+      app.roots.container,
+      `etc/sandbox/settings/${file}`,
+      file,
+    );
   }
 
   const [firstResult, secondResult] = await Promise.all([
-    first.cli.run("settings", "sync"),
-    second.cli.run("settings", "sync"),
+    first.cli.run("settings", "apply"),
+    second.cli.run("settings", "apply"),
   ]);
 
   expect(firstResult).toEqual({
     exitCode: 0,
-    stdout: "→ Synced ~/first.json to host\n",
+    stdout: "",
     stderr: "",
   });
   expect(secondResult).toEqual({
     exitCode: 0,
-    stdout: "→ Synced ~/second.json to host\n",
+    stdout: "",
     stderr: "",
   });
+  expect(
+    fs.readFileSync(path.join(first.roots.home, "first.json"), "utf8"),
+  ).toBe("first.json");
+  expect(
+    fs.readFileSync(path.join(second.roots.home, "second.json"), "utf8"),
+  ).toBe("second.json");
   expect(fs.existsSync(path.join(first.roots.home, "second.json"))).toBe(false);
   expect(fs.existsSync(path.join(second.roots.home, "first.json"))).toBe(false);
 });

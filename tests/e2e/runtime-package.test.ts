@@ -11,7 +11,9 @@ import {
 import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
 
 let projectDir: string;
+
 let installation: string;
+
 let sb: SandboxInstance;
 
 beforeAll(async () => {
@@ -20,11 +22,21 @@ beforeAll(async () => {
   const repoRoot =
     process.env.SANDBOX_RUNTIME_ROOT ?? (await getRepoRootPath(process.cwd()));
   const builtPackage = path.join(repoRoot, "dist/runtime");
-  await cp(builtPackage, installation, { recursive: true });
-  await cp(builtPackage, path.join(installation, "dist/runtime"), {
+  const native = process.env.SANDBOX_TEST_NATIVE === "1";
+  const copyHost = native || process.env.SANDBOX_TEST_VM_ROOT !== undefined;
+  await cp(copyHost ? repoRoot : builtPackage, installation, {
     recursive: true,
   });
-  await chmod(path.join(installation, "dist/apps/sandbox/main.js"), 0o755);
+  if (!copyHost) {
+    await cp(builtPackage, path.join(installation, "dist/runtime"), {
+      recursive: true,
+    });
+  }
+  const binary = path.join(
+    installation,
+    native ? "bin/sandbox" : "dist/apps/sandbox/main.js",
+  );
+  await chmod(binary, 0o755);
   await writeFile(
     path.join(installation, "dist/runtime/release-marker.txt"),
     "first",
@@ -38,7 +50,7 @@ RUN /usr/local/bin/node -e "require('node:fs').writeFileSync('/opt/tool-build-id
   );
   sb = createSandbox({
     cwd: projectDir,
-    binary: path.join(installation, "dist/apps/sandbox/main.js"),
+    binary,
     timeoutSeconds: 90,
   });
 });

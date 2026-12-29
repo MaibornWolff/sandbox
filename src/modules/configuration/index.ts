@@ -4,22 +4,21 @@ export {
   readNetworkConfigFile,
   writeNetworkConfigFile,
 } from "./allowed-network-config-update.js";
+
 /** @lintignore Public configuration model contract. */
 
 export { showActiveConfig } from "./active-config-display.js";
-export {
-  type AllowedNetwork,
-  type Config,
-  type ConfigOverrides,
-  type HookConfig,
-  type HookEvent,
-  type PersistPath,
-  type PersistPathInput,
-  RUNTIME_IDS,
-  type RuntimeId,
-  type SettingsEntry,
-  type SettingsEntryInput,
-  type SettingsMode,
+export type {
+  AllowedNetwork,
+  Config,
+  ConfigOverrides,
+  HookConfig,
+  HookEvent,
+  PersistPath,
+  PersistPathInput,
+  SettingsEntry,
+  SettingsEntryInput,
+  SettingsMode,
 } from "./config.js";
 /** @lintignore Public configuration model factory. */
 export { createConfigFromDefaults } from "./config-defaults.js";
@@ -33,16 +32,18 @@ export {
   getProjectSandboxDir,
   getSandboxConfigDir,
 } from "./config-paths.js";
-export { formatConfigReference } from "./config-reference.js";
+export { formatConfigReference, getConfigFields } from "./config-reference.js";
 export {
   hasGlobChars,
   validateConfig,
+  validateDiskPath,
 } from "./config-validation.js";
 export {
   createConfigurationService,
   getConfigurationService,
   provideConfigurationService,
 } from "./configuration-service.js";
+export { formatRuntimeOptions } from "./microsandbox-options.js";
 /** @lintignore Public network port selection contract. */
 export {
   ALL_NETWORK_PORTS,
@@ -55,10 +56,14 @@ export {
   type NetworkPortSelection,
   networkPortSelectionIncludes,
 } from "./network-port-selection.js";
+export {
+  confirmationSchema,
+  type ProjectConfirmation,
+  trustSchema,
+} from "./project-review.js";
 export { loadTomlConfig } from "./toml-config-loading.js";
 /** @lintignore Public configuration model contract. */
 export {
-  normalizePersistPath,
   normalizeSettingsEntry,
   normalizeSettingsPattern,
   type TomlConfig,

@@ -1,5 +1,7 @@
 const VERSION_PATTERN = /^0\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+
 const UNRELEASED_HEADER = "## [Unreleased]";
+
 // 0.71.0 is the unpublished baseline for the public release series.
 const PUBLIC_BASELINE_MINOR = 71;
 

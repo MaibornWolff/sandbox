@@ -11,11 +11,13 @@ const HOST_VARIABLES = {
   TEST_VAR: "test_value",
   BASE_URL: "https://api.com",
 };
+
 const expandEnvValue: typeof expandEnvValueWithVariables = (
   value,
   defined,
   onUndefined,
 ) => expandEnvValueWithVariables(value, defined, onUndefined, HOST_VARIABLES);
+
 const parseEnvWithExpansion: typeof parseEnvWithVariables = (
   value,
   previous,

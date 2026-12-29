@@ -35,7 +35,7 @@ describe("sandbox stop session cancellation", () => {
       ]),
     );
 
-    expect(stopped).toBe(1);
+    expect(stopped.completed).toEqual([container.id]);
     expect(harness.events()).toEqual([
       {
         type: "container.exec",
@@ -70,7 +70,7 @@ describe("sandbox stop session cancellation", () => {
       ]),
     );
 
-    expect(stopped).toBe(1);
+    expect(stopped.completed).toEqual([container.id]);
     expect(harness.events().at(-1)).toEqual({
       type: "container.stop",
       containerId: container.id,
@@ -93,7 +93,7 @@ describe("sandbox stop session cancellation", () => {
       ]),
     );
 
-    expect(stopped).toBe(1);
+    expect(stopped.completed).toEqual([container.id]);
     expect(harness.events()).toEqual([
       { type: "container.stop", containerId: container.id },
     ]);

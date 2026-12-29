@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { RUNTIME_IDS } from "./config.js";
+import { RUNTIME_IDS } from "#platform/container-runtime/index.js";
 import {
   normalizePersistPath,
   normalizeSettingsEntry,
@@ -29,6 +29,7 @@ describe("tomlConfigSchema", () => {
   ])("validates session config: $name", ({ session, valid }) => {
     expect(tomlConfigSchema.safeParse({ session }).success).toBe(valid);
   });
+
   test("validates valid config with all fields", () => {
     const config = {
       mounts: ["/data:/data:ro"],
@@ -60,7 +61,7 @@ describe("tomlConfigSchema", () => {
         settings: [
           "~/.claude/settings.json",
           { path: "~/.codex/config.toml" },
-          { path: "~/.tool/config", mode: "copy" },
+          { path: "~/.tool/config", mode: "copy", readonly: false },
         ],
       }).success,
     ).toBe(true);
@@ -75,10 +76,14 @@ describe("tomlConfigSchema", () => {
     expect(normalizeSettingsEntry("~/.claude/settings.json")).toEqual({
       path: ".claude/settings.json",
       mode: "mount",
+      readonly: true,
     });
     expect(
       normalizeSettingsEntry({ path: "~/.codex/config.toml", mode: "copy" }),
-    ).toEqual({ path: ".codex/config.toml", mode: "copy" });
+    ).toEqual({ path: ".codex/config.toml", mode: "copy", readonly: true });
+    expect(
+      normalizeSettingsEntry({ path: "~/tool", readonly: false }).readonly,
+    ).toBe(false);
   });
 
   test("validates empty config", () => {
@@ -108,6 +113,21 @@ describe("tomlConfigSchema", () => {
 
     const result = tomlConfigSchema.safeParse(config);
     expect(result.success).toBe(true);
+  });
+
+  test.each([
+    { size: "10G" },
+    { storage: "bind", size: "10G" },
+    { use_named_volume: "old", size: "10G" },
+    ...["0G", "1.5G", "4294967296M", "10GB", 10].map((size) => ({
+      storage: "disk",
+      size,
+    })),
+  ])("rejects invalid disk sizing: %j", (options) => {
+    const result = tomlConfigSchema.safeParse({
+      persist_paths: [{ path: "~/cache", ...options }],
+    });
+    expect(result.error?.issues[0]?.path).toEqual(["persist_paths", 0, "size"]);
   });
 
   test("rejects string persist_paths (only objects allowed)", () => {

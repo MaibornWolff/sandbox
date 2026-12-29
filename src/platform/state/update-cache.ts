@@ -14,13 +14,16 @@ import {
 import { getStatePath } from "./state-path.js";
 
 const RETRY_INTERVAL = 60 * 60 * 1_000;
+
 const CACHE_INTERVAL = 24 * RETRY_INTERVAL;
+
 const cacheSchema = z.object({
   latestVersion: z.string().optional(),
   publicVersion: z.boolean().optional(),
   checkedAt: z.number().optional(),
   error: z.string().optional(),
 });
+
 type UpdateCache = z.infer<typeof cacheSchema>;
 
 function cacheDirectory(): string {

@@ -27,6 +27,7 @@ import {
 } from "./runtime-paths.js";
 
 const CLEANUP_INTERVAL_MILLISECONDS = 24 * 60 * 60 * 1_000;
+
 const MINIMUM_CACHE_AGE_MILLISECONDS = 24 * 60 * 60 * 1_000;
 
 export type RuntimeCleanupPolicy = "scheduled" | "immediate";
@@ -81,7 +82,8 @@ function removeUnassignedCandidates(
   candidates: readonly string[],
   assignedRuntimeIds: ReadonlySet<string>,
   now: number,
-): void {
+): string[] {
+  const failures: string[] = [];
   const logger = getLogger();
   for (const id of candidates) {
     if (assignedRuntimeIds.has(id)) continue;
@@ -95,9 +97,11 @@ function removeUnassignedCandidates(
       logger.debug(`Removed cached Sandbox runtime ${chalk.cyan(id)}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      failures.push(`${id}: ${message}`);
       logger.warn(`Could not remove cached Sandbox runtime ${id}: ${message}`);
     }
   }
+  return failures;
 }
 
 export async function cleanupSandboxRuntimeCache(
@@ -106,14 +110,14 @@ export async function cleanupSandboxRuntimeCache(
     readonly currentRuntimeId: string;
     readonly policy: RuntimeCleanupPolicy;
   },
-): Promise<void> {
+): Promise<string[]> {
   const now = getClock().now();
-  if (options.policy === "scheduled" && !scheduledCleanupIsDue(now)) return;
+  if (options.policy === "scheduled" && !scheduledCleanupIsDue(now)) return [];
 
   const candidates = findCleanupCandidates(options.currentRuntimeId, now);
   if (candidates.length === 0) {
     if (getPathType(getRuntimeCacheRoot()) === "directory") recordCleanup(now);
-    return;
+    return [];
   }
 
   const logger = getLogger();
@@ -123,16 +127,21 @@ export async function cleanupSandboxRuntimeCache(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     logger.warn(`Could not inspect runtime cache assignments: ${message}`);
-    return;
+    return [message];
   }
 
-  removeUnassignedCandidates(candidates, assignedRuntimeIds, now);
+  const failures = removeUnassignedCandidates(
+    candidates,
+    assignedRuntimeIds,
+    now,
+  );
   recordCleanup(now);
+  return failures;
 }
 
 export function cleanupCurrentSandboxRuntimeCache(
   runtime: SandboxRuntime,
-): Promise<void> {
+): Promise<string[]> {
   return cleanupSandboxRuntimeCache(runtime, {
     currentRuntimeId: getCurrentSandboxRuntimeId(),
     policy: "immediate",

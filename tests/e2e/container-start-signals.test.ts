@@ -7,6 +7,7 @@ import {
 import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
 
 let projectDir: string;
+
 let sb: SandboxInstance;
 
 beforeAll(async () => {
@@ -44,7 +45,7 @@ describe("foreground container start signals", () => {
           `Expected exit code ${exitCode} after ${signal}, received ${result.exitCode}.\nstdout:\n${result.rawStdout}\nstderr:\n${result.rawStderr}`,
         );
       }
-      expect(result.rawStderr).toContain("[container-tools] syncing settings");
+      expect(result.rawStderr).toContain("[container-tools] ready");
 
       const status = await sb.exec(["status"]);
       expect(status.exitCode).toBe(0);

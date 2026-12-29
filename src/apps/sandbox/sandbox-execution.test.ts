@@ -9,33 +9,28 @@ import {
   provideWebSocketService,
 } from "#platform/websocket/index.js";
 import { generateProjectSlug } from "#shared/text/index.js";
-import { setupSandboxAppTest } from "./__test__/sandbox-app-test.js";
+import {
+  type SandboxAppTest,
+  setupSandboxAppTest,
+} from "./__test__/sandbox-app-test.js";
 
-function interactiveRequest(
-  app: Awaited<ReturnType<typeof setupSandboxAppTest>>,
-) {
+function interactiveRequest(app: SandboxAppTest) {
   return app.processes.requests.find((request) => request.stdio === "inherit");
 }
 
-function attachedExecution(
-  app: Awaited<ReturnType<typeof setupSandboxAppTest>>,
-) {
+function attachedExecution(app: SandboxAppTest) {
   return app.runtime
     .events()
     .findLast((event) => event.type === "container.exec-attached");
 }
 
-function givenSuccessfulInteractiveProcess(
-  app: Awaited<ReturnType<typeof setupSandboxAppTest>>,
-): void {
+function givenSuccessfulInteractiveProcess(app: SandboxAppTest): void {
   app.processes
     .expectStart({ match: { stdio: "inherit" } })
     .resolveResult({ exitCode: 0, stdout: "", stderr: "" });
 }
 
-function expectHookLauncher(
-  app: Awaited<ReturnType<typeof setupSandboxAppTest>>,
-) {
+function expectHookLauncher(app: SandboxAppTest) {
   return app.processes.expectStart({
     match: {
       name: "container exec stream",
@@ -45,7 +40,7 @@ function expectHookLauncher(
   });
 }
 
-function expectGuestStop(app: Awaited<ReturnType<typeof setupSandboxAppTest>>) {
+function expectGuestStop(app: SandboxAppTest) {
   return app.processes.expectStart({
     match: { name: "container exec stream", argsInclude: "__stop-session" },
   });
@@ -539,6 +534,7 @@ describe("sandbox shell and run", () => {
       expect(attachedExecution(app)).toBeUndefined();
     },
   );
+
   test.each(["global", "project"] as const)(
     "disables host clipboard access from %s settings without disabling host commands",
     async (source) => {
@@ -673,6 +669,7 @@ describe("sandbox shell and run", () => {
       true,
     );
   });
+
   test("executes the root shell through Commander and managed runtime state", async () => {
     await using app = await setupSandboxAppTest({
       variables: { TERM: "xterm-256color" },
@@ -796,7 +793,9 @@ describe("sandbox shell and run", () => {
 
     await using piped = await setupSandboxAppTest({ interactive: false });
     givenSuccessfulInteractiveProcess(piped);
-    expect((await piped.cli.run("run", "node", "script.js")).exitCode).toBe(0);
+    const args = ["node", "script.js", "--json", "--json-schema"];
+    expect((await piped.cli.run("run", "--", ...args)).exitCode).toBe(0);
+    expect(attachedExecution(piped)?.spec.command.slice(6)).toEqual(args);
     expect(attachedExecution(piped)?.session).toMatchObject({
       attachStdin: true,
       allocateTerminal: false,

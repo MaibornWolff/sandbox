@@ -76,7 +76,7 @@ export const phpPreset = definePreset(php, [
     persistPaths: [
       {
         path: "/home/sandbox/.cache/composer",
-        use_named_volume: "composer-cache",
+        storage: "disk",
       },
     ],
     url: "https://getcomposer.org",

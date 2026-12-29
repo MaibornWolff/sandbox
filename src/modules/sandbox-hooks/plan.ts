@@ -2,9 +2,13 @@ import { posix } from "node:path";
 import type { HookConfig, HookEvent } from "#modules/configuration/index.js";
 
 export const HOOK_BOOT_ENV = "SANDBOX_HOOK_BOOT";
+
 export const HOOK_TOOLS_PATH = "/usr/local/bin/sandbox-container-tools";
+
 export const HOOK_COMMAND = "__run-hook";
+
 export const HOOK_SUPERVISOR = "__supervise-hook";
+
 export const HOOK_PULSE = "sandbox-hook-running";
 
 interface ContainerHookPlan {

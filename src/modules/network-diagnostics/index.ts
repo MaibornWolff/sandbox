@@ -1,4 +1,4 @@
 /** @lintignore Public network diagnostics command API. */
-export { networkAllowCommand } from "./allow-command.js";
+export { networkAllowCommand, networkAllowReport } from "./allow-command.js";
 /** @lintignore Public network diagnostics command API. */
-export { networkBlockedCommand } from "./logs-command.js";
+export { networkBlockedCommand, networkReport } from "./logs-command.js";

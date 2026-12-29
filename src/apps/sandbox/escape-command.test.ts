@@ -75,27 +75,19 @@ describe("sandbox escape", () => {
   });
 
   test("preserves each argument after the separator and returns the child exit code", async () => {
-    await using broker = await createBroker([
-      ["tool", "--flag", "two words", "NAME=value"],
-    ]);
+    const args = ["--json", "--json-schema", "two words", "NAME=value"];
+    await using broker = await createBroker([["tool", ...args]]);
     await using app = await setupSandboxAppTest({
       variables: broker.variables,
     });
     const child = broker.processes.expectStart({
       match: { command: "tool", stdio: "stream" },
     });
-    const execution = app.cli.run(
-      "escape",
-      "--",
-      "tool",
-      "--flag",
-      "two words",
-      "NAME=value",
-    );
+    const execution = app.cli.run("escape", "--", "tool", ...args);
     const request = await child.waitForStart();
     child.exit({ exitCode: 23 });
     const result = await execution;
-    expect(request.args).toEqual(["--flag", "two words", "NAME=value"]);
+    expect(request.args).toEqual(args);
     expect(request.cwd).toBe(realpathSync(app.project.root));
     expect(result.exitCode).toBe(23);
     expect(result.stderr).toBe("");

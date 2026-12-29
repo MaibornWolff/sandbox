@@ -6,4 +6,7 @@ if [ ! -f "$TOOLS_ENTRY" ]; then
   echo "The Sandbox runtime package is missing. Start this container through Sandbox on the host." >&2
   exit 1
 fi
+if [ "${1:-}" = microsandbox-entrypoint ]; then
+  exec /usr/bin/tini -s -- /usr/local/bin/node "$TOOLS_ENTRY" "$@"
+fi
 exec /usr/local/bin/node "$TOOLS_ENTRY" "$@"

@@ -1,9 +1,18 @@
 import { expect, test } from "bun:test";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { createTestClock } from "#platform/clock/__test__/index.js";
 import { provideClock } from "#platform/clock/index.js";
 import { createRuntimeExecProcess } from "#platform/container-runtime/__test__/index.js";
+import {
+  CONTAINER_STATE_DIRECTORY,
+  getSessionControlMarkerDirectory,
+} from "#platform/container-system/index.js";
 import { runWithDependencies } from "#platform/dependency-injection/index.js";
 import { runWithTestLogger } from "#test/host-test-scope.js";
+import { cleanupTestDir, createTestDir } from "#test/utils.js";
 import {
   CONTAINER_START_FAILED,
   openSessionControl,
@@ -89,6 +98,64 @@ for (const scenario of [
     }),
   );
 }
+
+test("stops the registered VM session on EOF before dropping its idle marker", () =>
+  runWithTestLogger(async () => {
+    const root = createTestDir("vm-control");
+    using cleanup = new DisposableStack();
+    cleanup.defer(() => cleanupTestDir(root));
+    writeFileSync(path.join(root, "ready"), "");
+    const controls = path.join(root, "controls");
+    mkdirSync(controls);
+    const stop = path.join(root, "stop.py");
+    writeFileSync(
+      stop,
+      `import pathlib,sys
+root=pathlib.Path(__file__).parent
+assert len(list((root/'controls').iterdir()))==1
+(root/'observed').write_text(' '.join(sys.argv[1:]))
+`,
+    );
+    const { control, result } = await openSessionControl({
+      containers: {
+        async openExec(_id, { command }) {
+          const args = command
+            .slice(1)
+            .map((arg) =>
+              arg.endsWith("session-shutdown.py")
+                ? stop
+                : arg
+                    .replaceAll(getSessionControlMarkerDirectory(), controls)
+                    .replaceAll(CONTAINER_STATE_DIRECTORY, root),
+            );
+          const child = spawn("bash", args, { stdio: "pipe" });
+          const completion = once(child, "close").then(([exitCode]) => ({
+            exitCode: Number(exitCode),
+          }));
+          return {
+            stdout: child.stdout,
+            stderr: child.stderr,
+            completion,
+            async [Symbol.asyncDispose]() {
+              child.stdin.end();
+              await completion;
+            },
+          };
+        },
+      },
+      containerId: "local:1",
+      sessionId: "session-under-test",
+      attempts: 2,
+      timeoutMs: 1000,
+      command: [],
+    });
+    await control[Symbol.asyncDispose]();
+    expect(result.exitCode).toBe(0);
+    expect(readFileSync(path.join(root, "observed"), "utf8")).toBe(
+      "__stop-session session-under-test",
+    );
+    expect(readdirSync(controls)).toEqual([]);
+  }));
 
 test("closes the control when readiness output exceeds its limit", () =>
   runWithTestLogger(async () => {

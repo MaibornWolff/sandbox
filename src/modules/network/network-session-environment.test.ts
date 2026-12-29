@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { getNetworkSessionEnvironment } from "./network-session-environment.js";
 
 const proxyUrl = "http://127.0.0.1:8888";
+
 const noProxy = "localhost,127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16";
 
 describe("getNetworkSessionEnvironment", () => {

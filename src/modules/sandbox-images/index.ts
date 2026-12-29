@@ -7,7 +7,7 @@ export {
   planLayerBuilds,
 } from "./build/image-build-planning.js";
 /** @lintignore Public sandbox image command API. */
-export { buildCommand, upgradeCommand } from "./build-command.js";
+export { buildCommand, buildReport, upgradeCommand } from "./build-command.js";
 /** @lintignore Public sandbox image models. */
 export type {
   BuildCommandOptions,

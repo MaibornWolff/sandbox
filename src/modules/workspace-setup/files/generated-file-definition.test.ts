@@ -70,23 +70,6 @@ describe("file-definitions", () => {
       },
     ];
 
-    it.each(agentSelections)("keeps markers only for $name", ({ selected }) => {
-      const configDef = getUserFileDefinitions()[0];
-      if (!configDef) throw new Error("Missing user config definition");
-      const generated = configDef.getTemplate({ toolIds: selected });
-      const agents = ["claude", "codex", "opencode", "pi", "copilot"];
-      const unselected = agents.filter((agent) => !selected.includes(agent));
-
-      for (const agent of selected) {
-        expect(generated).toContain(`# BEGIN agent:${agent}`);
-        expect(generated).toContain(`# END agent:${agent}`);
-      }
-      for (const agent of unselected) {
-        expect(generated).not.toContain(`# BEGIN agent:${agent}`);
-        expect(generated).not.toContain(`# END agent:${agent}`);
-      }
-    });
-
     it.each(agentSelections)("limits integrations to $name", ({ selected }) => {
       const configDef = getUserFileDefinitions()[0];
       if (!configDef) throw new Error("Missing user config definition");
@@ -100,9 +83,9 @@ describe("file-definitions", () => {
         pi: { path: "~/.pi", setting: "~/.pi/agent/*" },
         copilot: { path: "~/.copilot", setting: "~/.copilot/config.json" },
       };
-      const config = parseToml(
-        configDef.getTemplate({ toolIds: selected }),
-      ) as {
+      const generated = configDef.getTemplate({ toolIds: selected });
+      expect(generated).not.toMatch(/# (BEGIN|END) agent:|\{\{/);
+      const config = parseToml(generated) as {
         settings: (string | { path: string })[];
         persist_paths: { path: string }[];
       };
@@ -251,67 +234,61 @@ describe("file-definitions", () => {
       expect(selected).toHaveLength(new Set(selected).size);
     });
 
-    it.each([
-      ["user", getUserFileDefinitions],
-      ["project", getProjectFileDefinitions],
-    ] as const)(
-      "labels tool and policy rules in the %s config",
-      (_, definitions) => {
-        const [definition] = definitions("balanced");
-        if (!definition) throw new Error("Missing config definition");
-        const content = definition.getTemplate({
-          toolIds: ["claude", "node", "bun", "copilot"],
-        });
-        expect(content).toContain('  # Claude Code\n  "api.anthropic.com",');
-        expect(content).toContain(
-          '  # Node.js + npm, Bun\n  "registry.npmjs.org",',
+    it("groups shared hosts by the tools that require them", () => {
+      const [definition] = getUserFileDefinitions();
+      if (!definition) throw new Error("Missing config definition");
+      const content = definition.getTemplate({ toolIds: ["node", "bun"] });
+      expect(content).toContain(
+        '  # Node.js + npm, Bun\n  "registry.npmjs.org",',
+      );
+      const { allow_network } = parseToml(content) as {
+        allow_network: string[];
+      };
+      expect(
+        allow_network.filter((host) => host === "registry.npmjs.org"),
+      ).toHaveLength(1);
+    });
+
+    it("limits Balanced cloud access to development services", () => {
+      const hosts = domains("balanced", []);
+      expect(hosts).toHaveLength(new Set(hosts).size);
+      expect(hosts).toEqual(
+        expect.arrayContaining([
+          "*.github.com:{22,80,443}",
+          "*.jdx.dev",
+          "*.dev.azure.com:443",
+          "ssh.dev.azure.com:22",
+          "github-cloud.s3.amazonaws.com:443",
+          "dl.google.com:443",
+          "packages.microsoft.com:443",
+        ]),
+      );
+      for (const host of hosts) {
+        expect(host).not.toMatch(
+          /^\*\.(amazonaws\.com|api\.aws|googleapis\.com|google\.com|azure\.com|microsoft\.com|microsoftonline\.com|visualstudio\.com)(:|$)/,
         );
+      }
+    });
+
+    it.each(["restricted", "balanced"] as const)(
+      "keeps Pi provider access opt-in under %s",
+      (policy) => {
+        const [config] = getUserFileDefinitions(policy);
+        if (!config) throw new Error("Missing config definition");
+        const content = config.getTemplate({ toolIds: ["pi"] });
         expect(content).toContain(
-          '  # Balanced: common development services\n  "*.github.com:{22,80,443}",',
+          "Add your Pi provider's API and sign-in hosts",
         );
         const { allow_network } = parseToml(content) as {
           allow_network: string[];
         };
-        expect(
-          allow_network.filter((host) => host === "registry.npmjs.org"),
-        ).toHaveLength(1);
-        expect(
-          allow_network.filter((host) => host === "api.github.com"),
-        ).toHaveLength(1);
+        expect(allow_network.toSorted()).toEqual(
+          [...domains(policy, ["node"]), "pi.dev:443"].sort(),
+        );
+        expect(allow_network).not.toContain("api.openai.com");
+        expect(allow_network).not.toContain("api.anthropic.com");
       },
     );
-
-    it("generates the Balanced default allowlist without duplicate rules", () => {
-      expect(domains("balanced", []).toSorted()).toEqual([
-        "*.amazonaws.com",
-        "*.api.aws",
-        "*.azure.com",
-        "*.bitbucket.org",
-        "*.docker.com",
-        "*.docker.io",
-        "*.gcr.io",
-        "*.github.com:{22,80,443}",
-        "*.githubusercontent.com",
-        "*.gitlab.com",
-        "*.google.com",
-        "*.googleapis.com",
-        "*.hashicorp.com",
-        "*.jdx.dev",
-        "*.json-schema.org",
-        "*.k8s.io",
-        "*.microsoft.com",
-        "*.microsoftonline.com",
-        "*.packagecloud.io",
-        "*.playwright.dev",
-        "*.schemastore.org",
-        "*.sourceforge.net",
-        "*.visualstudio.com",
-        "bitbucket.org:{22,80,443}",
-        "ghcr.io",
-        "gitlab.com:{22,80,443}",
-        "public.ecr.aws",
-      ]);
-    });
 
     const gradleHosts = [
       "plugins.gradle.org",
@@ -327,33 +304,26 @@ describe("file-definitions", () => {
       }
     });
 
-    it.each([
-      ["user", getUserFileDefinitions],
-      ["project", getProjectFileDefinitions],
-    ] as const)(
-      "offers opt-in Gradle Wrapper hosts in the Restricted %s config",
-      (_, definitions) => {
-        const [restricted] = definitions("restricted");
-        const [balanced] = definitions("balanced");
-        if (!restricted || !balanced) {
-          throw new Error("Missing config definition");
-        }
-        const gradle = { toolIds: ["java", "gradle"] };
-        const withGradle = restricted.getTemplate(gradle);
-        const withoutGradle = restricted.getTemplate({ toolIds: ["java"] });
-        const balancedWithGradle = balanced.getTemplate(gradle);
-
-        for (const host of [
-          "github.com:443",
-          "release-assets.githubusercontent.com:443",
-        ]) {
-          const option = `  # "${host}",`;
-          expect(withGradle).toContain(option);
-          expect(withoutGradle).not.toContain(option);
-          expect(balancedWithGradle).not.toContain(option);
-        }
-      },
-    );
+    it("offers opt-in Gradle Wrapper hosts only when GitHub is not included", () => {
+      const [restricted] = getUserFileDefinitions("restricted");
+      const [balanced] = getUserFileDefinitions("balanced");
+      const [project] = getProjectFileDefinitions("/project");
+      if (!restricted || !balanced || !project)
+        throw new Error("Missing config definition");
+      const gradle = { toolIds: ["java", "gradle"] };
+      for (const host of [
+        "github.com:443",
+        "release-assets.githubusercontent.com:443",
+      ]) {
+        const option = `  # "${host}",`;
+        expect(restricted.getTemplate(gradle)).toContain(option);
+        expect(project.getTemplate(gradle)).toContain(option);
+        expect(restricted.getTemplate({ toolIds: ["java"] })).not.toContain(
+          option,
+        );
+        expect(balanced.getTemplate(gradle)).not.toContain(option);
+      }
+    });
 
     it("allows Gradle plugins only with Gradle selected in Balanced", () => {
       const selected = domains("balanced", ["java", "gradle"]);
@@ -364,21 +334,29 @@ describe("file-definitions", () => {
       }
     });
 
+    it("ignores non-file targets when detecting the network preset", () => {
+      const directory = createTestDir("network-policy-directory");
+      try {
+        const [config] = getUserFileDefinitions();
+        if (!config) throw new Error("Missing config definition");
+        expect(
+          detectNetworkPolicy([{ ...config, getPath: () => directory }]),
+        ).toBeNull();
+      } finally {
+        cleanupTestDir(directory);
+      }
+    });
+
     it("stores and detects each policy and validates generated rules", () => {
       const root = createTestDir("network-policy");
       try {
         for (const policy of ["restricted", "balanced"] as const) {
-          const [config, dockerfile] = getUserFileDefinitions(policy);
-          if (!config || !dockerfile) throw new Error("Missing definitions");
+          const [config] = getUserFileDefinitions(policy);
+          if (!config) throw new Error("Missing config definition");
           const configPath = path.join(root, "config.toml");
-          const dockerPath = path.join(root, "Dockerfile");
           fs.writeFileSync(
             configPath,
             config.getTemplate({ toolIds: ["claude", "gradle"] }),
-          );
-          fs.writeFileSync(
-            dockerPath,
-            dockerfile.getTemplate({ toolIds: ["claude", "gradle"] }),
           );
           expect(
             runWithTestLogger(() => loadTomlConfig(configPath)),
@@ -569,7 +547,7 @@ describe("file-definitions", () => {
     it.each(packageHosts)(
       "adds package hosts for $tools",
       ({ tools, hosts }) => {
-        const definition = getProjectFileDefinitions()[0];
+        const definition = getProjectFileDefinitions("/project")[0];
         if (!definition) throw new Error("Missing project config definition");
         const config = parseToml(
           definition.getTemplate({ toolIds: tools }),
@@ -583,17 +561,12 @@ describe("file-definitions", () => {
       },
     );
 
-    it("does not add unrelated package hosts to a project", () => {
-      const definition = getProjectFileDefinitions()[0];
+    it("adds only tool rules without a project preset", () => {
+      const [definition] = getProjectFileDefinitions("/project");
       if (!definition) throw new Error("Missing project config definition");
-      const config = parseToml(
-        definition.getTemplate({ toolIds: ["node"] }),
-      ) as {
-        allow_network: string[];
-      };
-      expect(config.allow_network).toContain("registry.npmjs.org");
-      expect(config.allow_network).not.toContain("index.crates.io");
-      expect(config.allow_network).not.toContain("pypi.org");
+      const content = definition.getTemplate({ toolIds: ["pnpm"] });
+      expect(content).not.toMatch(/Base network policy|\{\{/);
+      expect(parseToml(content).allow_network).toEqual(["registry.npmjs.org"]);
     });
 
     let testDir: string;
@@ -613,6 +586,17 @@ describe("file-definitions", () => {
         },
       });
     }
+
+    it("does not restore user-only installers from project tool comments", () => {
+      const content = scoped(
+        () =>
+          getProjectFileDefinitions()[1]?.getTemplate({
+            toolIds: ["podman", "node", "microsandbox", "docker"],
+          }) ?? "",
+      );
+      expect(content).toContain("# Tools: node\n");
+      expect(content).not.toContain("sandbox-install-engines");
+    });
 
     it("extends the base image without a user Dockerfile", () => {
       const content = scoped(

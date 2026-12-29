@@ -12,6 +12,7 @@ import {
 } from "./update-cache.js";
 
 const now = Date.UTC(2026, 0, 1);
+
 const hour = 60 * 60 * 1_000;
 
 test("discards an unmarked release without writing shared state", async () => {

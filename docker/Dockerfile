@@ -19,7 +19,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl wget unzip git openssh-client bash zsh jq less neovim tmux \
-    python3 python-is-python3 python3-pip \
+    python3 python-is-python3 python3-pip sudo tini util-linux \
     build-essential pkg-config ripgrep fd-find fzf netcat-openbsd socat rsync \
     xvfb xauth xclip xsel imagemagick x11-utils \
     ffmpeg libavcodec-extra \
@@ -101,10 +101,12 @@ COPY --chown=sandbox:sandbox configs/zshenv /home/sandbox/.zshenv
 # children and forward signals. The Node entrypoint starts as root to configure
 # network policy and repair mount ownership. Session commands and settings
 # backsync run as the unprivileged sandbox user through gosu.
+COPY scripts/sandbox-install-engines.cjs /usr/local/bin/sandbox-install-engines
+COPY scripts/engine.sh scripts/podman.sh /usr/local/lib/sandbox/
 COPY scripts/exec-entrypoint.sh /usr/local/bin/exec-entrypoint.sh
 COPY scripts/sandbox-container-tools /usr/local/bin/sandbox-container-tools
 COPY scripts/sandbox-wrapper.sh /usr/local/bin/sandbox
-RUN chmod +x /usr/local/bin/exec-entrypoint.sh /usr/local/bin/sandbox-container-tools /usr/local/bin/sandbox
+RUN chmod +x /usr/local/bin/sandbox-install-engines /usr/local/bin/exec-entrypoint.sh /usr/local/bin/sandbox-container-tools /usr/local/bin/sandbox
 
 ENTRYPOINT ["/usr/local/bin/sandbox-container-tools", "entrypoint"]
 CMD ["zsh"]

@@ -5,12 +5,21 @@ import {
   createTempProject,
   writeProjectFile,
 } from "./utils/project.js";
-import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
+import { getE2eRuntime } from "./utils/runtime.js";
+import {
+  assertSandboxSuccess,
+  createSandbox,
+  type SandboxInstance,
+} from "./utils/sandbox.js";
 
 let projectDir: string;
+
 let sb: SandboxInstance;
+
 let hostPort: number;
+
 let serverSession: ReturnType<SandboxInstance["run"]> | undefined;
+
 let serverResult: Awaited<ReturnType<SandboxInstance["run"]>> | undefined;
 
 async function reserveHostPort(): Promise<number> {
@@ -43,6 +52,9 @@ beforeAll(async () => {
     "published-through-docker",
   );
   sb = createSandbox({ cwd: projectDir, timeoutSeconds: 60 });
+  if (getE2eRuntime() === "microsandbox") {
+    assertSandboxSuccess(await sb.build());
+  }
 });
 
 afterAll(async () => {

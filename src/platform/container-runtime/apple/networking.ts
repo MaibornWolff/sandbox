@@ -22,9 +22,13 @@ import type { AppleContainerOptions } from "../runtime-options.js";
 import { APPLE_HOST_ACCESS_NAMES } from "./host-metadata.js";
 
 const NETWORK_NAME = "default";
+
 const HELPER_IMAGE = "docker.io/library/alpine:3.22";
+
 const LOCK_WAIT_MILLISECONDS = 15_000;
+
 const LOCK_RETRY_MILLISECONDS = 100;
+
 const NETWORK_ACTIVATION_WAIT_MILLISECONDS = 15_000;
 
 interface AppleNetworkJson {

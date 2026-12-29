@@ -16,7 +16,8 @@ function execSpec(
         stdin: true,
         tty: true,
         environment: [],
-        proxyEnabled: false,
+        networkEnforcement: "guest",
+        noProxy: true,
         ...options,
       }),
     { variables },
@@ -112,7 +113,7 @@ describe("buildSandboxExecSpec", () => {
   test("managed proxy values override user values", () => {
     const env = environment(
       execSpec({
-        proxyEnabled: true,
+        noProxy: false,
         environment: [
           "HTTP_PROXY=http://user",
           "NODE_USE_ENV_PROXY=0",
@@ -132,6 +133,56 @@ describe("buildSandboxExecSpec", () => {
       "JAVA_TOOL_OPTIONS",
     ])
       expect(env[name]).toBeDefined();
+  });
+
+  test("host enforcement omits managed SSH, Java and proxy settings", () => {
+    expect(
+      environment(
+        execSpec({
+          networkEnforcement: "host",
+          noProxy: false,
+          environment: [
+            "HTTP_PROXY=http://user",
+            "https_proxy=bad",
+            "ALL_PROXY=bad",
+            "NO_PROXY=*",
+            "NODE_USE_ENV_PROXY=1",
+            "LANG=C",
+          ],
+        }),
+      ),
+    ).toEqual({ LANG: "C" });
+  });
+
+  test("keeps VM engine settings from boot instead of configured session values", () => {
+    const overrides = [
+      "DOCKER_HOST=tcp://other",
+      "DOCKER_BUILDKIT=0",
+      "XDG_RUNTIME_DIR=/tmp",
+    ];
+    const runtime = { XDG_RUNTIME_DIR: "/run/sandbox-engine/user" };
+    const docker = {
+      ...runtime,
+      DOCKER_HOST: "unix:///run/sandbox-engine/docker.sock",
+      DOCKER_BUILDKIT: "1",
+    };
+    for (const boot of [runtime, docker]) {
+      expect(
+        environment(
+          execSpec({
+            networkEnforcement: "host",
+            vmBootEnvironment: {
+              ...boot,
+              SANDBOX_SUPERVISOR_STATUS: "private",
+            },
+            environment: overrides,
+          }),
+        ),
+      ).toEqual(boot);
+    }
+    expect(environment(execSpec({ environment: overrides })).DOCKER_HOST).toBe(
+      "tcp://other",
+    );
   });
 
   test("disabled proxy mode does not inject overrides", () => {

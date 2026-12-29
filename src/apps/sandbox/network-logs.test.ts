@@ -2,6 +2,34 @@ import { describe, expect, test } from "bun:test";
 import { setupSandboxAppTest } from "./__test__/sandbox-app-test.js";
 
 describe("sandbox network logs", () => {
+  test.each(["logs", "raw", "allow"])(
+    "reports unavailable host diagnostics for %s without reading sessions",
+    async (command) => {
+      await using app = await setupSandboxAppTest({ runtime: "microsandbox" });
+      app.global.writeConfig('runtime = "microsandbox"\n');
+      const { network } = app.project.givenContainer({ state: "running" });
+      network.givenRuntimeLogs("private session output");
+      network.block("blocked.example", 443);
+      const args = command === "raw" ? ["logs", "--raw"] : [command];
+      const result = await app.cli.run("network", ...args);
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toContain("Network request logs are unavailable");
+      expect(result.stderr).toContain(
+        "allow_network in config.toml for the next VM",
+      );
+      expect(result.stdout).toBe("");
+      expect(
+        app.runtime
+          .events()
+          .filter(
+            (event) =>
+              event.type === "container.exec" ||
+              event.type === "container.logs",
+          ),
+      ).toEqual([]);
+    },
+  );
+
   test("reports no running containers through stderr", async () => {
     await using app = await setupSandboxAppTest();
     const result = await app.cli.run("network", "logs");

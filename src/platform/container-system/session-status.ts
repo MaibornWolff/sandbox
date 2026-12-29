@@ -28,6 +28,7 @@ export interface ContainerSessionStatus {
 }
 
 const EMPTY_FIELD = "-";
+
 const LINE_PREVIEW_LENGTH = 80;
 
 function previewLine(line: string): string {

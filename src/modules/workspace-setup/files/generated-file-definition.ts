@@ -3,20 +3,25 @@ import {
   getGlobalDockerfilePath,
   getProjectConfigPath,
   getProjectDockerfilePath,
-  type PersistPathInput,
-  type RuntimeId,
 } from "#modules/configuration/index.js";
 import { BASE_IMAGE, USER_IMAGE } from "#modules/sandbox-resources/index.js";
+import type { RuntimeId } from "#platform/container-runtime/index.js";
 import { getHostEnvironment } from "#platform/environment/index.js";
-import { pathExists, readTextFile } from "#platform/filesystem/index.js";
+import {
+  getPathType,
+  pathExists,
+  readTextFile,
+} from "#platform/filesystem/index.js";
+import { getRepoRootPath } from "#platform/git/index.js";
 import {
   readToolIdsFromDockerfile,
   validateToolIds,
 } from "../initialization/build-context-detection.js";
 import { generateDockerfile } from "../tools/dockerfile-generation.js";
+import { PROJECT_TOOL_REGISTRY } from "../tools/tool-registry.js";
 import { resolveTools } from "../tools/tool-resolution.js";
 import {
-  injectNamedVolumePersistPaths,
+  injectPersistPaths,
   injectRuntime,
   readActiveRuntime,
 } from "./config-template-writing.js";
@@ -25,10 +30,7 @@ import {
   type NetworkPolicy,
   parseNetworkPolicy,
 } from "./network-policy.js";
-import {
-  CONFIG_TOML_TEMPLATE,
-  PROJECT_CONFIG_TOML_TEMPLATE,
-} from "./template-loading.js";
+import { loadTemplate } from "./template-loading.js";
 
 /** User choices that shape generated templates. */
 export interface TemplateChoices {
@@ -45,73 +47,29 @@ export interface FileDefinition {
   getTemplate: (choices: TemplateChoices) => string;
 }
 
-function formatGradleWrapperNetworkNote(
-  policy: NetworkPolicy,
-  toolIds: readonly string[],
-): string {
-  if (policy === "restricted" && toolIds.includes("gradle")) {
-    return [
-      "  # If the Gradle Wrapper fails to download its distribution, this is likely caused by missing GitHub network access.",
-      "  # Uncomment to following lines to allow accees. Note that this allows access to these hosts for all processes in the sandbox.",
-      '  # "github.com:443",',
-      '  # "release-assets.githubusercontent.com:443",',
-    ].join("\n");
-  }
-  return "";
-}
-
-function networkTemplate(
-  template: string,
-  policy: NetworkPolicy,
-  toolIds: readonly string[],
-): string {
-  const rules = [
-    formatNetworkRules(policy, toolIds),
-    formatGradleWrapperNetworkNote(policy, toolIds),
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  return template
-    .replace("# {{network_policy}}", `# Base network policy: ${policy}`)
-    .replace(/^ {2}# \{\{network_rules\}\}\r?\n/m, () =>
-      rules ? `\n${rules}\n` : "",
-    );
-}
-
 export function detectNetworkPolicy(
   definitions: FileDefinition[],
 ): NetworkPolicy | null {
   const config = definitions
     .find((definition) => definition.id === "config")
     ?.getPath();
-  return config && pathExists(config)
+  return config && getPathType(config) === "file"
     ? parseNetworkPolicy(readTextFile(config))
     : null;
 }
 
-const BEGIN_AGENT_BLOCK = "^ {2}# BEGIN agent:([\\w-]+)\\r?\\n";
-const BLOCK_CONTENT = "([\\s\\S]*?)";
-const END_AGENT_BLOCK = "^ {2}# END agent:\\1\\r?\\n";
-const AGENT_BLOCK = new RegExp(
-  BEGIN_AGENT_BLOCK + BLOCK_CONTENT + END_AGENT_BLOCK,
-  "gm",
-);
+const NETWORK_RULES = "  # {{network_rules}}";
+
+const AGENT_BLOCK =
+  /^ {2}# BEGIN agent:([\w-]+)\r?\n([\s\S]*?)^ {2}# END agent:\1\r?\n(?:\r?\n)?/gm;
 
 function selectAgentConfig(
   template: string,
   toolIds: readonly string[],
 ): string {
   const selected = new Set(toolIds);
-  return template.replace(AGENT_BLOCK, (match, agent: string) => {
-    return selected.has(agent) ? match : "";
-  });
-}
-
-function collectToolPersistPaths(
-  toolIds: readonly string[],
-): PersistPathInput[] {
-  return resolveTools(toolIds).dependencyClosure.flatMap(
-    (tool) => tool.persistPaths ?? [],
+  return template.replace(AGENT_BLOCK, (_, agent: string, content: string) =>
+    selected.has(agent) ? `${content}\n` : "",
   );
 }
 
@@ -128,11 +86,17 @@ export function getUserFileDefinitions(
       description: "Global configuration",
       getPath: getGlobalConfigPath,
       getTemplate: ({ toolIds, runtime }) => {
-        const template = selectAgentConfig(CONFIG_TOML_TEMPLATE, toolIds);
-        return injectRuntime(
-          networkTemplate(template, policy, toolIds),
-          runtime,
+        const template = selectAgentConfig(
+          loadTemplate("config.toml"),
+          toolIds,
         );
+        const { dependencyClosure } = resolveTools(toolIds);
+        const content = template
+          .replace("# {{network_policy}}", `# Base network policy: ${policy}`)
+          .replace(NETWORK_RULES, () =>
+            formatNetworkRules(dependencyClosure, policy),
+          );
+        return injectRuntime(content, runtime);
       },
     },
     {
@@ -226,34 +190,52 @@ function getProjectBaseImage(): string {
   return pathExists(userDockerfilePath) ? USER_IMAGE : BASE_IMAGE;
 }
 
+export async function getReportFileDefinitions(
+  project: boolean,
+  policy?: NetworkPolicy,
+) {
+  if (!project)
+    return {
+      definitions: getUserFileDefinitions(policy),
+      projectRoot: undefined,
+    };
+  const projectRoot = await getRepoRootPath(
+    getHostEnvironment().currentWorkingDirectory,
+  );
+  return { definitions: getProjectFileDefinitions(projectRoot), projectRoot };
+}
+
 export function getProjectFileDefinitions(
-  policy: NetworkPolicy = "balanced",
+  projectRoot = getHostEnvironment().currentWorkingDirectory,
 ): FileDefinition[] {
   return [
     {
       id: "config",
       name: "config.toml",
       description: "Project configuration",
-      getPath: () =>
-        getProjectConfigPath(getHostEnvironment().currentWorkingDirectory),
+      getPath: () => getProjectConfigPath(projectRoot),
       getTemplate: ({ toolIds }) => {
-        const toolPaths = collectToolPersistPaths(toolIds);
-        const content = networkTemplate(
-          PROJECT_CONFIG_TOML_TEMPLATE,
-          policy,
+        const { dependencyClosure } = resolveTools(
           toolIds,
+          PROJECT_TOOL_REGISTRY,
         );
-        return injectNamedVolumePersistPaths(content, toolPaths);
+        const content = loadTemplate("project-config.toml").replace(
+          NETWORK_RULES,
+          () => formatNetworkRules(dependencyClosure),
+        );
+        const toolPaths = dependencyClosure.flatMap(
+          (tool) => tool.persistPaths ?? [],
+        );
+        return injectPersistPaths(content, toolPaths);
       },
     },
     {
       id: "dockerfile",
       name: "docker/Dockerfile",
       description: "Project-specific image",
-      getPath: () =>
-        getProjectDockerfilePath(getHostEnvironment().currentWorkingDirectory),
+      getPath: () => getProjectDockerfilePath(projectRoot),
       getTemplate: ({ toolIds }) => {
-        const resolved = resolveTools(toolIds);
+        const resolved = resolveTools(toolIds, PROJECT_TOOL_REGISTRY);
         return generateDockerfile({
           tools: resolved.dependencyClosure,
           baseImage: getProjectBaseImage(),

@@ -267,8 +267,10 @@ const APPROVED_OPERATION_CALLBACKS = new Set([
   "operation",
   "wasAborted",
 ]);
+
 const TECHNICAL_FUNCTION_ROLES =
   /^(?:applyFirewall|debug|discoverUpstreamDns|ensureDirectory|execute|readFile|runCommand|spawn|spawnNetworkCommand|startDnsmasq|startNetworkTrace|startSquid|stderr|stdout|touchFiles|writeFile|setOwnership)$/u;
+
 const LEGACY_GLOBAL_HOOKS = new Set([
   "configureLogger",
   "resetDependencies",
@@ -278,13 +280,16 @@ const LEGACY_GLOBAL_HOOKS = new Set([
   "setLogger",
   "setTerminal",
 ]);
+
 const RUNTIME_CONSTRUCTORS = new Set([
   "createRuntimeService",
   "DockerService",
   "PodmanService",
   "resolveRuntime",
 ]);
+
 const MUTABLE_CACHE_NAME = /(?:cache|dependencies|registry)$/iu;
+
 const TEST_GLOBAL_HOOKS = new Set([
   ...LEGACY_GLOBAL_HOOKS,
   "disableLogging",
@@ -295,6 +300,7 @@ const TEST_GLOBAL_HOOKS = new Set([
   "setSilent",
   "setVerbose",
 ]);
+
 const TEST_FAKE_TIME_CALLS = new Set([
   "advanceTimersByTime",
   "advanceTimersToNextTimer",
@@ -304,6 +310,7 @@ const TEST_FAKE_TIME_CALLS = new Set([
   "useFakeTimers",
   "useRealTimers",
 ]);
+
 const TEST_HANDLER_DSL_METHODS = new Set([
   "callsFake",
   "mockImplementation",
@@ -316,13 +323,16 @@ const TEST_HANDLER_DSL_METHODS = new Set([
   "mockReturnValueOnce",
   "onCall",
 ]);
+
 const PROCESS_STREAMS = new Set(["stdin", "stdout", "stderr"]);
+
 const TEST_REPLACEMENT_CALLS = new Set([
   "assign",
   "defineProperty",
   "deleteProperty",
   "set",
 ]);
+
 const GLOBAL_CLOCK_MEMBERS = new Set([
   "Date",
   "setTimeout",
@@ -487,6 +497,13 @@ function isOperationCallback(name: string): boolean {
   return APPROVED_OPERATION_CALLBACKS.has(name) || /^on[A-Z]/u.test(name);
 }
 
+function declaredMembers(
+  node: ts.InterfaceDeclaration | ts.TypeAliasDeclaration,
+): readonly ts.TypeElement[] {
+  if (ts.isInterfaceDeclaration(node)) return node.members;
+  return ts.isTypeLiteralNode(node.type) ? node.type.members : [];
+}
+
 function isCollaboratorMember(member: ts.TypeElement): boolean {
   if (!ts.isPropertySignature(member)) return false;
   const name = propertyName(member.name);
@@ -590,12 +607,7 @@ class ProductionFileScanner {
     ) {
       return;
     }
-    const members = ts.isInterfaceDeclaration(node)
-      ? node.members
-      : ts.isTypeLiteralNode(node.type)
-        ? node.type.members
-        : [];
-    if (!members.some(isCollaboratorMember)) return;
+    if (!declaredMembers(node).some(isCollaboratorMember)) return;
     this.add(
       node,
       "collaborator-dependency-bag",

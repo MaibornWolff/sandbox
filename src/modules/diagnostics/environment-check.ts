@@ -1,23 +1,15 @@
 import chalk from "chalk";
 import { getConfigurationService } from "#modules/configuration/index.js";
-import {
-  getRuntimeProvider,
-  type RuntimeResolutionRequest,
-} from "#platform/container-runtime/index.js";
+import type { RuntimeResolutionRequest } from "#platform/container-runtime/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import { getTerminal } from "#platform/terminal/index.js";
+import { checkRuntime, type RuntimeCheckResult } from "./runtime-check.js";
 
 /** @lintignore Presentation state tested by the owning component. */
-export interface DockerStatus {
-  readonly available: boolean;
-  readonly runtime: string | null;
-  readonly memoryOk: boolean;
-  readonly memoryGB: number | null;
-  readonly memoryScope:
-    | "per-instance-default"
-    | "shared-runtime-vm"
-    | "unknown";
-}
+export type RuntimeStatus = Omit<
+  RuntimeCheckResult,
+  "errors" | "warnings" | "version"
+>;
 
 function loadRuntimeResolution(): RuntimeResolutionRequest | undefined {
   try {
@@ -30,46 +22,17 @@ function loadRuntimeResolution(): RuntimeResolutionRequest | undefined {
   }
 }
 
-async function checkDockerStatus(): Promise<DockerStatus> {
-  const resolution = loadRuntimeResolution();
-  try {
-    const { runtime } = await getRuntimeProvider().resolve(resolution);
-    const hostInfo = await runtime.ensureHostReady();
-    const memoryGB =
-      hostInfo.memory.bytes === null
-        ? null
-        : hostInfo.memory.bytes / (1024 * 1024 * 1024);
-    return {
-      available: true,
-      runtime: runtime.runtime,
-      memoryOk:
-        memoryGB !== null &&
-        memoryGB >=
-          (hostInfo.memory.scope === "per-instance-default" ? 1.5 : 3.5),
-      memoryGB,
-      memoryScope: hostInfo.memory.scope,
-    };
-  } catch {
-    return {
-      available: false,
-      runtime: null,
-      memoryOk: false,
-      memoryGB: null,
-      memoryScope: "unknown",
-    };
-  }
-}
-
 /**
  * Check the runtime that the user config selects.
  * Auto-detects when the config sets no runtime or cannot be read.
  */
 export async function displayEnvironmentCheck(): Promise<void> {
-  displayEnvironmentStatus(await checkDockerStatus());
+  const status = await checkRuntime(loadRuntimeResolution());
+  getTerminal().stdout.write(`${renderEnvironmentStatus(status)}\n`);
 }
 
 /** @lintignore Pure owner-local renderer. */
-export function renderEnvironmentStatus(status: DockerStatus): string {
+export function renderEnvironmentStatus(status: RuntimeStatus): string {
   const lines = [chalk.bold("\nEnvironment")];
   if (status.available) {
     lines.push(`  Runtime   ${chalk.green("✓")} Available (${status.runtime})`);
@@ -77,7 +40,9 @@ export function renderEnvironmentStatus(status: DockerStatus): string {
     lines.push(
       `  Runtime   ${chalk.red("✗")} Not available`,
       chalk.dim(
-        "            Install Docker, Podman, or Apple container to use sandbox",
+        status.runtime
+          ? `            Run sandbox doctor to check ${status.runtime}.`
+          : "            Install Docker, Podman, or Apple container to use sandbox",
       ),
     );
   }
@@ -91,8 +56,4 @@ export function renderEnvironmentStatus(status: DockerStatus): string {
     );
   }
   return lines.join("\n");
-}
-
-function displayEnvironmentStatus(status: DockerStatus): void {
-  getTerminal().stdout.write(`${renderEnvironmentStatus(status)}\n`);
 }

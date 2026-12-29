@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { cleanupTestDir, createTestDir } from "#test/utils.js";
 import {
   finalizeRelease,
@@ -11,7 +11,11 @@ import {
   publishRelease,
   restoreReleaseMetadata,
 } from "./release.js";
-import { gitCommand, type ReleaseCommand } from "./release-command.js";
+import {
+  gitCommand,
+  type ReleaseCommand,
+  runReleaseCommand,
+} from "./release-command.js";
 import { packRelease, validateReleasePackage } from "./release-package.js";
 import {
   readReleasePlan,
@@ -156,6 +160,21 @@ test("validates the saved package without rebuilding it", async () => {
   await validateReleasePackage(fixture.repoRoot);
   expect(await readFile(tarballPath)).toEqual(tarball);
 }, 30_000);
+
+test("reports the verified version only at the candidate's source commit", async () => {
+  await using fixture = await createRepository();
+  const plan = await prepareCandidate(fixture.repoRoot);
+  const script = fileURLToPath(new URL("./release.ts", import.meta.url));
+  const verify = () =>
+    runReleaseCommand(process.execPath, [script, "verify"], fixture.repoRoot);
+
+  expect(verify()).toMatchObject({ exitCode: 0, stdout: `${plan.version}\n` });
+  await advanceMain(fixture.repoRoot);
+  const wrongCommit = verify();
+  expect(wrongCommit.exitCode).toBe(1);
+  expect(wrongCommit.stdout).toBe("");
+  expect(wrongCommit.stderr).toContain("does not match the checked-out commit");
+});
 
 test("package validation rejects a changed tarball before installation", async () => {
   await using fixture = await createRepository();

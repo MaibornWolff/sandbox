@@ -4,7 +4,7 @@
 
 <h1 align="center">Sandbox</h1>
 
-Run coding agents in a container with your tools, your settings, and limits on host and network access.
+Run coding agents in a container or local VM with your tools, your settings, and limits on host and network access.
 Use [Claude Code](https://code.claude.com/docs/en/overview), [Codex](https://developers.openai.com/codex/cli/), [OpenCode](https://opencode.ai/docs/), [Pi](https://github.com/badlogic/pi-mono), or any command.
 
 ```bash
@@ -28,8 +28,9 @@ Read the [security model](docs/SECURITY.md) before sharing host files or credent
   Allowed host commands run with your host permissions.
 - **Container isolation has limits.** Sessions run as a non-root user, but runtime vulnerabilities or container root can break the controls.
 
-**Review the generated settings before the first run.** `sandbox init` generates an allowlist from your selected tools and [network default](docs/NETWORK-FIREWALL.md#base-network-policies).
-It mounts shared host skills read-only and includes host integrations only for selected agents.
+**Review the generated settings before the first run.**
+`sandbox init` builds the allowlist from your tools and [network preset](docs/NETWORK-FIREWALL.md#network-presets).
+It mounts [shared skills](docs/MOUNTS.md#share-agent-skills) read-only and includes host credentials only for selected agents.
 Remove entries you do not need.
 
 ## Why Sandbox?
@@ -37,7 +38,7 @@ Remove entries you do not need.
 - **Customize your tools.** Keep personal tools in a user image and project dependencies in a project image.
 - **Share project settings.** Commit team configuration without replacing personal settings.
 - **Keep state between runs.** Reuse agent state and dependency caches.
-- **Choose your runtime.** Use Docker, Podman, or Apple `container` with the same CLI.
+- **Choose your runtime.** Use Docker, Podman, Apple `container` or [Microsandbox](docs/MICROSANDBOX.md) with the same CLI.
 
 See [alternatives](#alternatives) if you need a different isolation boundary.
 
@@ -45,13 +46,22 @@ See [alternatives](#alternatives) if you need a different isolation boundary.
 
 ### 1. Install the prerequisites
 
-- [Node.js](https://nodejs.org/en/download) 24.22.1 or a later Node.js 24 release on the host.
-- A running container runtime: [Docker](https://docs.docker.com/engine/), [Podman](https://podman.io/docs/installation), or [Apple `container`](https://github.com/apple/container).
-  Follow [runtime setup](docs/RUNTIMES.md) before installing one, especially on Windows or Apple silicon.
+Install and start a supported container engine: [Docker](https://docs.docker.com/engine/), [Podman](https://podman.io/docs/installation), or [Apple `container`](https://github.com/apple/container).
+For a local VM instead, see [Microsandbox setup](docs/MICROSANDBOX.md).
+Review [runtime requirements](docs/RUNTIMES.md) before installing a runtime, especially on Windows or Apple silicon.
 
 ### 2. Install and configure Sandbox
 
-Install with [npm](https://docs.npmjs.com/cli/commands/npm-install), [pnpm](https://pnpm.io/cli/add), or [Bun](https://bun.sh/docs/pm/cli/install):
+On macOS or Linux with glibc, install with Homebrew:
+
+```bash
+brew install maibornwolff/tap/sandbox
+```
+
+Homebrew and [standalone release downloads](docs/INSTALL.md) do not require Node.js or Bun.
+
+To install from the npm registry, first install [Node.js](https://nodejs.org/en/download) 24.22.1 or a later Node.js 24 release.
+Then use npm, [pnpm](https://pnpm.io/cli/add), or [Bun](https://bun.sh/docs/pm/cli/install):
 
 ```bash
 npm install -g @maibornwolff/sandbox
@@ -59,7 +69,7 @@ npm install -g @maibornwolff/sandbox
 # or: bun install -g @maibornwolff/sandbox
 ```
 
-Use the same package manager for [updates](docs/UPDATES.md#update-the-cli).
+Use the same installation method for [updates](docs/UPDATES.md#update-the-cli).
 Then initialize your user configuration:
 
 ```bash
@@ -99,15 +109,13 @@ Later runs reuse cached images and compatible containers.
 - [Project configuration](docs/PROJECTS.md): share team settings and review trust prompts.
 - [Shared settings](docs/SETTINGS-SYNC.md): reuse agent configuration without replacing container defaults.
 - [Persistence](docs/PERSISTENCE.md): keep agent state and separate container dependencies from host dependencies.
-- [Agent skills](docs/AGENT-SKILLS.md): share skills between agents and projects.
-- [Shell customization](docs/SHELL.md): add aliases, environment variables, and shell setup.
 
 ### Control access
 
 - [File mounts](docs/MOUNTS.md): expose selected host paths or make the project read-only.
 - [Network access](docs/NETWORK-FIREWALL.md): allow services and inspect blocked requests.
 - [Agent authentication](docs/AUTHENTICATION.md): choose which credentials the agent can use.
-- [Clipboard access](docs/CLIPBOARD.md): copy text and images, or disable host access.
+- [Clipboard access](docs/CLIPBOARD.md): copy text, rich text, and images, or disable host access.
 - [Host commands](docs/HOST-COMMANDS.md): permit specific commands outside the container.
 
 ### Daily work
@@ -115,6 +123,12 @@ Later runs reuse cached images and compatible containers.
 - [Sessions and containers](docs/SESSIONS.md): reuse containers, run quietly, and stop sessions.
 - [AI-assisted help](docs/ASSIST.md): ask an agent to explain or change your setup.
 - [Updates and cleanup](docs/UPDATES.md): update the CLI and tools, or remove stored data.
+
+### Integrations
+
+- [JSON commands](docs/JSON.md): discover schemas and review project permissions before launch.
+- [External applications](docs/guides/external-applications.md): connect a host tool to a guest process or Unix socket.
+- [Herdr App integration](docs/guides/herdr-app-integration.md): use Herdr safely inside Sandbox for subagents, agent teams, and background jobs, and view them in Herdr App.
 
 ## Reference and help
 

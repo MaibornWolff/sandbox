@@ -3,12 +3,14 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { cleanupTestDir, createTestDir } from "#test/utils.js";
 import {
+  allocationInfo,
   createFile,
   ensureDirectory,
   ensurePath,
   exists,
   removeOwnedDirectory,
   setPathModifiedTime,
+  tryCopyPath,
 } from "./file.js";
 
 let testDir: string;
@@ -19,6 +21,23 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanupTestDir(testDir);
+});
+
+it("counts allocated blocks rather than sparse file capacity and rejects symlinks", () => {
+  const file = path.join(testDir, "disk.raw");
+  fs.writeFileSync(file, "seed");
+  fs.truncateSync(file, 16 * 1024 ** 2);
+  const stats = fs.statSync(file);
+  expect(allocationInfo(file)).toEqual({
+    device: stats.dev,
+    allocatedBytes:
+      process.platform === "win32"
+        ? 0
+        : Math.min(stats.size, stats.blocks * 512),
+  });
+  const link = path.join(testDir, "link");
+  fs.symlinkSync(file, link, "file");
+  expect(() => allocationInfo(link)).toThrow("regular file");
 });
 
 describe("removeOwnedDirectory", () => {
@@ -81,6 +100,18 @@ describe("ensureDirectory", () => {
 
     expect(fs.existsSync(dirPath)).toBe(true);
   });
+});
+
+it("creates a directory copy once without merging later files", () => {
+  const source = path.join(testDir, "source");
+  const target = path.join(testDir, "target");
+  fs.mkdirSync(source);
+  fs.writeFileSync(path.join(source, "first"), "first");
+
+  expect(tryCopyPath(source, target)).toBe(true);
+  fs.writeFileSync(path.join(source, "second"), "second");
+  expect(tryCopyPath(source, target)).toBe(false);
+  expect(fs.readdirSync(target)).toEqual(["first"]);
 });
 
 describe("createFile", () => {

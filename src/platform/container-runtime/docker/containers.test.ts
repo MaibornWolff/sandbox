@@ -73,7 +73,6 @@ describe("Docker container operations", () => {
       };
       const operations = createDockerContainerOperations({
         binaryName: runtime,
-        runtime,
         exec: commands.executor,
       });
       const conflict = new ExecError(
@@ -123,7 +122,6 @@ describe("Docker container operations", () => {
     commands.givenOutput({ command: "docker", args: expected }, "container-1");
     const operations = createDockerContainerOperations({
       binaryName: "docker",
-      runtime: "docker",
       exec: commands.executor,
     });
     await operations.startDetached(createSpec());
@@ -142,7 +140,6 @@ describe("Docker container operations", () => {
     );
     const operations = createDockerContainerOperations({
       binaryName: "podman",
-      runtime: "podman",
       exec: commands.executor,
     });
     await operations.startDetached(spec);
@@ -179,7 +176,6 @@ describe("Docker container operations", () => {
     );
     const operations = createDockerContainerOperations({
       binaryName: "docker",
-      runtime: "docker",
       exec: commands.executor,
     });
     await expect(
@@ -199,7 +195,6 @@ describe("Docker container operations", () => {
     );
     const operations = createDockerContainerOperations({
       binaryName: "docker",
-      runtime: "docker",
       exec: commands.executor,
     });
     await expect(operations.inspect("container-1")).resolves.toMatchObject({
@@ -233,7 +228,6 @@ describe("Docker container operations", () => {
     );
     const operations = createDockerContainerOperations({
       binaryName: "podman",
-      runtime: "podman",
       exec: commands.executor,
     });
     expect((await operations.inspect("container-1"))?.state).toBe("stopping");
@@ -250,7 +244,6 @@ describe("Docker container operations", () => {
     );
     const operations = createDockerContainerOperations({
       binaryName: "podman",
-      runtime: "podman",
       exec: commands.executor,
     });
     await expect(operations.inspect("container-1")).resolves.toBeNull();
@@ -264,7 +257,6 @@ describe("Docker container operations", () => {
     );
     const missingOperations = createDockerContainerOperations({
       binaryName: "docker",
-      runtime: "docker",
       exec: missing.executor,
     });
     await expect(missingOperations.inspect("missing")).resolves.toBeNull();
@@ -276,7 +268,6 @@ describe("Docker container operations", () => {
     );
     const malformedOperations = createDockerContainerOperations({
       binaryName: "docker",
-      runtime: "docker",
       exec: malformed.executor,
     });
     await expect(malformedOperations.inspect("broken")).rejects.toThrow(
@@ -292,7 +283,6 @@ describe("Docker container operations", () => {
     );
     const operations = createDockerContainerOperations({
       binaryName: "docker",
-      runtime: "docker",
       exec: commands.executor,
     });
     await expect(

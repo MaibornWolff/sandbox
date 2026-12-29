@@ -1,4 +1,6 @@
 import { getConfigurationService } from "#modules/configuration/index.js";
+import { compileHostNetworkPolicy } from "#modules/network/index.js";
+import { getClock } from "#platform/clock/index.js";
 import { getRuntimeProvider } from "#platform/container-runtime/index.js";
 import { getLogger } from "#platform/logging/index.js";
 import { buildImages } from "./build/image-build-execution.js";
@@ -34,8 +36,11 @@ function resolveTargetLayer(
  */
 async function runBuild(
   options: BuildCommandOptions,
-  noCache: boolean,
-): Promise<void> {
+  upgrade: boolean,
+  silent = false,
+) {
+  const noCache = upgrade || options.cache === false;
+  const start = getClock().now();
   const targetLayer = resolveTargetLayer(options);
   if (targetLayer === null) {
     getLogger().error("Cannot specify both --user and --project flags");
@@ -43,15 +48,29 @@ async function runBuild(
       "Cannot specify both --user and --project flags",
     );
   }
-  const { projectRoot, runtimeResolution } =
+  const { config, projectRoot, runtimeResolution } =
     await getConfigurationService().load(options);
   const service = await getRuntimeProvider().resolve(runtimeResolution);
-  await buildImages(service, {
-    targetLayer,
-    buildTrigger: noCache ? "always" : "if-needed",
-    cacheStrategy: noCache ? "none" : "native",
-    projectRoot,
-  });
+  if (service.runtime.capabilities.networkEnforcement === "host") {
+    compileHostNetworkPolicy(config);
+  }
+  const { imageName, image, layers } = await buildImages(
+    service,
+    {
+      targetLayer,
+      buildTrigger: noCache ? "always" : "if-needed",
+      cacheStrategy: noCache ? "none" : "native",
+      projectRoot,
+    },
+    silent,
+  );
+  return {
+    runtime: service.runtime.runtime,
+    imageName,
+    digest: image.digest,
+    layers,
+    elapsedMs: getClock().now() - start,
+  };
 }
 
 /**
@@ -60,7 +79,7 @@ async function runBuild(
 export async function buildCommand(
   options: BuildCommandOptions,
 ): Promise<void> {
-  await runBuild(options, options.cache === false);
+  await runBuild(options, false);
 }
 
 /**
@@ -70,4 +89,8 @@ export async function upgradeCommand(
   options: BuildCommandOptions = {},
 ): Promise<void> {
   await runBuild(options, true);
+}
+
+export function buildReport(options: BuildCommandOptions, upgrade: boolean) {
+  return runBuild(options, upgrade, true);
 }

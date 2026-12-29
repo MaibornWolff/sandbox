@@ -11,10 +11,12 @@ import {
 
 const resolveMount: typeof resolveMountInScope = (...args) =>
   runWithConfigurationTestScope(() => resolveMountInScope(...args));
+
 const resolveExistingMounts: typeof resolveExistingMountsInScope = (...args) =>
   runWithConfigurationTestScope(() => resolveExistingMountsInScope(...args));
 
 const CONTAINER_HOME = "/home/sandbox";
+
 const projectDir = "/test/project";
 
 describe("resolveMount", () => {
@@ -110,6 +112,7 @@ describe("resolveMount", () => {
         "/test/shared:/reference:ro",
       );
     });
+
     test.each([
       ["/external/data:/data:rw", "/external/data:/data:rw"],
       ["~/.npmrc", "/home/test/.npmrc:/home/sandbox/.npmrc:ro"],

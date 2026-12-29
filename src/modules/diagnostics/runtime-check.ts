@@ -1,45 +1,34 @@
 import chalk from "chalk";
 import {
   getRuntimeProvider,
+  type RuntimeId,
   type RuntimeResolutionRequest,
 } from "#platform/container-runtime/index.js";
 import { getTerminal } from "#platform/terminal/index.js";
 
-interface DockerCheckResult {
-  readonly available: boolean;
-  readonly runtime: string | null;
-  readonly version: string | null;
-  readonly memoryGB: number | null;
-  readonly memoryOk: boolean;
-  readonly memoryScope:
-    | "per-instance-default"
-    | "shared-runtime-vm"
-    | "unknown";
-  readonly errors: readonly string[];
-  readonly warnings: readonly string[];
+export interface RuntimeCheckResult {
+  available: boolean;
+  runtime: RuntimeId | null;
+  version: string | null;
+  memoryGB: number | null;
+  memoryOk: boolean;
+  memoryScope: "per-instance-default" | "shared-runtime-vm" | "unknown";
+  errors: string[];
+  warnings: string[];
 }
 
 const RECOMMENDED_MEMORY_GB = 4;
 
 function parseVersion(output: string): string | null {
-  return output.match(/version\s+(\d+\.\d+\.\d+)/i)?.[1] ?? null;
+  return output.match(/(?:^|version\s+)(\d+\.\d+\.\d+)/i)?.[1] ?? null;
 }
 
-export async function checkDocker(
+export async function checkRuntime(
   runtimeResolution?: RuntimeResolutionRequest,
-): Promise<DockerCheckResult> {
-  const result: {
-    available: boolean;
-    runtime: string | null;
-    version: string | null;
-    memoryGB: number | null;
-    memoryOk: boolean;
-    memoryScope: "per-instance-default" | "shared-runtime-vm" | "unknown";
-    errors: string[];
-    warnings: string[];
-  } = {
+) {
+  const result: RuntimeCheckResult = {
     available: false,
-    runtime: null,
+    runtime: runtimeResolution?.configuredRuntime ?? null,
     version: null,
     memoryGB: null,
     memoryOk: false,
@@ -79,7 +68,19 @@ export async function checkDocker(
   return result;
 }
 
-function renderDockerStatus(result: DockerCheckResult): string {
+function unavailableRuntimeLines(result: RuntimeCheckResult): string[] {
+  return [
+    `  ${chalk.red("✗")} Not available`,
+    ...result.errors.flatMap((error) =>
+      error.split("\n").map((line) => chalk.dim(`    → ${line}`)),
+    ),
+    ...(result.runtime
+      ? []
+      : [chalk.dim("    → Install Docker, Podman, or Apple container")]),
+  ];
+}
+
+function renderRuntimeStatus(result: RuntimeCheckResult): string {
   const lines = [chalk.bold("Container Runtime")];
   if (result.available) {
     const version = result.version ? ` ${result.version}` : "";
@@ -94,17 +95,11 @@ function renderDockerStatus(result: DockerCheckResult): string {
       );
     }
   } else {
-    lines.push(
-      `  ${chalk.red("✗")} Not available`,
-      ...result.errors.flatMap((error) =>
-        error.split("\n").map((line) => chalk.dim(`    → ${line}`)),
-      ),
-      chalk.dim("    → Install Docker, Podman, or Apple container"),
-    );
+    lines.push(...unavailableRuntimeLines(result));
   }
   return lines.join("\n");
 }
 
-export function displayDockerStatus(result: DockerCheckResult): void {
-  getTerminal().stdout.write(`${renderDockerStatus(result)}\n`);
+export function displayRuntimeStatus(result: RuntimeCheckResult): void {
+  getTerminal().stdout.write(`${renderRuntimeStatus(result)}\n`);
 }

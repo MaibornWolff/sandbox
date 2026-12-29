@@ -5,29 +5,41 @@ import { APPLE_CONTAINER_RUNTIME_DEFINITION } from "./apple/service.js";
 import { DOCKER_RUNTIME_DEFINITION } from "./docker/service.js";
 import type { RuntimeExecutor } from "./executor.js";
 import { RuntimeHostNotReadyError } from "./host-readiness.js";
+import { createMicrosandboxImages } from "./microsandbox/images.js";
+import { createMicrosandboxRuntime } from "./microsandbox/service.js";
 import { PODMAN_RUNTIME_DEFINITION } from "./podman/service.js";
 import type { RuntimeDefinition } from "./runtime-definition.js";
 import {
   type ContainerRuntimeOptions,
   DEFAULT_CONTAINER_RUNTIME_OPTIONS,
 } from "./runtime-options.js";
-import { RUNTIMES, type Runtime, type RuntimeProbe } from "./runtime-types.js";
+import {
+  AUTOMATIC_RUNTIMES,
+  type AutomaticRuntimeId,
+  type RuntimeId,
+  type RuntimeProbe,
+} from "./runtime-types.js";
 import type { SandboxRuntimeSelection } from "./sandbox-contract.js";
 
 /** Time limit for probing one runtime, so a stuck daemon or VM cannot block. */
 const RUNTIME_PROBE_TIMEOUT_MS = 5_000;
 
-const RUNTIME_DEFINITIONS: Readonly<Record<Runtime, RuntimeDefinition>> = {
+const RUNTIME_DEFINITIONS = {
   docker: DOCKER_RUNTIME_DEFINITION,
   podman: PODMAN_RUNTIME_DEFINITION,
   "apple-container": APPLE_CONTAINER_RUNTIME_DEFINITION,
-};
+  microsandbox: {
+    create: (exec, { microsandbox }) => ({
+      runtime: createMicrosandboxRuntime(exec, microsandbox),
+      ...createMicrosandboxImages(exec, microsandbox),
+    }),
+  },
+} satisfies Record<RuntimeId, Pick<RuntimeDefinition, "create">>;
 
-/** Definitions of the runtimes that the host supports, in `RUNTIMES` order. */
 function getHostRuntimeDefinitions(): readonly RuntimeDefinition[] {
-  return RUNTIMES.map((runtime) => RUNTIME_DEFINITIONS[runtime]).filter(
-    (definition) => definition.isSupportedOnHost(),
-  );
+  return AUTOMATIC_RUNTIMES.map(
+    (runtime) => RUNTIME_DEFINITIONS[runtime],
+  ).filter((definition) => definition.isSupportedOnHost());
 }
 
 /**
@@ -35,7 +47,7 @@ function getHostRuntimeDefinitions(): readonly RuntimeDefinition[] {
  * stays selectable, and the hint shows why it failed.
  */
 function classifyVersionFailure(
-  runtime: Runtime,
+  runtime: AutomaticRuntimeId,
   binaryName: string,
   error: unknown,
 ): RuntimeProbe {
@@ -97,7 +109,7 @@ async function probeRuntime(
       return { probe: classifyVersionFailure(runtime, binaryName, error) };
     }
     try {
-      const selection = createRuntimeService(definition, probeExec, options);
+      const selection = definition.create(probeExec, options);
       const info = await selection.runtime.ensureHostReady();
       logger.debug(`${runtime} is running: ${info.version}`);
       return {
@@ -150,11 +162,6 @@ async function probeRuntime(
   };
 }
 
-/**
- * Probe all runtimes that the host supports, in parallel and in `RUNTIMES` order.
- *
- * Apple container is left out on hosts other than macOS.
- */
 export async function probeRuntimes(
   exec: RuntimeExecutor,
 ): Promise<readonly RuntimeProbe[]> {
@@ -168,7 +175,7 @@ export async function probeRuntimes(
 
 /**
  * Probe the runtimes in parallel and select the first running runtime in
- * `RUNTIMES` order as soon as all earlier runtimes are known not to run.
+ * `AUTOMATIC_RUNTIMES` order as soon as all earlier runtimes are known not to run.
  * Cancels the remaining probes and reuses the ready service of the selection.
  */
 async function detectRuntime(
@@ -202,11 +209,7 @@ async function detectRuntime(
     logger.debug(
       `No runtime is running. Selected installed runtime: ${fallback.runtime}`,
     );
-    return createRuntimeService(
-      RUNTIME_DEFINITIONS[fallback.runtime],
-      exec,
-      options,
-    );
+    return RUNTIME_DEFINITIONS[fallback.runtime].create(exec, options);
   }
 
   throw new Error(
@@ -218,24 +221,20 @@ async function detectRuntime(
  * Select the container runtime and create its service.
  *
  * Uses `configRuntime` directly when it is valid. Otherwise selects the first
- * running runtime in `RUNTIMES` order, then the first installed runtime.
+ * running runtime in `AUTOMATIC_RUNTIMES` order, then the first installed runtime.
  */
 export async function resolveRuntime(
-  configRuntime: string | undefined,
+  configRuntime: RuntimeId | undefined,
   exec: RuntimeExecutor,
   options: ContainerRuntimeOptions,
 ): Promise<SandboxRuntimeSelection> {
   const logger = getLogger();
   logger.startTiming("Resolve runtime");
 
-  if (configRuntime && RUNTIMES.includes(configRuntime as Runtime)) {
+  if (configRuntime) {
     logger.debug(`Using configured runtime: ${configRuntime}`);
     logger.endTiming("Resolve runtime");
-    return createRuntimeService(
-      RUNTIME_DEFINITIONS[configRuntime as Runtime],
-      exec,
-      options,
-    );
+    return RUNTIME_DEFINITIONS[configRuntime].create(exec, options);
   }
 
   logger.debug("Auto-detecting container runtime...");
@@ -244,18 +243,4 @@ export async function resolveRuntime(
   } finally {
     logger.endTiming("Resolve runtime");
   }
-}
-
-/** Create the runtime and compatible image builder for a selected runtime. */
-function createRuntimeService(
-  definition: RuntimeDefinition,
-  exec: RuntimeExecutor,
-  options: ContainerRuntimeOptions,
-): SandboxRuntimeSelection {
-  const adapter = definition.create(exec, options);
-  return {
-    runtime: adapter,
-    imageBuilder: adapter,
-    imageOwnershipKey: definition.runtime,
-  };
 }

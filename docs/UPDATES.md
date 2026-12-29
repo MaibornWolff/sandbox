@@ -2,6 +2,15 @@
 
 ## Update the CLI
 
+For a Homebrew installation:
+
+```bash
+brew upgrade maibornwolff/tap/sandbox
+```
+
+For a standalone download, [verify and extract the new archive](INSTALL.md) and replace the old installation directory.
+Keep your Sandbox configuration. It is stored outside the installation directory.
+
 For an npm installation:
 
 ```bash
@@ -57,9 +66,9 @@ The command removes eligible stopped Sandbox containers, unused Sandbox images, 
 It does not perform a global runtime image prune.
 
 - `sandbox clean --all` includes running containers and interrupts active work.
-- `sandbox clean --data` also deletes current-project bind data, the shared cache volume, and configured named volumes.
+- `sandbox clean --data` also deletes the current project's bind data and disks, the shared cache volume from earlier versions, and configured `use_named_volume` storage.
   This can remove project logins and history, plus shared data used by other projects.
-  Global bind-persisted data is retained.
+  Global binds, global `storage = "disk"` entries and [persistent Microsandbox engine disks](PERSISTENCE.md#microsandbox-engine-data) are retained.
 
 Read the prompt before confirming.
 Back up data you need before using `--data`.

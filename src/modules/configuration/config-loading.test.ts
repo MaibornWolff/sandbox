@@ -123,6 +123,53 @@ name = "second"
     });
   });
 
+  test("rejects unsafe disk targets and incompatible options when loading TOML", () => {
+    const root = createTestDir("toml-disk-errors");
+    using cleanup = new DisposableStack();
+    cleanup.defer(() => cleanupTestDir(root));
+    const file = path.join(root, "config.toml");
+    for (const fields of [
+      ...[
+        "/",
+        "~/",
+        "/home/sandbox",
+        "/home/sandbox/",
+        "./",
+        "./deps//",
+        "~other",
+        "relative",
+        "/../etc",
+        "./a/../b",
+        "~/a/./b",
+        "./{..,app}/deps",
+        ".//etc",
+        "/a:b",
+        "/a\\b",
+        "/a\nb",
+        "~/*",
+      ].map((target) => `path = ${JSON.stringify(target)}`),
+      'path = "./deps", global = true',
+      'path = "~/cache", default = ""',
+      'path = "/nix", use_named_volume = "nix"',
+    ]) {
+      fs.writeFileSync(
+        file,
+        `persist_paths = [{ storage = "disk", ${fields} }]`,
+      );
+      expect(() => loadTomlConfig(file)).toThrow("Invalid config");
+    }
+    fs.writeFileSync(
+      file,
+      'persist_paths = [{ path = "/nix", storage = "bind", use_named_volume = "nix" }]',
+    );
+    expect(() => loadTomlConfig(file)).toThrow("use_named_volume");
+    fs.writeFileSync(
+      file,
+      'persist_paths = [{ path = "/nix", storage = "volume" }]',
+    );
+    expect(() => loadTomlConfig(file)).toThrow("storage");
+  });
+
   test("loads structured rules with recursive matcher forms and removes no data yet", () => {
     const root = createTestDir("toml-host-command-rules");
     using cleanup = new DisposableStack();

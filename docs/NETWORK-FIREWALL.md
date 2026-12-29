@@ -2,19 +2,20 @@
 
 Sandbox restricts outbound traffic to allowed domains.
 
-## Base network policies
+## Network presets
 
-During interactive user or project initialization, Sandbox offers two network defaults:
+Choose a network preset during `sandbox init` to generate the user `allow_network` list:
 
-- **Restricted** adds hosts for selected tools and their dependencies. Other workflows can need more hosts.
-- **Balanced** (default) allows common development services such as GitHub, GitLab and Docker registries. It includes shared cloud wildcards such as `*.amazonaws.com` and `*.googleapis.com`. These rules can allow access to user-controlled services that can receive data from the sandbox. This results in a more seamless experience, but weakens security.
+- **Restricted** allows hosts for your selected tools and their dependencies.
+- **Balanced** also allows common development services such as GitHub, GitLab and Docker registries.
 
-The choice generates the `allow_network` list in the user or project `config.toml`. Edit this list to change access later.
-Project entries add to user entries. Choosing Restricted for a project does not remove hosts allowed by the user configuration.
+Sandbox defaults to your saved preset or Balanced if none is saved.
+To choose explicitly, run `sandbox init --network-preset restricted` or `sandbox init --network-preset balanced`.
+Project setup has no preset and adds only hosts for project tools and their dependencies.
 
-## Tool-specific hosts
-
-For each tool configured to be available in the sandbox, some tool specific domains are allowed. These can be reviewed in the generated `allow_network` list in the user or project `config.toml`.
+Review `allow_network` in each [configuration file](CONFIGURATION.md#paths).
+Selecting Pi adds `pi.dev`, not your model provider's hosts.
+For Pi or a custom OpenCode provider, add any missing API and sign-in hosts to your user configuration.
 
 ## Allow a service
 
@@ -43,7 +44,32 @@ Without a port, entries allow ports 80 and 443.
 Entries accumulate across configuration layers.
 Remove an unwanted entry from the file that defines it.
 
+## Microsandbox network access
+
+The host applies one policy to the VM, including root and nested containers.
+Use `allow_network` for TCP destinations.
+Put IPv6 addresses in brackets, for example `[2001:db8::1]:443`.
+
+- **Default:** Sandbox checks DNS and visible server names without decrypting HTTPS.
+  An IP rule allows the address regardless of hostname.
+- **Strict:** Set `net_strict = true` under `[runtimes.microsandbox]` to inspect HTTPS.
+  Keep only HTTP on port 80 and HTTPS on port 443.
+  Remove wildcard ports and SSH grants from both configuration files.
+- **Unrestricted:** `--full-network` bypasses filtering and inspection, including for private and host destinations.
+- **DNS protection:** `dns_rebind_protection = true` blocks private and reserved DNS answers, even with `--full-network`.
+  This can block VPN services but not direct IP connections.
+
+To publish a service, use fixed ports such as `ports = ["127.0.0.1:8080:80"]`.
+For a nested container, publish its service to the VM port too.
+
+Microsandbox has no managed proxy logs for `sandbox network logs` or `sandbox network allow`.
+Check destinations and redirects against `sandbox config`, edit `allow_network` and restart the VM.
+[Image builds](MICROSANDBOX.md#choose-an-image-builder) use separate rules.
+
 ## Find a blocked request
+
+For Microsandbox, use the [VM network checks](#microsandbox-network-access) instead.
+The rest of this guide applies to Docker, Podman and Apple `container` workspaces.
 
 While the affected container is running:
 
@@ -87,10 +113,10 @@ sandbox --full-network run claude
 ```
 
 This disables domain filtering.
-The proxy remains active unless you also use `--no-proxy`.
+On Docker, Podman and Apple `container`, the proxy remains active unless you also use `--no-proxy`.
 Use unrestricted access only when you accept the wider network access.
 Prefer logs over disabling restrictions to diagnose a missing domain.
 
-The agent user cannot change the firewall after startup, but container root can.
+Container root can change the guest firewall, but not the Microsandbox host policy.
 Allowed domains can still receive project data.
 See [security limits](SECURITY.md).

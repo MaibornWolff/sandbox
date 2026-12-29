@@ -10,8 +10,11 @@ import {
 import { createSandbox, type SandboxInstance } from "./utils/sandbox.js";
 
 let projectDir: string;
+
 let realDir: string;
+
 let linkDir: string;
+
 let sb: SandboxInstance;
 
 beforeAll(async () => {

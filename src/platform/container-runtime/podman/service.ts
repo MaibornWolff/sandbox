@@ -1,28 +1,11 @@
-import type {
-  ContainerOperations,
-  ContainerQuery,
-  ContainerState,
-} from "../container-contract.js";
+import type { ContainerQuery, ContainerState } from "../container-contract.js";
 import { createDockerContainerOperations } from "../docker/containers.js";
-import { createDockerImageOperations } from "../docker/images.js";
-import { createDockerVolumeOperations } from "../docker/volumes.js";
+import { createDockerCompatibleRuntime } from "../docker/service.js";
 import type { RuntimeExecutor } from "../executor.js";
-import type { ImageOperations } from "../image-contract.js";
-import type { RuntimeDefinition } from "../runtime-definition.js";
 import {
-  createSandboxImageBuilder,
-  createSandboxInstanceOperations,
-  createSandboxStorageOperations,
-  resolveContentAddressedImage,
-} from "../sandbox-adapter.js";
-import type {
-  SandboxImageBuilder,
-  SandboxInstanceOperations,
-  SandboxRuntime,
-  SandboxRuntimeInfo,
-  SandboxStorageOperations,
-} from "../sandbox-contract.js";
-import type { VolumeOperations } from "../volume-contract.js";
+  type RuntimeDefinition,
+  selectSharedImageStore,
+} from "../runtime-definition.js";
 import { createPodmanHostOperations } from "./host.js";
 
 function podmanStates(state: ContainerState): string[] {
@@ -82,69 +65,22 @@ function limitPodmanContainerCommands(exec: RuntimeExecutor): RuntimeExecutor {
   };
 }
 
-export class PodmanService implements SandboxRuntime, SandboxImageBuilder {
-  readonly runtime = "podman" as const;
-  readonly instances: SandboxInstanceOperations;
-  readonly storage: SandboxStorageOperations;
-  private readonly containers: ContainerOperations;
-  private readonly images: ImageOperations;
-  private readonly volumes: VolumeOperations;
-  private readonly imageBuilder: SandboxImageBuilder;
-  private readonly host: ReturnType<typeof createPodmanHostOperations>;
-
-  constructor(exec: RuntimeExecutor) {
-    this.containers = createDockerContainerOperations({
+export function createPodmanService(exec: RuntimeExecutor) {
+  return createDockerCompatibleRuntime(
+    "podman",
+    exec,
+    createPodmanHostOperations(exec),
+    createDockerContainerOperations({
       binaryName: "podman",
-      runtime: "podman",
       exec: limitPodmanContainerCommands(exec),
       listIdentifiers: createPodmanContainerList(exec),
-    });
-    this.images = createDockerImageOperations("podman", exec, {
-      loadResult: false,
-      environment: {},
-    });
-    this.volumes = createDockerVolumeOperations("podman", exec);
-    this.instances = createSandboxInstanceOperations(
-      this.containers,
-      resolveContentAddressedImage,
-    );
-    this.imageBuilder = createSandboxImageBuilder(
-      this.images,
-      resolveContentAddressedImage,
-    );
-    this.storage = createSandboxStorageOperations(this.volumes);
-    this.host = createPodmanHostOperations(exec);
-  }
-
-  isAvailable: SandboxImageBuilder["isAvailable"] = (image) =>
-    this.imageBuilder.isAvailable(image);
-
-  build: SandboxImageBuilder["build"] = (request) =>
-    this.imageBuilder.build(request);
-
-  removeUnused: SandboxImageBuilder["removeUnused"] = (request) =>
-    this.imageBuilder.removeUnused(request);
-
-  ensureHostReady(): Promise<SandboxRuntimeInfo> {
-    return this.host.ensureReady();
-  }
-
-  withInstanceStartup<T>(operation: () => Promise<T>): Promise<T> {
-    return operation();
-  }
-
-  async getCompatibilityIdentity(): Promise<string> {
-    return "podman";
-  }
-
-  getDiskSpaceAdvice(): string {
-    return this.host.diskSpaceAdvice();
-  }
+    }),
+  );
 }
 
 export const PODMAN_RUNTIME_DEFINITION: RuntimeDefinition = {
   runtime: "podman",
   binaryName: "podman",
   isSupportedOnHost: () => true,
-  create: (exec) => new PodmanService(exec),
+  create: (exec) => selectSharedImageStore(createPodmanService(exec)),
 };

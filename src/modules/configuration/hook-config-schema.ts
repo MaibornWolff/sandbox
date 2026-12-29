@@ -2,6 +2,7 @@ import { z } from "zod/v4";
 import { HOOK_EVENTS, type HookConfig } from "./config.js";
 
 const timeoutUnits = { ms: 1n, s: 1_000n, m: 60_000n, h: 3_600_000n } as const;
+
 const timeoutUnit = z.enum(["ms", "s", "m", "h"]);
 
 const hookTimeoutSchema = z.string().transform((input, context) => {

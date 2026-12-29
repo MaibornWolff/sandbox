@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Config } from "#modules/configuration/index.js";
+import { compileHostNetworkPolicy } from "#modules/network/index.js";
+import type { SandboxStorageSpec } from "#platform/container-runtime/index.js";
 import { runWithTestLogger } from "#test/host-test-scope.js";
 import {
   cleanupTestDir,
@@ -18,8 +22,6 @@ const runtimePackage = {
   [Symbol.asyncDispose]: () => Promise.resolve(),
 };
 
-const repositoryRoots = { worktreeRoot: null, mainRepoRoot: null };
-
 function createScope(): Disposable & { readonly root: string } {
   const root = createTestDir("container-arguments");
   return { root, [Symbol.dispose]: () => cleanupTestDir(root) };
@@ -28,8 +30,9 @@ function createScope(): Disposable & { readonly root: string } {
 async function buildSpec(
   config: Config = createTestConfig(),
   options: {
-    readonly runtime?: "apple-container" | "docker" | "podman";
+    readonly runtime?: Config["runtime"];
     readonly hostName?: string;
+    readonly requests?: SandboxStorageSpec[];
     readonly projectRoot?: string;
     readonly variables?: Readonly<Record<string, string>>;
   } = {},
@@ -40,19 +43,25 @@ async function buildSpec(
       buildSandboxInstanceSpec(
         {
           runtime: options.runtime ?? "docker",
+          hostNetwork:
+            options.runtime === "microsandbox"
+              ? compileHostNetworkPolicy(config)
+              : undefined,
           hostAccessName: options.hostName ?? "host.docker.internal",
           storage: {
-            ensure: async ({ key }) => ({ id: key }),
+            ensure: async (spec) => {
+              options.requests?.push(spec);
+              return { id: spec.key };
+            },
             find: async () => null,
             remove: async () => undefined,
+            removeProjectDisks: async () => undefined,
           },
         },
         {
           config,
           projectRoot: options.projectRoot ?? "/test/project",
-          currentDir: options.projectRoot ?? "/test/project",
           projectSlug: "test-project-a1b2",
-          repositoryRoots,
           runtimePackage,
         },
       ),
@@ -130,6 +139,24 @@ describe("buildSandboxInstanceSpec", () => {
     });
   });
 
+  test("Microsandbox treats a trailing slash as the same read-only directory mount", async () => {
+    const spec = (target: string) =>
+      buildSpec(createTestConfig({ mounts: [`/host/bun:${target}:ro`] }), {
+        runtime: "microsandbox",
+      });
+    const target = "/home/sandbox/.config/bun";
+    const directory = await spec(`${target}/`);
+    expect(directory.mounts).toContainEqual({
+      type: "workspace",
+      sourcePath: "/host/bun",
+      targetPath: target,
+      readOnly: true,
+    });
+    const plain = await spec(target);
+    expect(directory.mounts).toEqual(plain.mounts);
+    expect(directory.vm?.engines.storageKey).toBe(plain.vm?.engines.storageKey);
+  });
+
   test("prevents custom mounts from replacing protected lifecycle markers", async () => {
     await expect(
       buildSpec({ ...createTestConfig(), mounts: ["/data:/run:rw"] }),
@@ -184,6 +211,79 @@ describe("buildSandboxInstanceSpec", () => {
     ]);
   });
 
+  test("isolates disk targets by project unless shared and normalizes home paths", async () => {
+    async function disk(projectRoot: string, path: string, global = false) {
+      const spec = await buildSpec(
+        createTestConfig({
+          persistPaths: [
+            { path, global, storage: "disk", onlyIfExists: false },
+          ],
+        }),
+        { projectRoot },
+      );
+      const mount = spec.mounts.find((entry) => entry.type === "storage");
+      if (!mount) throw new Error("Missing disk mount");
+      return mount.storage.id;
+    }
+    const local = await disk("/first", "/nix");
+    expect(await disk("/first", "/nix")).toBe(local);
+    expect(await disk("/second", "/nix")).not.toBe(local);
+    expect(await disk("/first", "/data")).not.toBe(local);
+    expect(await disk("/first", "/nix", true)).not.toBe(local);
+    expect(await disk("/first", "~/.cache", true)).toBe(
+      await disk("/second", "/home/sandbox/.cache", true),
+    );
+  });
+
+  test("sizes Microsandbox disks independently for each path", async () => {
+    const requests: SandboxStorageSpec[] = [];
+    const local = {
+      global: false,
+      onlyIfExists: false,
+      storage: "disk" as const,
+    };
+    const gib = 1024 ** 3;
+    const config = createTestConfig({
+      persistPaths: [
+        { ...local, path: "/one" },
+        { ...local, path: "/two", sizeBytes: 3 * gib },
+        { ...local, path: "/shared", global: true, sizeBytes: gib },
+      ],
+    });
+    await buildSpec(config, { runtime: "microsandbox", requests });
+    expect(requests.map((spec) => spec.disk?.bytes)).toEqual([
+      undefined,
+      3 * gib,
+      gib,
+    ]);
+    expect(requests[0]?.disk?.project).toBe(requests[1]?.disk?.project);
+    expect(requests[2]?.disk?.project).toBeUndefined();
+  });
+
+  test("rejects unsupported sizes before creating any disks", async () => {
+    const requests: SandboxStorageSpec[] = [];
+    const config = createTestConfig({
+      persistPaths: [1, 2].map((n) => ({
+        global: false,
+        onlyIfExists: false,
+        path: `/disk${n}`,
+        storage: "disk",
+        sizeBytes: n * 1024 ** 3,
+      })),
+    });
+    for (const runtime of ["podman", "docker"] as const) {
+      await expect(buildSpec(config, { runtime, requests })).rejects.toThrow(
+        "cannot enforce",
+      );
+    }
+    expect(requests).toEqual([]);
+    await buildSpec(config, { runtime: "apple-container", requests });
+    expect(requests.map((spec) => spec.disk?.bytes)).toEqual([
+      1024 ** 3,
+      2 * 1024 ** 3,
+    ]);
+  });
+
   test("represents shared memory and named volumes", async () => {
     const spec = await buildSpec({
       ...createTestConfig(),
@@ -204,6 +304,127 @@ describe("buildSandboxInstanceSpec", () => {
       targetPath: "/nix",
       readOnly: false,
     });
+  });
+
+  test.each([true, false])(
+    "host enforcement skips guest networking with fullNetwork=%s",
+    async (fullNetwork) => {
+      const spec = await buildSpec(
+        createTestConfig({ fullNetwork, ports: ["127.0.0.1:8080:80"] }),
+        {
+          runtime: "microsandbox",
+          variables: { CLAUDE_CODE_SSE_PORT: "23456" },
+        },
+      );
+      expect(spec.security.capabilities).toEqual([]);
+      expect(spec.ports).toEqual([
+        {
+          hostAddress: "127.0.0.1",
+          hostPort: 8080,
+          instancePort: 80,
+          protocol: "tcp",
+        },
+      ]);
+      for (const key of [
+        "SANDBOX_FIREWALL",
+        "SANDBOX_HOST_ACCESS_NAME",
+        "SANDBOX_GUEST_HOST_MAPPINGS",
+        "CLAUDE_CODE_SSE_PORT",
+        "SANDBOX_NO_PROXY",
+      ]) {
+        expect(spec.environment).not.toHaveProperty(key);
+      }
+    },
+  );
+
+  test.each([
+    [[], undefined],
+    [["podman"], undefined],
+    [
+      ["docker", "podman-rootful"],
+      "unix:///run/sandbox-engine/user/docker.sock",
+    ],
+    [["docker-rootful", "podman"], "unix:///run/sandbox-engine/docker.sock"],
+  ] as const)(
+    "sets VM boot environment for %j independently of nesting",
+    async (containerEngines, socket) => {
+      const defaults = createTestConfig();
+      const spec = await buildSpec(
+        {
+          ...defaults,
+          runtimes: {
+            ...defaults.runtimes,
+            microsandbox: {
+              ...defaults.runtimes.microsandbox,
+              containerEngines,
+              guestRoot: socket !== undefined,
+              nestedVirtualization: true,
+            },
+          },
+        },
+        { runtime: "microsandbox" },
+      );
+      expect(spec.vm?.nestedVirtualization).toBe(true);
+      expect(spec.environment.XDG_RUNTIME_DIR).toBe("/run/sandbox-engine/user");
+      expect(spec.environment.DOCKER_HOST).toBe(socket);
+      expect(spec.environment.DOCKER_BUILDKIT).toBe(socket ? "1" : undefined);
+    },
+  );
+
+  test("scopes storage by project and granted access but not session credentials, flags or hooks", async () => {
+    const defaults = createTestConfig();
+    const key = async (
+      overrides: Partial<Config> = {},
+      projectRoot = "/test/project",
+    ) => {
+      const spec = await buildSpec(
+        { ...defaults, ...overrides },
+        { runtime: "microsandbox", projectRoot },
+      );
+      return spec.vm?.engines.storageKey;
+    };
+    const first = await key();
+    expect(first).toMatch(/^[a-f0-9]{64}$/u);
+    expect(
+      await key({
+        env: ["SECRET=one"],
+        hooks: [{ event: "session.start", command: ["test"], wait: true }],
+      }),
+    ).toBe(first);
+    expect(await key({}, "/test/sibling")).not.toBe(first);
+    expect(await key({ readonly: true })).not.toBe(first);
+    expect(await key({ fullNetwork: true })).not.toBe(first);
+    expect(await key({ mounts: ["/data:/work:ro"] })).not.toBe(
+      await key({ mounts: ["/data:/work:rw"] }),
+    );
+  });
+
+  test("a copied setting refreshes the VM without switching engine disks", async () => {
+    using scope = createScope();
+    const source = join(scope.root, "settings", "tool");
+    mkdirSync(join(scope.root, "settings"));
+    const spec = (readonly: boolean) =>
+      buildSpec(
+        createTestConfig({
+          settings: [{ path: "tool", mode: "copy", readonly }],
+        }),
+        {
+          runtime: "microsandbox",
+          variables: {
+            SANDBOX_CONFIG_DIR: scope.root,
+            XDG_DATA_HOME: scope.root,
+          },
+        },
+      );
+    writeFileSync(source, "first");
+    const first = await spec(true);
+    writeFileSync(source, "second");
+    const second = await spec(true);
+    expect(second.mounts).not.toEqual(first.mounts);
+    expect(second.vm?.engines.storageKey).toBe(first.vm?.engines.storageKey);
+    expect((await spec(false)).vm?.engines.storageKey).not.toBe(
+      first.vm?.engines.storageKey,
+    );
   });
 
   test("stores normalized network policy", async () => {

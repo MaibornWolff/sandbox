@@ -1,5 +1,6 @@
 import chalk from "chalk";
 import {
+  getConfigurationService,
   getGlobalConfigPath,
   loadTomlConfig,
   validateConfig,
@@ -7,12 +8,11 @@ import {
 import {
   type BuildImagesResult,
   buildImages,
-  getFinalImage,
 } from "#modules/sandbox-images/index.js";
 import type { SandboxRuntimeSelection } from "#platform/container-runtime/index.js";
 import { getLogger } from "#platform/logging/index.js";
-import { readState } from "#platform/state/index.js";
 import { getTerminal } from "#platform/terminal/index.js";
+import { generateProjectSlug } from "#shared/text/index.js";
 import type { SandboxContext } from "../sandbox-context.js";
 import type { SandboxOptions } from "../sandbox-options.js";
 
@@ -41,21 +41,6 @@ function displayConfigWarnings(silent: boolean): void {
   }
 }
 
-async function resolveExistingFinalImage(
-  services: SandboxRuntimeSelection,
-  projectRoot: string,
-): Promise<BuildImagesResult> {
-  const imageName = getFinalImage(projectRoot);
-  const stateKey = `${services.imageOwnershipKey}:${imageName}`;
-  const image = readState().sandboxImages?.[stateKey];
-  if (!image || !/^sha256:[a-f0-9]+$/u.test(image.digest)) {
-    throw new Error(
-      `No complete image record exists for ${imageName}. Run sandbox build first or retry without --no-build.`,
-    );
-  }
-  return { imageName, image };
-}
-
 export async function prepareSandboxEnvironment(
   services: SandboxRuntimeSelection,
   ctx: SandboxContext,
@@ -71,9 +56,21 @@ export async function prepareSandboxEnvironment(
   const skipBuild = cliOptions.build === false;
   const label = skipBuild ? "Image resolution" : "Image checks and builds";
   if (useVerboseTiming) logger.startTiming(label);
-  const buildResult = skipBuild
-    ? await resolveExistingFinalImage(services, ctx.projectRoot)
-    : await buildImages(services, { projectRoot: ctx.projectRoot }, silent);
+  const build = () =>
+    buildImages(
+      services,
+      { projectRoot: ctx.projectRoot, noBuild: skipBuild },
+      silent,
+    );
+  const buildResult = ctx.hostNetwork
+    ? await services.runtime.withInstanceStartup(async () => {
+        getConfigurationService().verifyProjectTrust(
+          ctx.projectRoot,
+          ctx.projectTrustHash,
+        );
+        return build();
+      }, generateProjectSlug(ctx.projectRoot))
+    : await build();
   if (useVerboseTiming) logger.endTiming(label);
   return buildResult;
 }

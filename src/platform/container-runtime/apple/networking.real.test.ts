@@ -7,6 +7,7 @@ import type { RuntimeExecutor } from "../executor.js";
 import { AppleNetworking } from "./networking.js";
 
 const runAppleE2e = process.env.SANDBOX_E2E_APPLE === "1";
+
 const networkName = `sandbox-test-${crypto.randomUUID()}`;
 
 interface ListedResource {

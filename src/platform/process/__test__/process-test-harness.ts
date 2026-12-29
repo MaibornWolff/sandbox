@@ -479,16 +479,13 @@ export interface ProcessTestHarness {
 
 function cloneRequest(request: StartProcessRequest): ProcessTestRequest {
   const { lifetime, interaction, stdio, ...observed } = request;
+  const effectiveStdio = interaction.mode === "interactive" ? "inherit" : stdio;
   return {
     ...observed,
     ...(request.args ? { args: [...request.args] } : {}),
     ...(request.env ? { env: { ...request.env } } : {}),
     ...(request.stdoutFile ? { stdoutFile: { ...request.stdoutFile } } : {}),
-    ...(interaction.mode === "interactive"
-      ? { stdio: "inherit" as const }
-      : stdio
-        ? { stdio }
-        : {}),
+    ...(effectiveStdio ? { stdio: effectiveStdio } : {}),
     ...(lifetime === "detached" ? { detached: true } : {}),
   };
 }

@@ -1,7 +1,9 @@
 import { selectOne, writeStandardOutput } from "#platform/terminal/index.js";
-import { resolveTools } from "../tools/tool-resolution.js";
+import type { ToolDefinition } from "../tools/tool-definition.js";
 
-export type NetworkPolicy = "restricted" | "balanced";
+export const NETWORK_POLICIES = ["restricted", "balanced"] as const;
+
+export type NetworkPolicy = (typeof NETWORK_POLICIES)[number];
 
 const BALANCED_HOSTS = [
   "*.github.com:{22,80,443}",
@@ -15,14 +17,15 @@ const BALANCED_HOSTS = [
   "*.gcr.io",
   "ghcr.io",
   "public.ecr.aws",
-  "*.google.com",
-  "*.googleapis.com",
-  "*.azure.com",
-  "*.microsoft.com",
-  "*.microsoftonline.com",
-  "*.visualstudio.com",
-  "*.amazonaws.com",
-  "*.api.aws",
+  "*.dev.azure.com:443",
+  "ssh.dev.azure.com:22",
+  "login.microsoftonline.com:443",
+  "packages.microsoft.com:443",
+  "mcr.microsoft.com:443",
+  "*.data.mcr.microsoft.com:443",
+  "playwright.download.prss.microsoft.com:443",
+  "dl.google.com:443",
+  "github-cloud.s3.amazonaws.com:443",
   "*.k8s.io",
   "*.hashicorp.com",
   "*.jdx.dev",
@@ -38,9 +41,11 @@ interface NetworkRuleGroup {
   hosts: string[];
 }
 
-function getToolRuleGroups(toolIds: readonly string[]): NetworkRuleGroup[] {
+function getToolRuleGroups(
+  tools: readonly ToolDefinition[],
+): NetworkRuleGroup[] {
   const toolNamesByHost = new Map<string, string[]>();
-  for (const tool of resolveTools(toolIds).dependencyClosure) {
+  for (const tool of tools) {
     for (const host of tool.allowNetwork ?? []) {
       const names = toolNamesByHost.get(host) ?? [];
       names.push(tool.name);
@@ -58,10 +63,10 @@ function getToolRuleGroups(toolIds: readonly string[]): NetworkRuleGroup[] {
 }
 
 export function formatNetworkRules(
-  policy: NetworkPolicy,
-  toolIds: readonly string[],
+  tools: readonly ToolDefinition[],
+  policy?: NetworkPolicy,
 ): string {
-  const groups = getToolRuleGroups(toolIds);
+  const groups = getToolRuleGroups(tools);
   if (policy === "balanced") {
     const toolHosts = new Set(groups.flatMap((group) => group.hosts));
     const hosts = BALANCED_HOSTS.filter((host) => !toolHosts.has(host));
@@ -69,27 +74,35 @@ export function formatNetworkRules(
       groups.push({ label: "Balanced: common development services", hosts });
     }
   }
-  return groups
+  const rules = groups
     .map(({ label, hosts }) =>
       [`  # ${label}`, ...hosts.map((host) => `  "${host}",`)].join("\n"),
     )
     .join("\n\n");
+  if (policy === "balanced" || !tools.some((tool) => tool.id === "gradle"))
+    return rules;
+  return [
+    rules,
+    "",
+    "  # The Gradle Wrapper may need GitHub to download distributions.",
+    "  # Uncomment both hosts to allow access for all sandbox processes.",
+    '  # "github.com:443",',
+    '  # "release-assets.githubusercontent.com:443",',
+  ].join("\n");
 }
 
 export function parseNetworkPolicy(content: string): NetworkPolicy | null {
-  const match =
-    /^# Base network policy:[ \t]*(restricted|balanced)[ \t]*\r?$/m.exec(
-      content,
-    );
-  const value = match?.[1];
-  return value === "restricted" || value === "balanced" ? value : null;
+  const value = /^# Base network policy:[ \t]*(\w+)[ \t]*\r?$/m.exec(
+    content,
+  )?.[1];
+  return NETWORK_POLICIES.find((policy) => policy === value) ?? null;
 }
 
 export async function selectNetworkPolicy(
   initial?: NetworkPolicy,
 ): Promise<NetworkPolicy> {
   writeStandardOutput(
-    "Network access can send data out of the sandbox. Edit allow_network in config.toml later, or review a config update.",
+    "Allowed services can receive sandbox data. Edit allow_network in config.toml to change access.",
   );
   return selectOne({
     message: "Choose a network default:",
@@ -97,11 +110,11 @@ export async function selectNetworkPolicy(
     choices: [
       {
         value: "restricted",
-        name: "Restricted: By default, all domains are blocked except those essential for the selected tools. Customization of the sandbox config will likely be required.",
+        name: "Restricted: Allow only hosts for selected tools. You may need to add more.",
       },
       {
         value: "balanced",
-        name: "Balanced: Allow trusted domains commonly needed during development (Github, Docker, Gitlab, etc.). This provides a more seamless experience, but weakens security.",
+        name: "Balanced: Also allow common development services such as GitHub, GitLab and Docker.",
       },
     ],
   });

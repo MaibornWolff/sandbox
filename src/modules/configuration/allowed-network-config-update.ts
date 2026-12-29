@@ -4,6 +4,7 @@ import {
   readTextFile,
   writeTextFile,
 } from "#platform/filesystem/index.js";
+import { isFileNotFoundError } from "#shared/errors/index.js";
 
 function stripInlineComment(line: string): string {
   return line.replace(/#.*$/, "").trimEnd();
@@ -45,7 +46,9 @@ export function injectAllowedDomains(
   domains: string[],
 ): string {
   if (domains.length === 0) return content;
-  const domainLines = domains.map((domain) => `  "${domain}",`).join("\n");
+  const domainLines = domains
+    .map((domain) => `  ${JSON.stringify(domain)},`)
+    .join("\n");
   if (/^\s*allow_network\s*=\s*\[/m.test(content)) {
     return content.replace(
       /^(\s*allow_network\s*=\s*\[[\s\S]*?)\]/m,
@@ -53,13 +56,14 @@ export function injectAllowedDomains(
         injectDomainsIntoAllowNetworkPrefix(prefix, domainLines),
     );
   }
-  return `${content}\nallow_network = [\n${domainLines}\n]`;
+  return `allow_network = [\n${domainLines}\n]\n${content}`;
 }
 
 export function readNetworkConfigFile(filePath: string): string {
   try {
     return readTextFile(filePath);
-  } catch {
+  } catch (error) {
+    if (!isFileNotFoundError(error)) throw error;
     return "";
   }
 }

@@ -6,6 +6,7 @@ import type { ArchitectureDefinition } from "./define-architecture.js";
 import { scanSideEffects } from "./scan-side-effects.js";
 
 const directories: string[] = [];
+
 type Owner =
   | "apps/sandbox"
   | "modules/feature"

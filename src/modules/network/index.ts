@@ -19,6 +19,7 @@ export {
   type ContainerNetworkLifecycle,
   installContainerNetworkSecurity,
 } from "./bootstrap/network-bootstrap.js";
+export { compileHostNetworkPolicy } from "./host-network-policy.js";
 /** @lintignore Public network policy API. */
 export {
   type NetworkPolicy,

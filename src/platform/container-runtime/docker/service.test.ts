@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ExecError } from "#platform/process/index.js";
 import { createStatefulRuntimeCommandExecutor } from "../__test__/index.js";
-import { DockerService } from "./service.js";
+import { createDockerService } from "./service.js";
 import { createDockerVolumeOperations } from "./volumes.js";
 
 describe("DockerService", () => {
@@ -15,7 +15,7 @@ describe("DockerService", () => {
       { command: "docker", args: ["info", "--format", "{{.MemTotal}}"] },
       "8345075712\n",
     );
-    const service = new DockerService(commands.executor);
+    const service = createDockerService(commands.executor);
 
     await expect(service.ensureHostReady()).resolves.toEqual({
       version: "Docker version 24.0.7, build fixture",
@@ -37,7 +37,7 @@ describe("DockerService", () => {
       "invalid\n",
     );
     await expect(
-      new DockerService(commands.executor).ensureHostReady(),
+      createDockerService(commands.executor).ensureHostReady(),
     ).rejects.toThrow("Docker returned invalid runtime memory data");
   });
 
@@ -83,7 +83,7 @@ describe("DockerService", () => {
   });
 
   test("keeps Docker disk recovery advice adapter-owned", () => {
-    const service = new DockerService(
+    const service = createDockerService(
       createStatefulRuntimeCommandExecutor().executor,
     );
     expect(service.getDiskSpaceAdvice()).toContain("docker system prune");

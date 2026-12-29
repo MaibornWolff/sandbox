@@ -14,6 +14,43 @@ describe("sandbox doctor", () => {
     expect(result.stdout).toContain("All checks passed!");
   });
 
+  test("warns about deprecated fields without rejecting legacy configuration", async () => {
+    await using app = await setupSandboxAppTest();
+    app.global.writeConfig(
+      'persist_paths = [{ path = "/nix", use_named_volume = "nix" }]\n',
+    );
+    const result = await app.cli.run("doctor");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain(
+      "persist_paths[0].use_named_volume is deprecated",
+    );
+    expect(result.stdout).toContain('storage = "disk"');
+    expect(result.stdout).not.toContain("All checks passed!");
+  });
+
+  test("diagnoses explicit Microsandbox without suggesting a different runtime", async () => {
+    await using app = await setupSandboxAppTest({
+      runtimeBoundary: "process",
+      variables: { MSB_PATH: "/unexpected/msb" },
+    });
+    app.global.writeConfig(
+      'runtime = "microsandbox"\n[runtimes.microsandbox]\nnet_strict = true\n',
+    );
+    app.global.writeDockerfile(
+      "FROM sandbox-base:latest\nRUN sandbox-install-engines podman docker\n",
+    );
+    const result = await app.cli.run("doctor");
+    expect(result.stdout).toContain("Unset MSB_PATH");
+    expect(result.stdout).toContain("DNS rebinding protection: disabled");
+    expect(result.stdout).toContain(
+      "Host network enforcement: strict (TLS inspection)",
+    );
+    expect(result.stdout).toContain(
+      "Container engines: rootless docker, rootless podman",
+    );
+    expect(result.stdout).not.toContain("Install Docker");
+  });
+
   test("reports Apple container and its per-container memory scope", async () => {
     await using app = await setupSandboxAppTest({ runtime: "apple-container" });
     app.runtime.system.givenVersion("container CLI version 1.4.1");

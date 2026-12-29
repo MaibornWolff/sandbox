@@ -1,4 +1,5 @@
 import chalk from "chalk";
+import { runtimeCapabilities } from "#platform/container-runtime/index.js";
 import {
   selectCheckbox,
   writeStandardOutput,
@@ -11,15 +12,15 @@ import {
   detectNetworkPolicy,
   getUserFileDefinitions,
 } from "../files/generated-file-definition.js";
-import { selectNetworkPolicy } from "../files/network-policy.js";
 import {
-  computeTemplateHashes,
-  saveTemplateHashes,
-} from "../files/template-hashing.js";
+  type NetworkPolicy,
+  selectNetworkPolicy,
+} from "../files/network-policy.js";
+import { saveMatchingTemplateHashes } from "../files/template-hashing.js";
 import { detectUserCapabilities } from "../tools/detection.js";
 import type { ToolDefinition } from "../tools/tool-definition.js";
-import { TOOL_REGISTRY } from "../tools/tool-registry.js";
-import { selectTools } from "../tools/tool-selection.js";
+
+import { selectTools, setupRegistry } from "../tools/tool-selection.js";
 import {
   displayNextSteps,
   handleAgentConfigs,
@@ -84,6 +85,7 @@ function replaceAgentSelections(
 }
 
 interface UserInitializationOptions {
+  networkPreset?: NetworkPolicy;
   /** Runtime from the caller. Unset asks the user. */
   runtime?: RuntimeSelection;
 }
@@ -105,12 +107,19 @@ export async function initializeUser(
     displaySeparator();
   }
   const runtime = runtimeSelection === "auto" ? undefined : runtimeSelection;
-  const { toolIds: restoredIds, hasToolComment } =
-    detectExistingTools(definitions);
-  const userRegistry = TOOL_REGISTRY.filter((tool) => !tool.projectOnly);
+  const {
+    toolIds: restoredIds,
+    hasToolComment,
+    hasDockerfile,
+  } = detectExistingTools(definitions);
+  const userRegistry = setupRegistry(false);
   const initialIds = hasToolComment
     ? restoredIds
     : await getNewUserSelections(userRegistry);
+
+  if (runtime && runtimeCapabilities(runtime).kind === "vm" && !hasDockerfile) {
+    initialIds.push("docker");
+  }
 
   const selectedAgentIds = await selectInitialAgents(initialIds, userRegistry);
   displaySeparator();
@@ -123,9 +132,9 @@ export async function initializeUser(
   const selectedToolIds = await selectTools({ preSelectedIds });
 
   displaySeparator();
-  const policy = await selectNetworkPolicy(
-    detectNetworkPolicy(definitions) ?? undefined,
-  );
+  const policy =
+    options.networkPreset ??
+    (await selectNetworkPolicy(detectNetworkPolicy(definitions) ?? undefined));
   const selectedDefinitions = getUserFileDefinitions(policy);
 
   // Agent settings stay after the complete capability review.
@@ -138,16 +147,7 @@ export async function initializeUser(
   const choices = { toolIds: selectedToolIds, runtime };
   await processFileUpdates(selectedDefinitions, choices);
 
-  const storedTools = detectExistingTools(selectedDefinitions);
-  if (
-    detectNetworkPolicy(selectedDefinitions) === policy &&
-    detectExistingRuntime(selectedDefinitions) === runtime &&
-    storedTools.hasToolComment &&
-    storedTools.toolIds.length === selectedToolIds.length &&
-    selectedToolIds.every((id) => storedTools.toolIds.includes(id))
-  ) {
-    saveTemplateHashes(computeTemplateHashes(choices, policy));
-  }
+  saveMatchingTemplateHashes(choices, policy);
 
   writeStandardOutput();
 

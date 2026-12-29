@@ -1,5 +1,7 @@
 export const ALL_NETWORK_PORTS = "*" as const;
+
 const MIN_NETWORK_PORT = 1;
+
 const MAX_NETWORK_PORT = 65_535;
 
 export type NetworkPortSelection = number[] | typeof ALL_NETWORK_PORTS;

@@ -76,6 +76,7 @@ describe("Apple container host validation", () => {
       }),
     ).rejects.toThrow("requires Apple silicon. Found x86_64");
   });
+
   test("rejects a non-macOS host before runtime commands", async () => {
     const commands = createStatefulRuntimeCommandExecutor();
     await expect(ensureReady(commands, "linux")).rejects.toThrow(

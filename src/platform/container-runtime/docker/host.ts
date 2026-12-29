@@ -4,6 +4,7 @@ import { RuntimeHostNotReadyError } from "../host-readiness.js";
 import type { RuntimeHostInfo } from "../types.js";
 
 const INSTALL_HINT = "Install Docker: https://docs.docker.com/get-docker/";
+
 const START_HINT =
   "Start Docker with Rancher Desktop, Colima, or your preferred method.";
 

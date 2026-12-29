@@ -1,5 +1,5 @@
 import type { PersistPathInput, SettingsEntryInput } from "./config.js";
-import { normalizePersistPath, type TomlConfig } from "./toml-config-schema.js";
+import type { TomlConfig } from "./toml-config-schema.js";
 
 interface ValidationResult {
   valid: boolean;
@@ -8,10 +8,8 @@ interface ValidationResult {
   suggestRegenerate: boolean;
 }
 
-function validateNamedVolumePath(
-  input: PersistPathInput,
-  p: string,
-): string | null {
+function validateNamedVolumePath(input: PersistPathInput): string | null {
+  const p = input.path;
   if (input.default !== undefined) {
     return `use_named_volume cannot be combined with default. Path: "${p}"`;
   }
@@ -27,7 +25,21 @@ function validateNamedVolumePath(
   return null;
 }
 
-function validateBindMountPath(global: boolean, p: string): string | null {
+export function validateDiskPath(p: string): string | null {
+  const relative = p.slice(p.startsWith("/") ? 1 : 2);
+  if (
+    !(p.startsWith("/") || p.startsWith("~/") || p.startsWith("./")) ||
+    p.replace(/\/$/u, "") === "/home/sandbox" ||
+    /[:\p{Cc}]/u.test(p) ||
+    !isNormalizedRelativePath(relative) ||
+    (hasGlobChars(p) && /(?:^|[/{,])\.\.(?:$|[/},])/u.test(relative))
+  ) {
+    return `Invalid disk path ${JSON.stringify(p)}. Choose a directory below /, ~/ or ./, not the root, home or project directory. Avoid traversal, repeated separators, backslashes, colons and control characters.`;
+  }
+  return null;
+}
+
+function validatePathScope(global: boolean, p: string): string | null {
   if (!p.startsWith("/") && !p.startsWith("./") && !p.startsWith("~")) {
     return `Invalid path format: "${p}". Must start with "/" (absolute), "./" (project-relative), or "~/" (home-relative).`;
   }
@@ -59,12 +71,21 @@ function validateBindMountPath(global: boolean, p: string): string | null {
  * @testonly
  */
 export function validatePersistPath(input: PersistPathInput): string | null {
-  const normalized = normalizePersistPath(input);
-  const p = normalized.path;
-  if (normalized.useNamedVolume !== undefined) {
-    return validateNamedVolumePath(input, p);
+  const p = input.path;
+  if (input.use_named_volume !== undefined) {
+    if (input.storage !== undefined) {
+      return `storage cannot be combined with use_named_volume. Path: ${JSON.stringify(p)}`;
+    }
+    return validateNamedVolumePath(input);
   }
-  return validateBindMountPath(normalized.global, p);
+  if (input.storage === "disk") {
+    if (input.default !== undefined) {
+      return `storage = "disk" cannot be combined with default. Path: ${JSON.stringify(p)}`;
+    }
+    const error = validateDiskPath(p);
+    if (error) return error;
+  }
+  return validatePathScope(input.global ?? false, p);
 }
 
 /**
@@ -98,8 +119,7 @@ export function validateSettingsPattern(pattern: string): string | null {
   return null;
 }
 
-function isNormalizedSettingsPath(path: string): boolean {
-  const relativePath = path.startsWith("!~/") ? path.slice(3) : path.slice(2);
+function isNormalizedRelativePath(relativePath: string): boolean {
   const segments = relativePath.split("/");
   return (
     relativePath.length > 0 &&
@@ -118,7 +138,8 @@ function validateSettingsEntry(input: SettingsEntryInput): string | null {
   const mode = typeof input === "string" ? "mount" : (input.mode ?? "mount");
   const pathError = validateSettingsPattern(path);
   if (pathError) return pathError;
-  if (!isNormalizedSettingsPath(path)) {
+  const relative = path.slice(path.startsWith("!~/") ? 3 : 2);
+  if (!isNormalizedRelativePath(relative)) {
     return `Invalid settings path: "${path}". Use a normalized home-relative path without '.', '..', repeated separators, or backslashes.`;
   }
   if (mode === "copy" && path.startsWith("!")) {
@@ -137,6 +158,13 @@ function validatePersistPaths(
   const seenNamedVolumes = new Set<string>();
   for (const p of paths) {
     const error = validatePersistPath(p);
+    const incompatibleStorage =
+      p.storage !== undefined && p.use_named_volume !== undefined;
+    if (error && (p.storage === "disk" || incompatibleStorage)) {
+      result.errors.push(error);
+      result.valid = false;
+      continue;
+    }
     if (error) {
       result.warnings.push(error);
       result.suggestRegenerate = true;
@@ -146,16 +174,14 @@ function validatePersistPaths(
         `only_if_exists: false has no effect on glob patterns (globs only match existing paths): "${p.path}"`,
       );
     }
-    if (p.use_named_volume !== undefined) {
-      if (seenNamedVolumes.has(p.use_named_volume)) {
-        result.warnings.push(
-          `Duplicate use_named_volume value: "${p.use_named_volume}"`,
-        );
-        result.suggestRegenerate = true;
-      } else {
-        seenNamedVolumes.add(p.use_named_volume);
-      }
+    if (p.use_named_volume === undefined) continue;
+    if (seenNamedVolumes.has(p.use_named_volume)) {
+      result.warnings.push(
+        `Duplicate use_named_volume value: "${p.use_named_volume}"`,
+      );
+      result.suggestRegenerate = true;
     }
+    seenNamedVolumes.add(p.use_named_volume);
   }
 }
 

@@ -1,32 +1,25 @@
 import { describe, expect, test } from "bun:test";
-import { setupSandboxAppTest } from "./__test__/sandbox-app-test.js";
+import {
+  type SandboxAppTest,
+  setupSandboxAppTest,
+} from "./__test__/sandbox-app-test.js";
+import {
+  confirmInitialAgents,
+  confirmNetworkPreset,
+  openDiffActions,
+  reviewCapabilities,
+} from "./__test__/setup-wizard.js";
 
-type App = Awaited<ReturnType<typeof setupSandboxAppTest>>;
-
-async function chooseNetwork(app: App): Promise<void> {
-  await app.tui.waitForText("Choose a network default:");
-  await app.tui.user.enter();
-}
-
-async function openDiffActions(app: App, fileName: string): Promise<void> {
-  await app.tui.waitForText(`Do you want to update ${fileName}?`);
-}
-
-async function skipChangedFile(app: App, fileName: string): Promise<void> {
+async function skipChangedFile(
+  app: SandboxAppTest,
+  fileName: string,
+): Promise<void> {
   await openDiffActions(app, fileName);
   await app.tui.user.down();
   await app.tui.user.enter();
 }
 
-async function reviewCapabilities(app: App): Promise<void> {
-  await app.tui.waitForText("Configure capabilities");
-  await app.tui.user.type("G");
-  await app.tui.user.enter();
-  await app.tui.waitForText("Review capabilities");
-  await app.tui.user.enter();
-}
-
-async function selectNode(app: App): Promise<void> {
+async function selectNode(app: SandboxAppTest): Promise<void> {
   await app.tui.waitForText("Configure capabilities");
   await app.tui.user.type("/nodejs");
   await app.tui.waitForText("Node.js + npm");
@@ -39,14 +32,16 @@ async function selectNode(app: App): Promise<void> {
   await app.tui.user.enter();
 }
 
-async function initializeUser(app: App, tools = "node"): Promise<void> {
+async function initializeUser(
+  app: SandboxAppTest,
+  tools = "node",
+): Promise<void> {
   const initialization = app.cli.run("init");
   await app.tui.waitForText("Select the container runtime");
   await app.tui.user.enter();
-  await app.tui.waitForText("Select AI agents first");
-  await app.tui.user.enter();
+  await confirmInitialAgents(app);
   await reviewCapabilities(app);
-  await chooseNetwork(app);
+  await confirmNetworkPreset(app);
   expect((await initialization).exitCode).toBe(0);
 
   app.global.writeDockerfile(`# Tools: ${tools}\nFROM outdated\n`);
@@ -58,7 +53,10 @@ async function initializeUser(app: App, tools = "node"): Promise<void> {
   expect((await update).exitCode).toBe(0);
 }
 
-async function initializeProject(app: App, tools = "node"): Promise<void> {
+async function initializeProject(
+  app: SandboxAppTest,
+  tools = "node",
+): Promise<void> {
   expect(
     (await app.cli.run("init", "--project", "--tools", tools)).exitCode,
   ).toBe(0);
@@ -121,7 +119,7 @@ describe("sandbox config update", () => {
     expect(app.workspace.readConfigFile("config.toml")).toBe(existing);
   });
 
-  test("restores the missing user policy above the allowlist on acceptance", async () => {
+  test("applies Restricted to legacy user settings only after review", async () => {
     await using app = await setupSandboxAppTest();
     const dockerfile = "# Tools: node\nFROM custom-image\n";
     app.global.writeConfig('allow_network = ["private.example"]\n');
@@ -140,9 +138,9 @@ describe("sandbox config update", () => {
     expect(app.workspace.readConfigFile("config.toml")).toContain(
       "# Base network policy: restricted\nallow_network = [",
     );
-    expect((await app.global.readConfig()).allowNetwork).not.toContainEqual(
-      expect.objectContaining({ host: "amazonaws.com", wildcard: true }),
-    );
+    expect(
+      (await app.global.readConfig()).allowNetwork.map((rule) => rule.host),
+    ).toEqual(["registry.npmjs.org"]);
   });
 
   test("asks for a missing network policy and keeps skipped files unchanged", async () => {
@@ -154,7 +152,7 @@ describe("sandbox config update", () => {
     app.editor.givenAvailableEditors([]);
 
     const execution = app.cli.run("config", "update");
-    await chooseNetwork(app);
+    await confirmNetworkPreset(app);
     await skipChangedFile(app, "config.toml");
     await skipChangedFile(app, "docker/Dockerfile");
     const result = await execution;
@@ -163,36 +161,27 @@ describe("sandbox config update", () => {
     expect(app.workspace.readConfigFile("docker/Dockerfile")).toBe(dockerfile);
   });
 
-  test("cancels a missing policy choice before changing either file", async () => {
-    await using app = await setupSandboxAppTest();
-    const config = 'allow_network = ["private.example"]\n';
-    app.global.writeConfig(config);
-    const dockerfile = "# Tools: node\nFROM old\n";
-    app.global.writeDockerfile(dockerfile);
-    const execution = app.cli.run("config", "update");
-    await app.tui.waitForText("Choose a network default:");
-    await app.tui.user.chord("c", { ctrl: true });
-    expect((await execution).stdout).toContain("Cancelled.");
-    expect(app.workspace.readConfigFile("config.toml")).toBe(config);
-    expect(app.workspace.readConfigFile("docker/Dockerfile")).toBe(dockerfile);
-  });
-
-  test("prompts for an invalid user policy", async () => {
-    await using app = await setupSandboxAppTest();
-    const config =
-      '# Base network policy: unknown\nallow_network = ["private.example"]\n';
-    const dockerfile = "# Tools: node\nFROM old\n";
-    app.global.writeConfig(config);
-    app.global.writeDockerfile(dockerfile);
-    const update = app.cli.run("config", "update");
-    await app.tui.waitForText("Choose a network default:");
-    await app.tui.user.chord("c", { ctrl: true });
-    expect((await update).stdout).toContain(
-      "config.toml has no valid network policy",
-    );
-    expect(app.workspace.readConfigFile("config.toml")).toBe(config);
-    expect(app.workspace.readConfigFile("docker/Dockerfile")).toBe(dockerfile);
-  });
+  test.each([
+    ["missing", ""],
+    ["invalid", "# Base network policy: unknown\n"],
+  ])(
+    "cancels before changing either file when the user preset is %s",
+    async (_label, header) => {
+      await using app = await setupSandboxAppTest();
+      const config = `${header}allow_network = ["private.example"]\n`;
+      const dockerfile = "# Tools: node\nFROM old\n";
+      app.global.writeConfig(config);
+      app.global.writeDockerfile(dockerfile);
+      const update = app.cli.run("config", "update");
+      await app.tui.waitForText("Choose a network default:");
+      await app.tui.user.chord("c", { ctrl: true });
+      expect((await update).stdout).toContain("Cancelled.");
+      expect(app.workspace.readConfigFile("config.toml")).toBe(config);
+      expect(app.workspace.readConfigFile("docker/Dockerfile")).toBe(
+        dockerfile,
+      );
+    },
+  );
 
   test("selects project tools when Dockerfile metadata is missing", async () => {
     await using app = await setupSandboxAppTest();
@@ -200,7 +189,6 @@ describe("sandbox config update", () => {
 
     const execution = app.cli.run("config", "update", "--project");
     await selectNode(app);
-    await chooseNetwork(app);
     await openDiffActions(app, "docker/Dockerfile");
     await app.tui.user.enter();
     const result = await execution;
@@ -216,15 +204,17 @@ describe("sandbox config update", () => {
     );
     expect(dockerfile).toContain("# Tools:");
     expect(dockerfile).not.toContain("FROM custom-base");
+    expect(
+      (await app.project.readConfig()).allowNetwork.map((rule) => rule.host),
+    ).toEqual(["registry.npmjs.org"]);
   });
 
   test("keeps a configured runtime and reports current templates", async () => {
     await using app = await setupSandboxAppTest();
     const initialization = app.cli.run("init", "--runtime", "podman");
-    await app.tui.waitForText("Select AI agents first");
-    await app.tui.user.enter();
+    await confirmInitialAgents(app);
     await reviewCapabilities(app);
-    await chooseNetwork(app);
+    await confirmNetworkPreset(app);
     expect((await initialization).exitCode).toBe(0);
 
     const result = await app.cli.run("config", "update");
@@ -257,117 +247,10 @@ describe("sandbox config update", () => {
     ]);
   });
 
-  test.each([
-    ["a missing", 'allow_network = ["private.example"]\n'],
-    [
-      "an invalid",
-      '# Base network policy: unknown\nallow_network = ["private.example"]\n',
-    ],
-  ])(
-    "prompts for %s project policy without a Dockerfile",
-    async (_label, config) => {
-      await using app = await setupSandboxAppTest();
-      app.project.writeConfig(config);
-
-      const update = app.cli.run("config", "update", "--project");
-      await app.tui.waitForText("Choose a network default:");
-      await app.tui.user.chord("c", { ctrl: true });
-      const result = await update;
-
-      expect(result).toMatchObject({ exitCode: 0, stderr: "" });
-      expect(result.stdout).toContain(
-        "config.toml has no valid network policy",
-      );
-      expect(result.stdout).toContain("Cancelled.");
-      expect(app.workspace.readProjectFile(".sandbox/config.toml")).toBe(
-        config,
-      );
-      expect(
-        app.workspace.projectFileExists(".sandbox/docker/Dockerfile"),
-      ).toBe(false);
-    },
-  );
-
-  test("reuses a stored project policy without a Dockerfile", async () => {
-    await using app = await setupSandboxAppTest();
-    const initialization = app.cli.run("init", "--project");
-    await app.tui.waitForText("Customize the project image?");
-    await app.tui.user.enter();
-    await app.tui.waitForText("Choose a network default:");
-    await app.tui.user.up();
-    await app.tui.waitForText("┃ Restricted:");
-    await app.tui.user.enter();
-    expect(await initialization).toMatchObject({ exitCode: 0, stderr: "" });
-    const config = app.workspace.readProjectFile(".sandbox/config.toml");
-    expect(app.workspace.projectFileExists(".sandbox/docker/Dockerfile")).toBe(
-      false,
-    );
-    expect(config).toContain("# Base network policy: restricted");
-    const configWithLocalChange = `${config}\n# Local change\n`;
-    app.project.writeConfig(configWithLocalChange);
-
-    const update = app.cli.run("config", "update", "--project");
-    await openDiffActions(app, "config.toml");
-    await app.tui.user.chord("c", { ctrl: true });
-    const result = await update;
-
-    expect(result).toMatchObject({ exitCode: 0, stderr: "" });
-    expect(result.stdout).toContain("Cancelled.");
-    expect(result.stdout).not.toContain("Choose a network default:");
-    expect(app.workspace.readProjectFile(".sandbox/config.toml")).toBe(
-      configWithLocalChange,
-    );
-  });
-
-  test("retains a change to Restricted when keeping the project image", async () => {
-    await using app = await setupSandboxAppTest();
-    const dockerfile = "# Tools: node\nFROM custom-image\n";
-    app.project.writeDockerfile(dockerfile);
-    app.project.writeConfig(
-      '# Base network policy: balanced\nallow_network = ["*.jdx.dev"]\n',
-    );
-
-    const initialization = app.cli.run("init", "--project");
-    await app.tui.waitForText("Customize the project image?");
-    await app.tui.user.enter();
-    await app.tui.waitForText("┃ Balanced:");
-    await app.tui.user.up();
-    await app.tui.waitForText("┃ Restricted:");
-    await app.tui.user.enter();
-    await openDiffActions(app, "config.toml");
-    await app.tui.user.enter();
-    expect(await initialization).toMatchObject({ exitCode: 0, stderr: "" });
-    expect(app.workspace.readProjectFile(".sandbox/docker/Dockerfile")).toBe(
-      dockerfile,
-    );
-    const initialConfig = app.workspace.readProjectFile(".sandbox/config.toml");
-    expect(initialConfig).toContain('"registry.npmjs.org"');
-    expect(initialConfig).not.toContain('"*.jdx.dev"');
-
-    app.project.writeConfig(`${initialConfig}\n# Local change\n`);
-    const update = app.cli.run("config", "update", "--project");
-    await openDiffActions(app, "config.toml");
-    await app.tui.user.enter();
-    await skipChangedFile(app, "docker/Dockerfile");
-    const result = await update;
-
-    expect(result).toMatchObject({ exitCode: 0, stderr: "" });
-    const updatedConfig = app.workspace.readProjectFile(".sandbox/config.toml");
-    expect(updatedConfig).not.toContain('"*.jdx.dev"');
-    expect(updatedConfig).toContain(
-      "# Base network policy: restricted\nallow_network = [",
-    );
-    expect(app.workspace.readProjectFile(".sandbox/docker/Dockerfile")).toBe(
-      dockerfile,
-    );
-  });
-
   test("accepts one changed project template and skips another", async () => {
     await using app = await setupSandboxAppTest();
     await initializeProject(app);
-    app.project.writeConfig(
-      "# Base network policy: restricted\ncustom = 'replace'\n",
-    );
+    app.project.writeConfig("custom = 'replace'\n");
     app.project.writeDockerfile("# Tools: node\nFROM keep-me\n");
 
     const execution = app.cli.run("config", "update", "--project");
@@ -388,8 +271,7 @@ describe("sandbox config update", () => {
   test("cancels without changing the current file", async () => {
     await using app = await setupSandboxAppTest();
     await initializeProject(app);
-    const config = "# Base network policy: restricted\ncustom = 'cancelled'\n";
-    app.project.writeConfig(config);
+    app.project.writeConfig("custom = 'cancelled'\n");
 
     const execution = app.cli.run("config", "update", "--project");
     await openDiffActions(app, "config.toml");
@@ -398,14 +280,15 @@ describe("sandbox config update", () => {
 
     expect(result).toMatchObject({ exitCode: 0, stderr: "" });
     expect(result.stdout).toContain("Cancelled.");
-    expect(app.workspace.readProjectFile(".sandbox/config.toml")).toBe(config);
+    expect(app.workspace.readProjectFile(".sandbox/config.toml")).toBe(
+      "custom = 'cancelled'\n",
+    );
   });
 
   test("opens changed content in the selected editor", async () => {
     await using app = await setupSandboxAppTest();
     await initializeProject(app);
-    const config = "# Base network policy: restricted\ncustom = 'editor'\n";
-    app.project.writeConfig(config);
+    app.project.writeConfig("custom = 'editor'\n");
     app.editor.givenAvailableEditors(["code"]);
     app.processes
       .expectStart({ match: { command: "code" } })
@@ -423,7 +306,9 @@ describe("sandbox config update", () => {
     expect(
       launchedPaths.some((filePath) => filePath.includes("sandbox-update-")),
     ).toBe(true);
-    expect(app.workspace.readProjectFile(".sandbox/config.toml")).toBe(config);
+    expect(app.workspace.readProjectFile(".sandbox/config.toml")).toBe(
+      "custom = 'editor'\n",
+    );
   });
 
   test("reports a generated-file write failure", async () => {

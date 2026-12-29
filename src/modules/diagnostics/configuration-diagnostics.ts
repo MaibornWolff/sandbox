@@ -5,7 +5,6 @@ import type {
 import {
   getGlobalConfigPath,
   loadTomlConfig,
-  normalizePersistPath,
   validateConfig,
 } from "#modules/configuration/index.js";
 import { pathExists } from "#platform/filesystem/index.js";
@@ -23,13 +22,8 @@ export function checkMountConflicts(
   settings: SettingsEntryInput[],
 ): string[] {
   const warnings: string[] = [];
-  const normalizedPaths = persistPaths.map(
-    (persistPath) => normalizePersistPath(persistPath).path,
-  );
-  const hasHomePersist = normalizedPaths.some(
-    (persistPath) =>
-      persistPath === "/home/sandbox" ||
-      persistPath.startsWith("/home/sandbox/"),
+  const hasHomePersist = persistPaths.some(
+    ({ path }) => path === "/home/sandbox" || path.startsWith("/home/sandbox/"),
   );
 
   if (!hasHomePersist) return warnings;
@@ -69,7 +63,9 @@ export function checkConfigurationDiagnostics(): ConfigurationDiagnostics {
   }
 
   result.exists = true;
-  const config = loadTomlConfig(globalConfigPath);
+  const config = loadTomlConfig(globalConfigPath, (warning) => {
+    result.warnings.push(warning);
+  });
   if (!config) {
     result.valid = false;
     result.errors.push("Failed to parse config.toml");

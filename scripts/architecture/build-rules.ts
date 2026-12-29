@@ -20,6 +20,7 @@ export interface DependencyCruiserConfiguration {
 export type ArchitectureScan = "production" | "test";
 
 const TARGET_ROOTS = "src/(?:apps|modules|platform|shared)";
+
 const TEST_FILE_PATTERN = "(?:\\.test\\.ts$|^src/test/|/__test__/)";
 
 function escapeRegExp(value: string): string {

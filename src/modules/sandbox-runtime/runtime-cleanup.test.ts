@@ -12,8 +12,11 @@ import {
 import { acquireRuntimeCacheLease } from "./runtime-coordination.js";
 
 const HASH_A = "a".repeat(64);
+
 const HASH_B = "b".repeat(64);
+
 const HASH_C = "c".repeat(64);
+
 const HASH_D = "d".repeat(64);
 
 function createCacheDirectory(
@@ -172,10 +175,11 @@ test("container discovery failure preserves caches and permits a retry", async (
 
   await runInHostTestScope({ root }, async () => {
     const runtime = (await harness.provider.resolve()).runtime;
-    await cleanupSandboxRuntimeCache(runtime, {
+    const errors = await cleanupSandboxRuntimeCache(runtime, {
       currentRuntimeId: current,
       policy: "scheduled",
     });
+    expect(errors).toContain("runtime unavailable");
     await cleanupSandboxRuntimeCache(runtime, {
       currentRuntimeId: current,
       policy: "scheduled",

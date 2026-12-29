@@ -7,7 +7,7 @@
       "dependencies": {
         "@crosscopy/clipboard": "0.3.6",
         "@earendil-works/pi-tui": "^1.4.0",
-        "@microsandbox/core": "0.8.5",
+        "@microsandbox/core": "0.8.7",
         "chalk": "^6.0.1",
         "commander": "^15.0.0",
         "core-js": "^3.51.0",
@@ -81,9 +81,9 @@
 
     "@isaacs/nonrecursive-glob-match": ["@isaacs/nonrecursive-glob-match@1.1.0", "", {}, "sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw=="],
 
-    "@microsandbox/core": ["@microsandbox/core@0.8.5", "", { "dependencies": { "@microsandbox/types": "0.8.5" } }, "sha512-HaEK2CQru1TRXLkO6grY5FP3nBOhsXCn1PyKKqejTi24cNfxaYKRyL7sl/cth+g/OivdCu247DODk0QJUfmKIA=="],
+    "@microsandbox/core": ["@microsandbox/core@0.8.7", "", { "dependencies": { "@microsandbox/types": "0.8.7" } }, "sha512-vGLE6QFrRMfXhGrTq8VOzXq0iB+gIGi+ZjRgoDJm07ZeevHhUxiTI+6L/lTA2Tlg3jn2OH0KU/lvBYg1Hv8fYg=="],
 
-    "@microsandbox/types": ["@microsandbox/types@0.8.5", "", {}, "sha512-SMVbyDX11dd2u8a5yslfO2FGoTH8lI4ZCb6Xo8EsFO5y4U9ezLWF4fernXMQgCWm3LXysqXm8pP5q+/uH0ZUuA=="],
+    "@microsandbox/types": ["@microsandbox/types@0.8.7", "", {}, "sha512-77TsPfYdFsykIQlgHOeWbbWCpM/qrNAqQzH1lsYtnKuCom05qC5eqeQu9Ivknz0iUWtRZ5bk2wzpc4HOsAz3pQ=="],
 
     "@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.5", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || ^2.0.0-alpha.4", "@emnapi/runtime": "^1.7.1 || ^2.0.0-alpha.4" } }, "sha512-HshSvXzmBxNzqejd3k/KemgQ3hdREUYFRRrgxOZ+gPljDIsO2SDZrVZMd4Z/HsxudQbE62OVyVFE8z9BCurfjA=="],
 
@@ -463,10 +463,14 @@
 
     "dependency-cruiser/commander": ["commander@15.1.0", "", {}, "sha512-cgnQ88TRrWcC7pVq46RzJVRMktu3W2RcbnoidnfBsl1bmDCBwJS/udcIZpKoCrbAYYaCqsz1yZCVIgbIaU3ddQ=="],
 
+    "microsandbox/@microsandbox/core": ["@microsandbox/core@0.8.5", "", { "dependencies": { "@microsandbox/types": "0.8.5" } }, "sha512-HaEK2CQru1TRXLkO6grY5FP3nBOhsXCn1PyKKqejTi24cNfxaYKRyL7sl/cth+g/OivdCu247DODk0QJUfmKIA=="],
+
     "tsconfig-paths-webpack-plugin/chalk": ["chalk@4.1.2", "", { "dependencies": { "ansi-styles": "^4.1.0", "supports-color": "^7.1.0" } }, "sha512-oKnbhFyRIXpUuez8iBMmyEa4nbj4IOQyuhc/wy9kY7/WVPcwIO9VA668Pu8RkO7+0G76SLROeyw9CpQ061i4mA=="],
 
     "tsconfig-paths-webpack-plugin/enhanced-resolve": ["enhanced-resolve@5.26.0", "", { "dependencies": { "graceful-fs": "^4.2.4", "tapable": "^2.3.3" } }, "sha512-9vhedylFonb2YGogzUKX6+Ja72gOJbN1QHAqdrvqLwhdl/QWbKopzoUC9EbQNVsAns/bx/4uyqalrQAoy1IByw=="],
 
     "tsyringe/tslib": ["tslib@1.14.1", "", {}, "sha512-Xni35NKzjgMrwevysHTCArtLDpPvye8zV/0E4EyYn43P7/7qvQwPh9BGkHewbMulVntbigmcT7rdX3BNo9wRJg=="],
+
+    "microsandbox/@microsandbox/core/@microsandbox/types": ["@microsandbox/types@0.8.5", "", {}, "sha512-SMVbyDX11dd2u8a5yslfO2FGoTH8lI4ZCb6Xo8EsFO5y4U9ezLWF4fernXMQgCWm3LXysqXm8pP5q+/uH0ZUuA=="],
   }
 }

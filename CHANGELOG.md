@@ -6,8 +6,11 @@
   The default [Balanced preset](docs/NETWORK-FIREWALL.md#network-presets) also allows common development services.
 - New user configurations mount [shared skills](docs/MOUNTS.md#share-agent-skills) read-only and include settings, persistence and host credentials only for selected agents.
   Run `sandbox config update` to review the changes before adopting them.
-- `sandbox init --project --tools` now stops if the existing project configuration or Dockerfile differs from what it would generate.
-  Run `sandbox config update --project` to review changes.
+- Rerun `sandbox init` to [add missing tool requirements](docs/CONFIGURATION.md#rerun-setup) without replacing your settings.
+- Use `sandbox init --add-tools node` to extend the current selection. Add `--json` to review per-file diffs before applying changes.
+- Use `sandbox init --tools` for [unattended user or project setup](docs/CONFIGURATION.md#set-up-without-prompts), including agents.
+  Both scopes exit with code 2 when files need review. Use `--add-missing` to keep custom settings or `--overwrite` to regenerate files.
+  Agent settings in JSON mode require [review and approval](docs/JSON.md#review-setup).
 - Use [JSON commands](docs/JSON.md) to inspect Sandbox and supply decisions without a terminal.
   Run `sandbox version --json` for capabilities and add `--json-schema` to a supported command for its response schema.
   `status --json` keeps its v1 format.

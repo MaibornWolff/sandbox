@@ -145,7 +145,7 @@ export async function initializeUser(
   );
 
   const choices = { toolIds: selectedToolIds, runtime };
-  await processFileUpdates(selectedDefinitions, choices);
+  await processFileUpdates(selectedDefinitions, choices, "user");
 
   saveMatchingTemplateHashes(choices, policy);
 

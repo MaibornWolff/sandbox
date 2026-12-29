@@ -19,6 +19,61 @@ See the [user template](../templates/config.toml) and [project template](../temp
 Edit existing keys in place.
 Sandbox rejects unknown keys.
 
+## Rerun setup
+
+When `sandbox init` shows a diff, **Overwrite** replaces the file with the generated version.
+Choose **Add missing entries** to review just the network rules and persistence paths required by your selected agents or project tools.
+This keeps existing settings and permissions, even for tools you removed.
+It does not switch presets or remove previously allowed domains.
+To narrow access, review the replacement or edit `allow_network` directly.
+
+## Set up without prompts
+
+To keep your current tools and add another, run:
+
+```bash
+sandbox init --add-tools node
+sandbox init --project --add-tools python --review
+```
+
+Sandbox reads the `# Tools:` header from the Dockerfile. It updates generated files directly if they still match their templates.
+If a file to update contains local changes, setup stops before writing. Run again with `--review` to see the diff.
+If Sandbox cannot read the selection from an existing Dockerfile, specify the complete list instead.
+
+Use `--tools` to set the **entire selection**, or `--tools ''` for none.
+User setup reuses your saved runtime and network preset, falling back to `auto` and `balanced`.
+
+```bash
+sandbox init --tools node,claude --runtime auto --network-preset restricted
+sandbox init --project --tools node,mise-env
+```
+
+To restore the config requirements for tools in the existing project Dockerfile, run `sandbox init --project --config-only` without `--tools`.
+This keeps the Dockerfile and skips copying build inputs.
+
+Use `--review` to preview file changes without writing them.
+If existing files need review, the command exits with code 2.
+[Preview the changes with JSON](JSON.md#review-setup) or repeat the user or project command with an action:
+
+- `--add-missing` or `--add-missing config` adds missing requirements without installing tools.
+- `--add-missing --overwrite dockerfile` also regenerates the Dockerfile.
+- `--overwrite config` replaces just the config. `--overwrite` replaces both files, discarding manual edits.
+
+### Configure agent settings
+
+These options require user setup with `--tools` or `--add-tools`.
+Include each agent you want to configure in the tool list.
+
+- `--copy-settings claude,pi` imports host settings into [shared Sandbox settings](SETTINGS-SYNC.md). Directories named `sessions` are excluded. **Check the source files for secrets first.**
+- `--skip-permissions claude,codex` disables those agents’ permission prompts inside Sandbox. It updates the imported or existing Sandbox settings, or creates minimal settings if none exist.
+- `--overwrite-settings` allows replacing existing agent settings. `--overwrite` alone never authorizes this.
+
+For settings only, use `--skip-files` with `--tools` to leave the config and Dockerfile untouched.
+
+```bash
+sandbox init --tools claude,codex --skip-files --copy-settings claude --skip-permissions codex
+```
+
 ## Precedence and merge rules
 
 ```text

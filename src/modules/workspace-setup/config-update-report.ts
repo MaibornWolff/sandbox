@@ -1,13 +1,10 @@
-import { createHash } from "node:crypto";
-import path from "node:path";
 import {
-  createFile,
-  getPathType,
-  readTextFile,
-  realPathOrSelf,
-} from "#platform/filesystem/index.js";
-import { getErrorMessage } from "#shared/errors/index.js";
-import { planFile } from "./files/file-updating.js";
+  applyFile,
+  existingTarget,
+  type FilePlan,
+  planFiles,
+  planHash,
+} from "./files/file-plan.js";
 import {
   detectExistingRuntime,
   detectExistingTools,
@@ -15,13 +12,12 @@ import {
   type FileDefinition,
   getReportFileDefinitions,
   getUserFileDefinitions,
-  type TemplateChoices,
 } from "./files/generated-file-definition.js";
 import {
   computeTemplateHashes,
   saveTemplateHashes,
 } from "./files/template-hashing.js";
-import { setupTools } from "./init-report.js";
+import { setupTools } from "./init-setup.js";
 
 interface Options {
   project?: boolean;
@@ -29,26 +25,6 @@ interface Options {
   apply?: string;
   files?: string;
 }
-
-function existingTarget(file: string) {
-  const type = getPathType(file);
-  if (type === null) return false;
-  if (type !== "file") throw new Error(`Not a regular file: ${file}`);
-  return true;
-}
-
-function readTarget(file: string) {
-  return existingTarget(file) ? readTextFile(file) : null;
-}
-
-function planFiles(definitions: FileDefinition[], choices: TemplateChoices) {
-  return definitions.map((def) => {
-    const plan = planFile(def, choices, readTarget);
-    return { ...plan, parent: realPathOrSelf(path.dirname(plan.path)) };
-  });
-}
-
-type FilePlan = ReturnType<typeof planFiles>[number];
 
 function describeFile({ id, path, current, replacement }: FilePlan) {
   if (current === replacement) return { id, path, action: "unchanged" };
@@ -58,26 +34,6 @@ function describeFile({ id, path, current, replacement }: FilePlan) {
     action: current === null ? "create" : "replace",
     replacement,
   };
-}
-
-function applyFile(plan: FilePlan, selected: Set<string>) {
-  const { id, path: file, current, replacement, parent } = plan;
-  if (current === replacement) return { id, path: file, action: "unchanged" };
-  if (!selected.has(id)) return { id, path: file, action: "skipped" };
-  if (
-    parent !== realPathOrSelf(path.dirname(file)) ||
-    readTarget(file) !== current
-  )
-    throw new Error(`File changed since review: ${file}`);
-  const result = createFile(file, replacement, { force: current !== null });
-  if (result.error || result.skipped)
-    return {
-      id,
-      path: file,
-      action: "failed",
-      error: result.error ?? "File appeared since review.",
-    };
-  return { id, path: file, action: result.created ? "created" : "updated" };
 }
 
 function planUpdate(
@@ -131,7 +87,7 @@ export async function configUpdateReport(options: Options) {
       choices,
     };
   const { plan, template, policy } = planUpdate(project, definitions, tools);
-  const hash = createHash("sha256").update(JSON.stringify(plan)).digest("hex");
+  const hash = planHash(plan);
   if (options.apply !== undefined && hash !== options.apply)
     throw new Error("Configuration update changed. Review it again.");
   if (!options.apply && plan.some((f) => f.current !== f.replacement))
@@ -159,18 +115,7 @@ export function applyPlan(plan: FilePlan[], ids: string | undefined) {
   for (const id of selected)
     if (!plan.some((f) => f.id === id))
       throw new Error(`Unknown file ID: ${id}`);
-  const files = plan.map((file) => {
-    try {
-      return applyFile(file, selected);
-    } catch (error) {
-      return {
-        id: file.id,
-        path: file.path,
-        action: "failed",
-        error: getErrorMessage(error),
-      };
-    }
-  });
+  const files = plan.map((file) => applyFile(file, selected.has(file.id)));
   const failed = files.find((f) => f.action === "failed");
   const changed = files.some(
     (f) => f.action === "created" || f.action === "updated",

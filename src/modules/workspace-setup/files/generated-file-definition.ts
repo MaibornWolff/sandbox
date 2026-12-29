@@ -21,6 +21,7 @@ import {
 import { generateDockerfile } from "../tools/dockerfile-generation.js";
 import { PROJECT_TOOL_REGISTRY } from "../tools/tool-registry.js";
 import { resolveTools } from "../tools/tool-resolution.js";
+import { selectAgentConfig } from "./agent-template.js";
 import {
   injectPersistPaths,
   injectRuntime,
@@ -61,19 +62,6 @@ export function detectNetworkPolicy(
 }
 
 const NETWORK_RULES = "  # {{network_rules}}";
-
-const AGENT_BLOCK =
-  /^ {2}# BEGIN agent:([\w-]+)\r?\n([\s\S]*?)^ {2}# END agent:\1\r?\n(?:\r?\n)?/gm;
-
-function selectAgentConfig(
-  template: string,
-  toolIds: readonly string[],
-): string {
-  const selected = new Set(toolIds);
-  return template.replace(AGENT_BLOCK, (_, agent: string, content: string) =>
-    selected.has(agent) ? `${content}\n` : "",
-  );
-}
 
 /**
  * User-level file definitions (used by init and config-update).

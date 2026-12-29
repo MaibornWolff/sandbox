@@ -1,94 +1,126 @@
-import { RUNTIME_IDS } from "#platform/container-runtime/index.js";
 import { getErrorMessage } from "#shared/errors/index.js";
 import { planFileCreation } from "./files/file-updating.js";
-import {
-  detectNetworkPolicy,
-  getReportFileDefinitions,
-  getUserFileDefinitions,
-} from "./files/generated-file-definition.js";
 import { NETWORK_POLICIES } from "./files/network-policy.js";
 import {
   computeTemplateHashes,
   saveTemplateHashes,
 } from "./files/template-hashing.js";
-import { type InitOptions, parseNetworkPreset } from "./init-command.js";
 import {
-  planProjectContext,
-  validateToolIds,
-} from "./initialization/build-context-detection.js";
-import { setupRegistry } from "./tools/tool-selection.js";
+  hasSettings,
+  type InitOptions,
+  validateScope,
+} from "./init-options.js";
+import type { FileDecisions } from "./init-review.js";
+import { applySetup, resolveSetup } from "./init-setup.js";
+import { planProjectContext } from "./initialization/build-context-detection.js";
 
-export function setupTools(project: boolean, tools?: string[]) {
-  const registry = setupRegistry(project);
-  const ids = tools?.length === 1 && tools[0] === "" ? [] : [...new Set(tools)];
-  const { unknown: invalid } = validateToolIds(ids, registry);
-  if (invalid.length)
-    throw new Error(`Unknown tool IDs for this scope: ${invalid.join(", ")}`);
+function reviewOptions(options: InitOptions): FileDecisions | undefined {
+  const { apply, overwrite, addMissing } = options;
+  if (options.skipFiles)
+    throw new Error(
+      "For JSON setup, omit file IDs when applying the plan instead of using --skip-files.",
+    );
+  if (hasSettings(options) && !options.review && apply === undefined)
+    throw new Error(
+      "Use --review before applying agent settings with --apply <hash>.",
+    );
+  if (overwrite === true || addMissing === true)
+    throw new Error(
+      "Specify file IDs with --overwrite or --add-missing in JSON mode.",
+    );
+  if ((overwrite !== undefined || addMissing !== undefined) && !apply)
+    throw new Error(
+      "Review changes with --review and pass --apply <hash> before selecting files.",
+    );
+  if (options.review || options.addTools || apply !== undefined)
+    return {
+      mode: "json",
+      apply,
+      overwrite: new Set(overwrite?.split(",")),
+      addMissing,
+    };
+  return undefined;
+}
+
+function selection(
+  setup: Awaited<ReturnType<typeof resolveSetup>>,
+  options: InitOptions,
+) {
+  const requiredFlags = [];
+  const hints = [];
+  if (!options.tools && !options.configOnly && !options.addTools) {
+    requiredFlags.push("--tools");
+    hints.push("Pass --tools with comma-separated IDs.");
+  }
+  if (!setup.project && !options.runtime && !options.addTools) {
+    requiredFlags.push("--runtime");
+    hints.push("Pass --runtime auto or select a listed runtime.");
+  }
+  if (!requiredFlags.length) return undefined;
+  const { scope, choices, runtimes, policy, definitions } = setup;
   return {
-    tools: ids,
-    choices: registry.map(({ id, name, description, requires }) => ({
-      id,
-      name,
-      description,
-      requires: requires?.map((t) => t.id) ?? [],
-    })),
+    type: "selection" as const,
+    id: "init" as const,
+    message: `Specify ${requiredFlags.join(" and ")} for ${scope} setup`,
+    requiredFlags,
+    context: hints.join(" "),
+    scope,
+    choices,
+    runtimes,
+    ...(policy && {
+      networkPresets: [...NETWORK_POLICIES],
+      networkPreset: policy,
+    }),
+    default: [],
+    paths: definitions.map((d) => d.getPath()),
   };
 }
 
 export async function initReport(options: InitOptions) {
-  const requested = parseNetworkPreset(options);
-  const project = Boolean(options.project);
-  const scope = project ? "project" : "user";
-  const runtimes = project ? [] : [...RUNTIME_IDS, "auto"];
-  if (options.runtime !== undefined && !runtimes.includes(options.runtime))
-    throw new Error(`Invalid runtime for ${scope} setup: ${options.runtime}`);
-  const { tools, choices } = setupTools(project, options.tools);
-  const policy = project
-    ? undefined
-    : (requested ??
-      detectNetworkPolicy(getUserFileDefinitions()) ??
-      "balanced");
-  const { definitions, projectRoot } = await getReportFileDefinitions(
-    project,
-    policy,
-  );
-  if (!options.tools || (!project && !options.runtime))
+  validateScope(options);
+  const decisions = reviewOptions(options);
+  const setup = await resolveSetup(options);
+  const missing = selection(setup, options);
+  if (missing) return missing;
+  const { scope, definitions, tools, policy, projectRoot, template } = setup;
+  const runtime = setup.project ? null : (template.runtime ?? "auto");
+  if (decisions) {
+    const result = applySetup(setup, options, decisions);
+    if ("type" in result) return result;
     return {
-      type: "selection" as const,
-      id: "init" as const,
-      message: "Choose tools for Sandbox",
-      context:
-        "Pass --tools with comma-separated IDs. User setup also needs --runtime.",
+      mode: decisions.apply ? ("apply" as const) : ("review" as const),
       scope,
-      choices,
-      runtimes,
-      ...(policy && {
-        networkPresets: [...NETWORK_POLICIES],
-        networkPreset: policy,
-      }),
-      default: [],
-      paths: definitions.map((d) => d.getPath()),
+      tools,
+      runtime,
+      ...result,
     };
-  const runtime = RUNTIME_IDS.find((id) => id === options.runtime);
-  const template = { toolIds: tools, runtime };
+  }
   const operations = definitions.map((def) => planFileCreation(def, template));
   if (projectRoot)
     operations.push(...(await planProjectContext(tools, projectRoot)));
   const result = createMissingFiles(operations);
   if (policy && !result.skipped.length && !result.failures.length)
     saveTemplateHashes(computeTemplateHashes(template, policy));
-  return { scope, tools, runtime: options.runtime ?? null, ...result };
+  const context = result.skipped.length
+    ? "Existing files were kept. Repeat the same options with --review to inspect proposed changes to generated files."
+    : undefined;
+  return {
+    mode: "create-only" as const,
+    context,
+    scope,
+    tools,
+    runtime,
+    ...result,
+  };
 }
 
-function createMissingFiles(
-  files: { path: string; apply: (mode: "create-only") => boolean }[],
-) {
+function createMissingFiles(files: { path: string; apply: () => boolean }[]) {
   const created: string[] = [];
   const skipped: string[] = [];
   const failures: { path: string; error: string }[] = [];
   for (const { path, apply } of files) {
     try {
-      if (apply("create-only")) created.push(path);
+      if (apply()) created.push(path);
       else skipped.push(path);
     } catch (error) {
       failures.push({ path, error: getErrorMessage(error) });

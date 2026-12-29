@@ -13,8 +13,8 @@ Project image    Tools for this repository       sandbox init --project
 The user and project images are optional.
 Each inherits the tools above it.
 To select project tools without prompts, run `sandbox init --project --tools node,mise-env` from the repository.
-If the project configuration or Dockerfile differs from what Sandbox would generate, the command stops without overwriting it.
-To change tools, run `sandbox init --project` and answer **Yes** to **Customize the project image?**
+If the command exits with code 2, [choose which files to update](CONFIGURATION.md#set-up-without-prompts).
+Existing build inputs such as `.mise.toml` in `.sandbox/docker/` are kept.
 
 ## Install guest tools
 

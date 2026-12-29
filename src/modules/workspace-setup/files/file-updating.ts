@@ -13,6 +13,7 @@ import {
   getAvailableDiffEditors,
   getEditorDiffCommand,
   openDiffInEditor,
+  promptSelectionConfirmation,
   selectOne,
   writeStandardOutput,
 } from "#platform/terminal/index.js";
@@ -24,6 +25,7 @@ import type {
   FileDefinition,
   TemplateChoices,
 } from "./generated-file-definition.js";
+import { planSupplement } from "./supplement.js";
 
 /**
  * Throw if a file write returned an error.
@@ -34,7 +36,7 @@ function assertFileWritten(result: FileResult): void {
   }
 }
 
-type UpdateAction = string | "overwrite" | "skip";
+type InitScope = "user" | "project";
 
 interface FileUpdateResult {
   name: string;
@@ -80,10 +82,14 @@ export function displayFileSeparator(name: string): void {
 /**
  * Prompt user for what to do with a changed file.
  */
-async function promptUpdateAction(fileName: string): Promise<UpdateAction> {
+async function promptUpdateAction(
+  fileName: string,
+  scope: InitScope | undefined,
+  canSupplement: boolean,
+): Promise<string> {
   const diffEditors = await getAvailableDiffEditors();
 
-  const choices: Array<{ name: string; value: UpdateAction }> = [];
+  const choices: Array<{ name: string; value: string }> = [];
 
   for (const editor of diffEditors) {
     const diffCmd = getEditorDiffCommand(editor.command);
@@ -94,28 +100,72 @@ async function promptUpdateAction(fileName: string): Promise<UpdateAction> {
     });
   }
 
-  choices.push(
-    { name: "Overwrite", value: "overwrite" },
-    { name: "Skip", value: "skip" },
-  );
+  choices.push({ name: "Overwrite", value: "overwrite" });
+  if (canSupplement) {
+    choices.push({ name: "Add missing entries", value: "supplement" });
+  }
+  choices.push({ name: "Skip", value: "skip" });
 
   return selectOne({
     message: `Do you want to update ${fileName}?`,
+    default: scope ? "overwrite" : undefined,
     choices,
   });
 }
 
-/**
- * Process a single file for update (diff UX).
- * - File missing → create silently, return 'created'
- * - File identical → print "up to date", return 'up-to-date'
- * - File differs → show diff + prompt, return 'updated' | 'skipped'
- * @testonly
- */
+async function reviewSupplement(current: string, supplemented: string) {
+  printColoredDiff(
+    generateUnifiedDiff(current, supplemented, "current", "missing entries"),
+  );
+  return promptSelectionConfirmation({
+    message:
+      "Add these entries and keep all existing settings and permissions?",
+    default: false,
+  });
+}
+
+async function editDiff(
+  name: string,
+  file: string,
+  content: string,
+  editor: string,
+) {
+  const ext = path.extname(name);
+  const base = ext ? name.slice(0, -ext.length) : name;
+  const tmpPath = writeTempFile(`${base}.updated${ext}`, content);
+  let blocked = true;
+  try {
+    blocked = await openDiffInEditor(file, tmpPath, editor);
+  } finally {
+    // Non-blocking editors may still need the diff after the launcher exits.
+    if (blocked) cleanupTempFile(tmpPath);
+  }
+}
+
+function createMissingFile(file: string, content: string) {
+  const created = createFileUtil(file, content);
+  assertFileWritten(created);
+  if (created.skipped) throw new Error(`File appeared during setup: ${file}`);
+  writeStandardOutput(`${chalk.green("✓")} Created ${chalk.dim(file)}`);
+}
+
+function missingEntries(
+  scope: InitScope | undefined,
+  id: string,
+  existing: string,
+  toolIds: readonly string[],
+) {
+  if (!scope || id !== "config") return undefined;
+  const plan = planSupplement(existing, toolIds, scope === "project");
+  return plan?.additions ? plan.content : undefined;
+}
+
+/** @testonly */
 export async function processFileUpdate(
   def: FileDefinition,
   choices: TemplateChoices,
-  requestedAction?: UpdateAction,
+  requestedAction?: string,
+  scope?: InitScope,
 ): Promise<FileUpdateResult> {
   const {
     path: existingPath,
@@ -124,111 +174,74 @@ export async function processFileUpdate(
   } = planFile(def, choices, (file) =>
     pathExists(file) ? readTextFile(file) : null,
   );
-  const result: FileUpdateResult = {
-    name: def.name,
-    path: existingPath,
-    action: "created",
-  };
-
-  // Case 1: File doesn't exist — create silently
+  const result = { name: def.name, path: existingPath };
   if (existingContent === null) {
-    assertFileWritten(
-      createFileUtil(existingPath, newContent, { force: true }),
-    );
-    writeStandardOutput(`${chalk.green("✓")} Created ${existingPath}`);
-    return result;
+    createMissingFile(existingPath, newContent);
+    return { ...result, action: "created" };
   }
-
-  // Case 2: File identical
 
   if (existingContent === newContent) {
     writeStandardOutput(`  ${chalk.green("✓")} Already up to date.`);
     writeStandardOutput();
-    result.action = "up-to-date";
-    return result;
+    return { ...result, action: "up-to-date" };
   }
 
-  // Case 3: File differs — show diff and prompt
-  const diff = generateUnifiedDiff(
+  printColoredDiff(generateUnifiedDiff(existingContent, newContent));
+  writeStandardOutput();
+  const supplement = missingEntries(
+    scope,
+    def.id,
     existingContent,
-    newContent,
-    "current",
-    "updated",
+    choices.toolIds,
   );
-  printColoredDiff(diff);
-  writeStandardOutput();
-
-  const action = requestedAction ?? (await promptUpdateAction(def.name));
-
-  if (action === "overwrite") {
-    assertFileWritten(
-      createFileUtil(existingPath, newContent, { force: true }),
-    );
-    writeStandardOutput(`${chalk.green("✓")} Updated ${def.name}`);
-    result.action = "updated";
-  } else if (action === "skip") {
+  const action =
+    requestedAction ??
+    (await promptUpdateAction(def.name, scope, supplement !== undefined));
+  if (action === "skip") {
     writeStandardOutput(chalk.dim("  Skipped."));
-    result.action = "skipped";
-  } else {
-    // action is an editor command string — open diff in editor
-    const ext = path.extname(def.name);
-    const base = def.name.slice(0, -ext.length || undefined);
-    const tmpName = ext ? `${base}.updated${ext}` : `${def.name}.updated`;
-    const tmpPath = writeTempFile(tmpName, newContent);
-    const blocked = await openDiffInEditor(existingPath, tmpPath, action);
-    // Only clean up temp file if the editor blocked (waited for close).
-    // Non-blocking GUI editors need the file to remain until they read it.
-    if (blocked) {
-      cleanupTempFile(tmpPath);
-    }
-    result.action = "updated";
+    return { ...result, action: "skipped" };
   }
-  writeStandardOutput();
+  if (action !== "overwrite" && action !== "supplement") {
+    await editDiff(def.name, existingPath, newContent, action);
+    return {
+      ...result,
+      action:
+        readTextFile(existingPath) === existingContent ? "skipped" : "updated",
+    };
+  }
 
-  return result;
+  let content = newContent;
+  if (action === "supplement") {
+    if (
+      supplement === undefined ||
+      !(await reviewSupplement(existingContent, supplement))
+    ) {
+      return { ...result, action: "skipped" };
+    }
+    content = supplement;
+  }
+  if (scope && readTextFile(existingPath) !== existingContent) {
+    throw new Error(`File changed since review: ${existingPath}`);
+  }
+  assertFileWritten(createFileUtil(existingPath, content, { force: true }));
+  writeStandardOutput(`${chalk.green("✓")} Updated ${def.name}`);
+  writeStandardOutput();
+  return { ...result, action: "updated" };
 }
 
-/**
- * Process multiple file definitions with diff UX.
- *
- * - If NO file exists yet (first-time): create all silently, print "✓ Created" per file
- * - If ANY file exists (re-run): show separator per file + full diff UX
- */
 export async function processFileUpdates(
   definitions: FileDefinition[],
   choices: TemplateChoices,
+  scope?: InitScope,
 ): Promise<FileUpdateResult[]> {
   const anyExists = definitions.some((def) => pathExists(def.getPath()));
 
   writeStandardOutput(chalk.bold("Configuration files:\n"));
 
-  if (!anyExists) {
-    return createFilesSilently(definitions, choices);
-  }
-
-  // Re-run: show separator per file + diff UX
   const results: FileUpdateResult[] = [];
   for (const def of definitions) {
-    displayFileSeparator(def.name);
-    const result = await processFileUpdate(def, choices);
-    results.push(result);
-  }
-  return results;
-}
-
-/**
- * Create all files silently without prompts (for non-interactive mode).
- */
-export function createFilesSilently(
-  definitions: FileDefinition[],
-  choices: TemplateChoices,
-): FileUpdateResult[] {
-  const results: FileUpdateResult[] = [];
-  for (const def of definitions) {
-    const { path: filePath, apply } = planFileCreation(def, choices);
-    apply("overwrite");
-    writeStandardOutput(`${chalk.green("✓")} Created ${filePath}`);
-    results.push({ name: def.name, path: filePath, action: "created" });
+    if (anyExists) displayFileSeparator(def.name);
+    results.push(await processFileUpdate(def, choices, undefined, scope));
   }
   return results;
 }
@@ -241,11 +254,9 @@ export function planFileCreation(
   const content = def.getTemplate(choices);
   return {
     path,
-    apply(mode: "overwrite" | "create-only") {
-      const force = mode === "overwrite";
-      const result = createFileUtil(path, content, { force });
-      if (force) assertFileWritten(result);
-      else if (result.error) throw new Error(result.error);
+    apply() {
+      const result = createFileUtil(path, content);
+      assertFileWritten(result);
       return !result.skipped;
     },
   };

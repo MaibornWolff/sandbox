@@ -6,7 +6,6 @@ import { runInHostTestScope } from "#test/host-test-scope.js";
 import { cleanupTestDir, createTestDir } from "#test/utils.js";
 import {
   cleanupTempFile,
-  createFilesSilently,
   processFileUpdate,
   processFileUpdates,
   writeTempFile,
@@ -95,6 +94,24 @@ describe("file updating", () => {
     expect(fs.readFileSync(skipPath, "utf8")).toBe("old");
   });
 
+  it("does not report an update when the editor closes without saving", async () => {
+    const file = path.join(root, "config.toml");
+    fs.writeFileSync(file, "original");
+    const { result } = await runInHostTestScope({ root }, ({ processes }) => {
+      processes.expectStart({ match: { command: "nvim" } }).resolveResult({
+        exitCode: 0,
+        stdout: "",
+        stderr: "",
+      });
+      return processFileUpdate(
+        definition(file, "replacement"),
+        { toolIds: [] },
+        "nvim",
+      );
+    });
+    expect(result.action).toBe("skipped");
+  });
+
   it("creates all files on first run and uses diff behavior on rerun", async () => {
     const definitions = [
       definition(path.join(root, "config.toml"), "config"),
@@ -116,6 +133,21 @@ describe("file updating", () => {
     ]);
   });
 
+  it("does not overwrite a file created while rendering the template", async () => {
+    const file = path.join(root, "config.toml");
+    const def = {
+      ...definition(file, ""),
+      getTemplate() {
+        fs.writeFileSync(file, "concurrent edit");
+        return "template";
+      },
+    };
+    await expect(
+      scoped(() => processFileUpdates([def], { toolIds: [] }, "user")),
+    ).rejects.toThrow("File appeared");
+    expect(fs.readFileSync(file, "utf8")).toBe("concurrent edit");
+  });
+
   it("creates files silently with requested tool IDs", async () => {
     let received: string[] = [];
     const filePath = path.join(root, "config.toml");
@@ -127,7 +159,7 @@ describe("file updating", () => {
       },
     };
     const results = await scoped(() =>
-      createFilesSilently([def], { toolIds: ["node"] }),
+      processFileUpdates([def], { toolIds: ["node"] }),
     );
     expect(results[0]?.action).toBe("created");
     expect(received).toEqual(["node"]);

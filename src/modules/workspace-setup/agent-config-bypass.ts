@@ -9,6 +9,24 @@ import {
 import type { AgentConfigDef } from "./agent-config-catalog.js";
 import type { DetectedConfig } from "./agent-config-copying.js";
 
+export function renderBypassSettings(
+  file: string,
+  addBypass: NonNullable<AgentConfigDef["addBypassSettings"]>,
+  content?: string,
+): string {
+  const isToml = file.endsWith(".toml");
+  let parsed: unknown = {};
+  if (content !== undefined) {
+    parsed = isToml ? parseToml(content) : JSON.parse(content);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`Expected a settings object in ${file}`);
+  }
+  const settings = parsed as Record<string, unknown>;
+  addBypass(settings);
+  return isToml ? stringifyToml(settings) : JSON.stringify(settings, null, 2);
+}
+
 /**
  * Apply bypass settings to a config's settings file
  */
@@ -26,20 +44,12 @@ export function applyBypassSettings(config: DetectedConfig): boolean {
     return false;
   }
 
-  const isToml = targetSettingsPath.endsWith(".toml");
-
   try {
-    const content = readTextFile(targetSettingsPath);
-    const parsed = isToml
-      ? (parseToml(content) as Record<string, unknown>)
-      : (JSON.parse(content) as Record<string, unknown>);
-
-    config.addBypassSettings(parsed);
-
-    const output = isToml
-      ? stringifyToml(parsed)
-      : JSON.stringify(parsed, null, 2);
-
+    const output = renderBypassSettings(
+      targetSettingsPath,
+      config.addBypassSettings,
+      readTextFile(targetSettingsPath),
+    );
     writeTextFile(targetSettingsPath, output);
     return true;
   } catch {
@@ -74,19 +84,11 @@ export function createMinimalBypassConfig(
   }
 
   const targetPath = path.join(targetBaseDir, configDef.settingsFile);
-  const isToml = targetPath.endsWith(".toml");
-
   try {
-    // Create an empty config and apply bypass settings
-    const config: Record<string, unknown> = {};
-    configDef.addBypassSettings(config);
-
-    // Serialize to appropriate format
-    const content = isToml
-      ? stringifyToml(config)
-      : JSON.stringify(config, null, 2);
-
-    // Ensure directory exists and write file
+    const content = renderBypassSettings(
+      targetPath,
+      configDef.addBypassSettings,
+    );
     ensureDirectory(path.dirname(targetPath));
     writeTextFile(targetPath, content);
 

@@ -37,6 +37,7 @@ export interface DetectedConfig {
  * Directories/files to exclude when copying
  */
 const COPY_EXCLUSIONS = new Set([
+  "sessions",
   "node_modules",
   ".git",
   ".DS_Store",
@@ -83,17 +84,17 @@ function copyEntry(srcPath: string, destPath: string): void {
   // Skip other types (sockets, fifos, etc.)
 }
 
+export function listCopyEntries(directory: string): string[] {
+  return listDirectory(directory).filter((name) => !COPY_EXCLUSIONS.has(name));
+}
+
 /**
  * Recursively copy a directory
  */
 function copyDirectoryRecursive(src: string, dest: string): void {
   ensureDirectory(dest);
 
-  for (const name of listDirectory(src)) {
-    if (COPY_EXCLUSIONS.has(name)) {
-      continue;
-    }
-
+  for (const name of listCopyEntries(src)) {
     const srcPath = path.join(src, name);
     const destPath = path.join(dest, name);
     const sourceType = getPathType(srcPath);

@@ -3,11 +3,8 @@ import chalk from "chalk";
 import { getProjectDockerfilePath } from "#modules/configuration/index.js";
 import { getHostEnvironment } from "#platform/environment/index.js";
 import {
-  copyDirectory,
-  copyFile,
   ensureDirectory,
   globPaths,
-  isDirectoryPath,
   pathExists,
   readTextFile,
   tryCopyPath,
@@ -168,12 +165,9 @@ export function planContextCopies(
     return {
       destination,
       path: target,
-      apply(mode: "overwrite" | "create-only") {
+      apply() {
         ensureDirectory(path.dirname(target));
-        if (mode === "create-only") return tryCopyPath(sourcePath, target);
-        if (isDirectoryPath(sourcePath)) copyDirectory(sourcePath, target);
-        else copyFile(sourcePath, target);
-        return true;
+        return tryCopyPath(sourcePath, target);
       },
     };
   });
@@ -181,11 +175,10 @@ export function planContextCopies(
 
 export function copyBuildContextFiles(
   copies: ReturnType<typeof planContextCopies>,
-  mode: "overwrite" | "create-only" = "overwrite",
 ): void {
   for (const { destination, apply } of copies) {
     try {
-      if (!apply(mode)) {
+      if (!apply()) {
         writeStandardOutput(
           chalk.dim(`Kept existing ${destination} in build context`),
         );
